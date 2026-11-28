@@ -128,10 +128,7 @@ class synapse_inbox
         static $ready = false;
         $db = rcube::get_instance()->get_dbh();
         if (!$ready) {
-            $db->query('CREATE TABLE IF NOT EXISTS ' . $db->table_name('synapse_inbox', true) . ' ('
-                . '`identity_id` integer NOT NULL PRIMARY KEY, `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
-                . ' `host` varchar(255) NOT NULL DEFAULT \'\', `username` varchar(255) NOT NULL DEFAULT \'\', `password` text NOT NULL DEFAULT \'\','
-                . ' `created_at` integer NOT NULL DEFAULT 0, `last_ok_at` integer NOT NULL DEFAULT 0)');
+            synapse_schema::table($db, 'synapse_inbox');
             $ready = true;
         }
 

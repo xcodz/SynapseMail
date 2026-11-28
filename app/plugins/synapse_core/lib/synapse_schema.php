@@ -1,0 +1,200 @@
+<?php
+
+/*!
+ * SynapseMail
+ * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Developed by Milad Ahmadipour (https://milad.io).
+ *
+ * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
+ * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
+ * with attribution. You may not modify it, distribute modified versions, or sell it.
+ * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ */
+
+/**
+ * Database schema of the SynapseMail tables: ordered, forward-only, additive migrations.
+ *
+ * - The version is the `schema_version` row in synapse_settings (0 = never migrated).
+ * - Each migration only adds (tables, columns, indexes) and can run twice without harm, so an install that was
+ *   stopped half way converges, and the previous release still starts on a migrated database.
+ * - A failed step stops the run: the version stays at the last migration that finished, the error is kept in
+ *   `schema_error` for the admin panel, and nothing reports success.
+ * - Before a migration changes an existing install, a copy of the SQLite database is written to db/.
+ * - Runs: lazily on the first request after an update (synapse_core), from the admin panel and its update path,
+ *   and from the command line (bin/schema.php, used by the Docker start).
+ */
+class synapse_schema
+{
+    public const LATEST = 1;
+    public const KEEP_SNAPSHOTS = 3;
+
+    /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
+    public const TABLES = [
+        'synapse_settings' => 'CREATE TABLE IF NOT EXISTS %s (`k` varchar(64) NOT NULL PRIMARY KEY, `v` text NOT NULL)',
+        'synapse_ratelimit' => 'CREATE TABLE IF NOT EXISTS %s (`k` varchar(64) NOT NULL PRIMARY KEY, `fails` integer NOT NULL DEFAULT 0,'
+            . ' `since` integer NOT NULL DEFAULT 0, `blocked_until` integer NOT NULL DEFAULT 0)',
+        'synapse_inbox' => 'CREATE TABLE IF NOT EXISTS %s (`identity_id` integer NOT NULL PRIMARY KEY,'
+            . ' `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
+            . ' `host` varchar(255) NOT NULL DEFAULT \'\', `username` varchar(255) NOT NULL DEFAULT \'\', `password` text NOT NULL DEFAULT \'\','
+            . ' `created_at` integer NOT NULL DEFAULT 0, `last_ok_at` integer NOT NULL DEFAULT 0)',
+        'synapse_sendas' => 'CREATE TABLE IF NOT EXISTS %s (`identity_id` integer NOT NULL PRIMARY KEY,'
+            . ' `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
+            . ' `first_name` varchar(64) NOT NULL DEFAULT \'\', `last_name` varchar(64) NOT NULL DEFAULT \'\','
+            . ' `mode` varchar(8) NOT NULL DEFAULT \'smtp\', `host` varchar(255) NOT NULL DEFAULT \'\', `port` integer NOT NULL DEFAULT 0,'
+            . ' `security` varchar(8) NOT NULL DEFAULT \'\', `username` varchar(255) NOT NULL DEFAULT \'\', `password` text NOT NULL DEFAULT \'\','
+            . ' `verified_at` integer NOT NULL DEFAULT 0, `last_ok_at` integer NOT NULL DEFAULT 0, `created_at` integer NOT NULL DEFAULT 0)',
+        'synapse_admins' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `username` VARCHAR(64) NOT NULL UNIQUE,'
+            . ' `password_hash` VARCHAR(255) NOT NULL, `totp_secret` TEXT NOT NULL, `totp_last_step` INTEGER NOT NULL DEFAULT 0,'
+            . ' `recovery_codes` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `last_login` INTEGER)',
+    ];
+
+    /**
+     * version => steps. A step is a table name from TABLES (created if missing), or a callable($db) that throws
+     * on failure. Steps must be safe to repeat.
+     */
+    private static function migrations()
+    {
+        return [
+            // 1: the tables every 3.5 install already has (made lazily until 3.5.7), now under a version
+            1 => ['synapse_settings', 'synapse_ratelimit', 'synapse_inbox', 'synapse_sendas', 'synapse_admins'],
+        ];
+    }
+
+    /** Creates one table if it is missing: the lazy path of the code that uses it, which reports errors as before */
+    public static function table($db, $name)
+    {
+        $db->query(sprintf(self::TABLES[$name], $db->table_name($name, true)));
+    }
+
+    private static function create($db, $name)
+    {
+        self::exec($db, sprintf(self::TABLES[$name], $db->table_name($name, true)));
+    }
+
+    /** @return int the version recorded in the database (0 when never migrated) */
+    public static function version($db)
+    {
+        self::create($db, 'synapse_settings');
+        $res = $db->query('SELECT `v` FROM ' . $db->table_name('synapse_settings', true) . ' WHERE `k` = ?', 'schema_version');
+        $row = $res ? $db->fetch_assoc($res) : false;
+
+        return $row ? (int) $row['v'] : 0;
+    }
+
+    /**
+     * Brings the database to LATEST. Only one request migrates at a time; the others wait for it and then see the
+     * new version.
+     *
+     * @param string|null $db_file SQLite file for the snapshot (null: no snapshot, e.g. another database type)
+     * @param string|null $lock_dir folder for the lock file (null: no lock, for the self test)
+     * @return array ok, from, to, error (null or text), snapshot (null or file name)
+     */
+    public static function migrate($db, $db_file = null, $lock_dir = null)
+    {
+        $lock = null;
+        if ($lock_dir !== null && ($lock = @fopen(rtrim($lock_dir, '/') . '/synapse-schema.lock', 'c'))) {
+            flock($lock, LOCK_EX);
+        }
+        try {
+            return self::run($db, $db_file);
+        } finally {
+            if ($lock) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+        }
+    }
+
+    private static function run($db, $db_file)
+    {
+        $out = ['ok' => true, 'from' => 0, 'to' => 0, 'error' => null, 'snapshot' => null];
+        try {
+            $out['from'] = $out['to'] = $from = self::version($db);
+            if ($from >= self::LATEST) {
+                return $out;
+            }
+            // an install that was already migrated gets a copy before anything changes
+            if ($from > 0 && $db_file !== null) {
+                $out['snapshot'] = self::snapshot($db, $db_file, $from);
+            }
+            foreach (self::migrations() as $version => $steps) {
+                if ($version <= $from) {
+                    continue;
+                }
+                foreach ($steps as $step) {
+                    is_string($step) ? self::create($db, $step) : $step($db);
+                }
+                self::put($db, 'schema_version', (string) $version);
+                $out['to'] = $version;
+            }
+            self::put($db, 'schema_error', '');
+        } catch (\Throwable $e) {
+            $out['ok'] = false;
+            $out['error'] = 'migration to version ' . ($out['to'] + 1) . ' failed: ' . preg_replace('/[\r\n]+/', ' ', $e->getMessage());
+            try {
+                self::put($db, 'schema_error', json_encode(['time' => time(), 'version' => $out['to'], 'error' => $out['error']]));
+            } catch (\Throwable $ignored) {
+                // the database itself is the problem; the caller logs the error
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * VACUUM INTO writes a consistent copy while other requests read (SQLite 3.27 and later); the newest
+     * KEEP_SNAPSHOTS are kept
+     */
+    private static function snapshot($db, $db_file, $from)
+    {
+        $dir = dirname($db_file);
+        $name = 'before-migrate-v' . $from . '-' . gmdate('Ymd-His') . '.db';
+        if (!is_file($db_file) || !is_writable($dir)) {
+            throw new RuntimeException('cannot write a database copy to ' . basename($dir) . '/ before migrating');
+        }
+        $row = $db->fetch_assoc(self::exec($db, 'SELECT sqlite_version() AS v'));
+        if (version_compare((string) ($row['v'] ?? '0'), '3.27.0', '>=')) {
+            self::exec($db, 'VACUUM INTO ?', "$dir/$name");
+        } else {
+            // older SQLite (for example CentOS 7): fold the write-ahead log into the file, then copy it
+            self::exec($db, 'PRAGMA wal_checkpoint(TRUNCATE)');
+            if (!@copy($db_file, "$dir/$name")) {
+                throw new RuntimeException('cannot write a database copy to ' . basename($dir) . '/ before migrating');
+            }
+        }
+        @chmod("$dir/$name", 0640);
+        $old = glob("$dir/before-migrate-v*.db") ?: [];
+        rsort($old); // names sort by version, then time
+        foreach (array_slice($old, self::KEEP_SNAPSHOTS) as $f) {
+            @unlink($f);
+        }
+
+        return $name;
+    }
+
+    private static function put($db, $k, $v)
+    {
+        $table = $db->table_name('synapse_settings', true);
+        self::exec($db, "DELETE FROM {$table} WHERE `k` = ?", $k);
+        self::exec($db, "INSERT INTO {$table} (`k`, `v`) VALUES (?, ?)", $k, $v);
+    }
+
+    /** rcube_db reports errors by its return value, PDO by exceptions: both end as an exception here */
+    private static function exec($db, $sql, ...$args)
+    {
+        $res = $db->query($sql, ...$args);
+        if ($res === false || (method_exists($db, 'is_error') && $db->is_error($res))) {
+            throw new RuntimeException((method_exists($db, 'is_error') ? (string) $db->is_error($res) : '') ?: 'database error');
+        }
+
+        return $res;
+    }
+
+    /** SQLite database file of a Roundcube DSN, or null for another database type */
+    public static function sqlite_file($dsn)
+    {
+        $p = class_exists('rcube_db') ? rcube_db::parse_dsn((string) $dsn) : null;
+
+        return $p && ($p['phptype'] ?? '') === 'sqlite' && !empty($p['database']) ? $p['database'] : null;
+    }
+}

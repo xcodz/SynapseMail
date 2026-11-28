@@ -148,12 +148,7 @@ class synapse_sendas
         static $ready = false;
         $db = rcube::get_instance()->get_dbh();
         if (!$ready) {
-            $db->query('CREATE TABLE IF NOT EXISTS ' . $db->table_name('synapse_sendas', true) . ' ('
-                . '`identity_id` integer NOT NULL PRIMARY KEY, `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
-                . ' `first_name` varchar(64) NOT NULL DEFAULT \'\', `last_name` varchar(64) NOT NULL DEFAULT \'\','
-                . ' `mode` varchar(8) NOT NULL DEFAULT \'smtp\', `host` varchar(255) NOT NULL DEFAULT \'\', `port` integer NOT NULL DEFAULT 0,'
-                . ' `security` varchar(8) NOT NULL DEFAULT \'\', `username` varchar(255) NOT NULL DEFAULT \'\', `password` text NOT NULL DEFAULT \'\','
-                . ' `verified_at` integer NOT NULL DEFAULT 0, `last_ok_at` integer NOT NULL DEFAULT 0, `created_at` integer NOT NULL DEFAULT 0)');
+            synapse_schema::table($db, 'synapse_sendas');
             $ready = true;
         }
 

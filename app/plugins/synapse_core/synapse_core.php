@@ -20,6 +20,7 @@ require_once __DIR__ . '/lib/synapse_secret.php';
 require_once __DIR__ . '/lib/synapse_gate.php';
 require_once __DIR__ . '/lib/synapse_atomic.php';
 require_once __DIR__ . '/lib/synapse_look.php';
+require_once __DIR__ . '/lib/synapse_schema.php';
 
 class synapse_core extends rcube_plugin
 {
@@ -92,6 +93,7 @@ class synapse_core extends rcube_plugin
         $this->add_hook('password_change', [$this, 'password_changed']);
         $this->add_hook('send_page', [$this, 'render_title']);
         $this->security_headers();
+        self::ensure_schema();
         $this->init_session_lifetime($rcmail);
 
         foreach (['gate', 'pin-status', 'pin-verify', 'pin-forgot', 'pin-save', 'pin-remove', 'pin-prompt', 'security', 'appearance',
@@ -1127,29 +1129,64 @@ class synapse_core extends rcube_plugin
         static $ready = false;
         $db = rcube::get_instance()->get_dbh();
         if (!$ready) {
-            $db->query('CREATE TABLE IF NOT EXISTS ' . $db->table_name('synapse_ratelimit', true)
-                . ' (`k` varchar(64) NOT NULL PRIMARY KEY, `fails` integer NOT NULL DEFAULT 0,'
-                . ' `since` integer NOT NULL DEFAULT 0, `blocked_until` integer NOT NULL DEFAULT 0)');
+            synapse_schema::table($db, 'synapse_ratelimit');
             $ready = true;
         }
 
         return $db;
     }
 
+    /** @var array|null synapse_settings rows of this request (loaded on first use) */
+    private static $settings = null;
+
+    /**
+     * Runs pending schema migrations (CORE-001) once per request when the recorded version is behind. A failure is
+     * logged and kept for the admin panel; webmail keeps running on the tables it already has.
+     *
+     * @param bool $force run even right after a failure (command line)
+     * @return array|null the migration result, or null when nothing was pending
+     */
+    public static function ensure_schema($force = false)
+    {
+        static $last = null; // result of the run in this request (the plugin's init may have run it already)
+        if ($last !== null && (!$force || $last['ok'])) {
+            return $force ? $last : null;
+        }
+        if (!$force && (int) self::setting('schema_version') >= synapse_schema::LATEST) {
+            return null;
+        }
+        // after a failure, webmail and the panel try again every 5 minutes (not on every request); the CLI always tries
+        $err = json_decode((string) self::setting('schema_error'), true);
+        if (!$force && is_array($err) && (int) ($err['time'] ?? 0) > time() - 300) {
+            return null;
+        }
+        $rc = rcube::get_instance();
+        $res = synapse_schema::migrate($rc->get_dbh(), synapse_schema::sqlite_file($rc->config->get('db_dsnw')), $rc->config->get('temp_dir') ?: INSTALL_PATH . 'temp');
+        self::$settings = null; // the migration wrote schema_version and schema_error
+        $last = $res;
+        if (!$res['ok']) {
+            rcube::write_log('errors', self::log_safe('SynapseMail database schema: ' . $res['error']));
+        } elseif ($res['to'] > $res['from']) {
+            rcube::write_log('synapse_security', self::log_safe("SynapseMail database schema: version {$res['from']} to {$res['to']}"
+                . ($res['snapshot'] ? ", copy in db/{$res['snapshot']}" : '')));
+        }
+
+        return $res;
+    }
+
     /** Server-wide settings changed in the admin panel (table synapse_settings); null = not set, use config */
     public static function setting($name)
     {
-        static $all = null;
-        if ($all === null) {
-            $all = [];
+        if (self::$settings === null) {
+            self::$settings = [];
             $db = self::settings_db();
             $res = $db->query('SELECT `k`, `v` FROM ' . $db->table_name('synapse_settings', true));
             while ($res && ($row = $db->fetch_assoc($res))) {
-                $all[$row['k']] = $row['v'];
+                self::$settings[$row['k']] = $row['v'];
             }
         }
 
-        return $all[$name] ?? null;
+        return self::$settings[$name] ?? null;
     }
 
     public static function set_setting($name, $value)
@@ -1158,6 +1195,9 @@ class synapse_core extends rcube_plugin
         $table = $db->table_name('synapse_settings', true);
         $db->query("DELETE FROM {$table} WHERE `k` = ?", $name);
         $db->query("INSERT INTO {$table} (`k`, `v`) VALUES (?, ?)", $name, (string) $value);
+        if (self::$settings !== null) {
+            self::$settings[$name] = (string) $value;
+        }
     }
 
     private static function settings_db()
@@ -1165,7 +1205,7 @@ class synapse_core extends rcube_plugin
         static $ready = false;
         $db = rcube::get_instance()->get_dbh();
         if (!$ready) {
-            $db->query('CREATE TABLE IF NOT EXISTS ' . $db->table_name('synapse_settings', true) . ' (`k` varchar(64) NOT NULL PRIMARY KEY, `v` text NOT NULL)');
+            synapse_schema::table($db, 'synapse_settings');
             $ready = true;
         }
 

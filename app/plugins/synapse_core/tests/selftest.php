@@ -369,6 +369,16 @@ if (!class_exists('synapse_selftest_db')) {
         {
             return $st->rowCount();
         }
+
+        public function table_name($table, $quoted = false)
+        {
+            return $quoted ? '`' . $table . '`' : $table;
+        }
+
+        public function is_error($res = null)
+        {
+            return false;
+        }
     }
 }
 $rdir = sys_get_temp_dir() . '/smrace-' . bin2hex(random_bytes(4));
@@ -705,5 +715,89 @@ foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
 }
 $check($bglangs && strpos($ui, 'function bgPrepare(file)') !== false && strpos($lumen_css, ':has(#synapseBg)) .template-credit') !== false,
     'background pictures: texts in English, Arabic and Persian; the credit line keeps its pill over any picture');
+
+// schema migrations (CORE-001): fresh, repeated, legacy and failing databases
+require_once __DIR__ . '/../lib/synapse_schema.php';
+$sdir = sys_get_temp_dir() . '/smschema-' . bin2hex(random_bytes(4));
+mkdir($sdir);
+$tables = static function ($file) {
+    return (new PDO('sqlite:' . $file))->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'synapse_%' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
+};
+$sdb = new synapse_selftest_db("$sdir/fresh.db");
+$sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY)');
+$r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
+$r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
+$check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
+$check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
+// an install from before 3.6: tables made lazily, with data, and no version row
+$ldb = new synapse_selftest_db("$sdir/legacy.db");
+$ldb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY)');
+$ldb->query(sprintf(synapse_schema::TABLES['synapse_settings'], '`synapse_settings`'));
+$ldb->query(sprintf(synapse_schema::TABLES['synapse_inbox'], '`synapse_inbox`'));
+$ldb->query("INSERT INTO synapse_settings (k, v) VALUES ('admin_key', 'kept')");
+$ldb->query("INSERT INTO synapse_inbox (identity_id, user_id, host) VALUES (7, 1, 'imap.example.org')");
+$rl = synapse_schema::migrate($ldb, "$sdir/legacy.db", $sdir);
+$check($rl['ok'] && $rl['to'] === synapse_schema::LATEST && count($tables("$sdir/legacy.db")) === 5
+    && $ldb->fetch_assoc($ldb->query("SELECT v FROM synapse_settings WHERE k = 'admin_key'"))['v'] === 'kept'
+    && $ldb->fetch_assoc($ldb->query('SELECT host FROM synapse_inbox WHERE identity_id = 7'))['host'] === 'imap.example.org',
+    'schema: an install from before 3.6 keeps its rows and gets the missing tables');
+// a database that cannot be written: no success is reported and the version stays
+$ldb->query("VACUUM INTO '$sdir/ro.db'");
+$rw = new PDO("sqlite:$sdir/ro.db");
+$rw->exec("DELETE FROM synapse_settings WHERE k = 'schema_version'");
+$rw->exec('DROP TABLE synapse_sendas');
+$rw = null;
+$ro = new class("$sdir/ro.db") {
+    private $pdo;
+
+    public function __construct($file)
+    {
+        $this->pdo = new PDO('sqlite:file:' . $file . '?mode=ro', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    }
+
+    public function query($sql, ...$args)
+    {
+        $st = $this->pdo->prepare($sql);
+        $st->execute($args);
+
+        return $st;
+    }
+
+    public function fetch_assoc($st)
+    {
+        return $st->fetch(PDO::FETCH_ASSOC) ?: false;
+    }
+
+    public function table_name($table, $quoted = false)
+    {
+        return $quoted ? '`' . $table . '`' : $table;
+    }
+};
+$rf = synapse_schema::migrate($ro, "$sdir/ro.db", $sdir);
+$check(!$rf['ok'] && $rf['to'] === 0 && strpos((string) $rf['error'], 'migration to version 1 failed') === 0
+    && !in_array('synapse_sendas', $tables("$sdir/ro.db"), true) && synapse_schema::version($ro) === 0,
+    'schema: a failing migration reports the error, keeps the old version and claims nothing');
+// the copy taken before a migration changes an existing install (newest three kept)
+$snap = new ReflectionMethod('synapse_schema', 'snapshot');
+$snap->setAccessible(true);
+foreach ([1, 2, 3, 4] as $n) {
+    touch("$sdir/before-migrate-v0-2026010{$n}-000000.db");
+}
+$name = $snap->invoke(null, $sdb, "$sdir/fresh.db", 1);
+$copies = glob("$sdir/before-migrate-v*.db");
+$check(is_file("$sdir/$name") && in_array('synapse_settings', $tables("$sdir/$name"), true) && count($copies) === 3 && in_array("$sdir/$name", $copies, true),
+    'schema: the copy before a migration is a readable database; the newest three are kept');
+array_map('unlink', glob("$sdir/*"));
+rmdir($sdir);
+$core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(strpos($core_src, "self::ensure_schema();\n") !== false && strpos((string) file_get_contents(__DIR__ . '/../admin/admin.php'), 'synapse_core::ensure_schema();') !== false
+    && substr_count($core_src . file_get_contents(__DIR__ . '/../lib/synapse_inbox.php') . file_get_contents(__DIR__ . '/../lib/synapse_sendas.php'), 'CREATE TABLE') === 0
+    // the Docker start script is in the repository, not in an installed copy
+    && (!is_file($ep = __DIR__ . '/../../../../docker/entrypoint.sh') || strpos((string) file_get_contents($ep), 'plugins/synapse_core/bin/schema.php') !== false),
+    'schema: webmail, the admin panel and the Docker start run the migrations; table definitions live only in synapse_schema');
+$check(preg_match('/(?<![\\\\\w])synapse_schema::/', (string) file_get_contents(__DIR__ . '/../admin/admin.php') . file_get_contents(__DIR__ . '/../admin/views.php')) === 0,
+    'schema: the admin panel (its own namespace) names the class from the global namespace');
 
 exit($fail ? 1 : 0);

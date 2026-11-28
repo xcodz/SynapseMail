@@ -105,6 +105,7 @@ if (!empty($A['id']) && (time() - $A['seen'] > IDLE || time() - $A['since'] > AB
 }
 
 $db = $RC->get_dbh();
+synapse_core::ensure_schema(); // the first request after a manual update may be this one
 $admins = $db->table_name('synapse_admins', true);
 $ip = \rcube_utils::remote_addr(); // honours proxy_whitelist, so a client cannot pick its own rate-limit bucket
 
@@ -684,6 +685,10 @@ function health($RC, $db)
     $c[] = [$locked ? 'pass' : 'warn', 'Installer', $locked ? 'Locked' : 'config/installed.lock is missing', $locked ? 'OK' : 'CHECK'];
     // updates bring back the example file; only a real code left behind is worth a warning
     $key = is_file(INSTALL_PATH . 'setup.key') && !preg_match('/^SM-XXXX-XXXX-XXXX$/m', (string) file_get_contents(INSTALL_PATH . 'setup.key', false, null, 0, 4096));
+    $ver = (int) synapse_core::setting('schema_version');
+    $err = json_decode((string) synapse_core::setting('schema_error'), true);
+    $c[] = $err ? ['fail', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST . ': ' . $err['error'] . ' (see logs/errors.log)', 'NO']
+        : [$ver >= \synapse_schema::LATEST ? 'pass' : 'warn', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST, $ver >= \synapse_schema::LATEST ? 'OK' : 'CHECK'];
     $c[] = [$key ? 'warn' : 'pass', 'setup.key', $key ? 'Still holds an installer code: delete it in File Manager' : 'Removed or example only', $key ? 'CHECK' : 'OK'];
     foreach (['imap_host' => 'IMAP', 'smtp_host' => 'SMTP'] as $k => $label) {
         $c[] = probe($RC->config->get($k), $label);

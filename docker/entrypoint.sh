@@ -70,6 +70,9 @@ if [[ $installed == 1 ]]; then
   if [[ -f $D/db/synapsemail.db ]]; then
     runuser -u www-data -- php "$APP/bin/updatedb.sh" --package=roundcube --dir="$APP/SQL" \
       || echo "synapsemail: database schema update failed (see above)" >&2
+    # SynapseMail's own tables (CORE-001); webmail would also run this on its first request
+    runuser -u www-data -- php "$APP/plugins/synapse_core/bin/schema.php" \
+      || echo "synapsemail: SynapseMail schema migration failed (see above and Admin > Overview)" >&2
   fi
   echo "synapsemail: SynapseMail $V is installed. Data folder: /data"
 else
