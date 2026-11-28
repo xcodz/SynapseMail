@@ -70,7 +70,8 @@ $mk = static function ($file, $user) {
 };
 $mk("$dir/a.db", 'alice@example.com');
 $mk("$dir/b.db", 'bob@example.com');
-file_put_contents("$dir/a.cfg", "<?php\n\$config['des_key'] = 'AAAAAAAAAAAAAAAAAAAAAAAA';\n");
+$bk_ring = synapse_secret::new_key();
+file_put_contents("$dir/a.cfg", "<?php\n\$config['des_key'] = 'AAAAAAAAAAAAAAAAAAAAAAAA';\n\$config['synapse_keys'] = ['k3' => '$bk_ring'];\n\$config['synapse_key_id'] = 'k3';\n");
 file_put_contents("$dir/b.cfg", "<?php\n\$config['des_key'] = 'BBBBBBBBBBBBBBBBBBBBBBBB';\n\$config['imap_host'] = 'keep';\n");
 [$file, $key] = synapse_backup::create("$dir/a.db", "$dir/a.cfg", 'test');
 $check(strlen(preg_replace('/\s/', '', $key)) === 52, 'backup key is 52 characters');
@@ -86,6 +87,8 @@ $check($pdo->query('SELECT group_concat(username) FROM users')->fetchColumn() ==
 $check((int) $pdo->query('SELECT COUNT(*) FROM session')->fetchColumn() === 0, 'restore ends all sessions');
 $cfg = file_get_contents("$dir/b.cfg");
 $check(strpos($cfg, 'AAAAAAAAAAAAAAAAAAAAAAAA') !== false && strpos($cfg, "'keep'") !== false, 'restore takes des_key, keeps mail settings');
+$check(strpos($cfg, "\$config['synapse_keys'] = ['k3' => '$bk_ring'];") !== false && strpos($cfg, "\$config['synapse_key_id'] = 'k3';") !== false,
+    'restore takes the key ring of the backup');
 $check(count(glob("$dir/before-restore-*.db")) === 1, 'snapshot taken before restore');
 // a crafted backup: extra SQL in its schema, an unknown table, a PHP object in the settings
 $mk("$dir/c.db", 'carol@example.com');
@@ -840,5 +843,78 @@ foreach (['synapse_core.php', 'lib/synapse_inbox.php', 'lib/synapse_sendas.php',
 $check(substr_count($demo_files, "get('synapse_demo')") === 1 && substr_count($demo_files, 'demo_build()') >= 6
     && strpos($demo_files, "\$config->get('storage_driver') === 'demo'") !== false,
     'demo: fixed codes and skipped checks need the flag, the demo plugin and the sample-mail storage together');
+
+// CORE-002..004: key ring, sm2 vault with owners, purpose keys, re-encryption, rotation, config and backup keys
+require_once __DIR__ . '/../lib/synapse_keys.php';
+$k1 = synapse_secret::new_key();
+$k2 = synapse_secret::new_key();
+$ring1 = synapse_secret::make_ring(['k1' => $k1], 'k1', 'legacy-des-key-24-chars!');
+$ring12 = synapse_secret::make_ring(['k1' => $k1, 'k2' => $k2], 'k2', 'legacy-des-key-24-chars!');
+$none = synapse_secret::make_ring([], '', 'legacy-des-key-24-chars!');
+$v = synapse_secret::seal('JBSWY3DP', 'otp:7', $ring1);
+$check(strpos($v, 'sm2:k1:') === 0 && synapse_secret::open($v, 'otp:7', $ring1) === 'JBSWY3DP' && synapse_secret::is_current($v, $ring1),
+    'vault: sm2 round trip with the current key');
+$check(synapse_secret::open($v, 'otp:8', $ring1) === null && synapse_secret::open($v, 'inbox:7', $ring1) === null,
+    'vault: a value moved to another user or column does not open');
+$check(synapse_secret::open(substr($v, 0, -3) . 'AA=', 'otp:7', $ring1) === null && synapse_secret::open(str_replace('sm2:k1:', 'sm2:k9:', $v), 'otp:7', $ring1) === null
+    && synapse_secret::open($v, 'otp:7', synapse_secret::make_ring(['k1' => $k2], 'k1')) === null,
+    'vault: a changed value, an unknown key id or another key is refused');
+$old = synapse_secret::encrypt('pw-3.5', 'legacy-des-key-24-chars!');
+$check(synapse_secret::open($old, 'inbox:7', $ring1) === 'pw-3.5' && !synapse_secret::is_current($old, $ring1)
+    && strpos(synapse_secret::seal('x', 'inbox:7', $none), 'sm1:') === 0 && synapse_secret::open(synapse_secret::seal('x', 'inbox:7', $none), 'inbox:7', $none) === 'x',
+    'vault: 3.5 values (sm1) still open; without a key ring new values keep the 3.5 format');
+$check(synapse_secret::open($v, 'otp:7', $ring12) === 'JBSWY3DP' && !synapse_secret::is_current($v, $ring12) && strpos(synapse_secret::seal('y', 'otp:7', $ring12), 'sm2:k2:') === 0
+    && synapse_secret::next_kid(['k1', 'k9', 'x3']) === 'k10' && count(synapse_secret::make_ring(['k1' => 'short', 'bad id' => $k1], 'k1')['keys']) === 0,
+    'vault: after a rotation old values open and new ones use the new key; ids and key sizes are checked');
+$pk = [synapse_secret::purpose_key('device', $ring1), synapse_secret::purpose_key('sendas-code', $ring1), synapse_secret::purpose_key('device', $ring12), synapse_secret::purpose_key('device', $none)];
+$check(count(array_unique($pk)) === 4 && strlen($pk[0]) === 32 && !in_array(base64_decode($k1), $pk, true),
+    'vault: device and Send As keys are separate, change with the current key, and are never the ring key itself');
+// re-encryption of every stored secret (sm1 to sm2), by compare-and-swap; unreadable values are left alone
+$kdir = sys_get_temp_dir() . '/smkeys-' . bin2hex(random_bytes(4));
+mkdir($kdir);
+$kdb = new synapse_selftest_db("$kdir/k.db");
+synapse_schema::migrate($kdb);
+$kdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+$leg = 'legacy-des-key-24-chars!';
+$kdb->query('INSERT INTO users (user_id, preferences) VALUES (?, ?), (?, ?)', 7, serialize(['synapse_otp' => ['secret' => synapse_secret::encrypt('OTP7', $leg), 'last_step' => 3], 'x' => 1]), 8, serialize(['language' => 'en_US']));
+$kdb->query("INSERT INTO synapse_sendas (identity_id, user_id, password) VALUES (1, 7, ?), (2, 7, 'sm1:garbage')", synapse_secret::encrypt('SMTP7', $leg));
+$kdb->query('INSERT INTO synapse_inbox (identity_id, user_id, password) VALUES (1, 7, ?)', synapse_secret::encrypt('IMAP7', $leg));
+$kdb->query("INSERT INTO synapse_admins (id, username, password_hash, totp_secret, recovery_codes, created_at) VALUES (1, 'root', 'h', ?, '[]', 0)", synapse_secret::encrypt('ADM1', $leg));
+$r1 = synapse_keys::rekey_all($kdb, $ring1);
+$r2 = synapse_keys::rekey_all($kdb, $ring1);
+$one = static function ($sql) use ($kdb) { return $kdb->fetch_assoc($kdb->query($sql)); };
+$prefs7 = unserialize($one('SELECT preferences FROM users WHERE user_id = 7')['preferences']);
+$check($r1 === ['done' => 4, 'kept' => 0, 'failed' => 1] && $r2 === ['done' => 0, 'kept' => 4, 'failed' => 1]
+    && synapse_secret::open($one('SELECT password FROM synapse_sendas WHERE identity_id = 1')['password'], 'sendas:7', $ring1) === 'SMTP7'
+    && synapse_secret::open($one('SELECT password FROM synapse_inbox WHERE identity_id = 1')['password'], 'inbox:7', $ring1) === 'IMAP7'
+    && synapse_secret::open($one('SELECT totp_secret FROM synapse_admins WHERE id = 1')['totp_secret'], 'admin:1', $ring1) === 'ADM1'
+    && synapse_secret::open($prefs7['synapse_otp']['secret'], 'otp:7', $ring1) === 'OTP7' && $prefs7['synapse_otp']['last_step'] === 3 && $prefs7['x'] === 1
+    && $one('SELECT password FROM synapse_sendas WHERE identity_id = 2')['password'] === 'sm1:garbage',
+    'keys: every stored secret moves to the key ring once; other preferences and unreadable values are untouched');
+$r3 = synapse_keys::rekey_all($kdb, $ring12);
+$check($r3['done'] === 4 && synapse_secret::open($one('SELECT password FROM synapse_inbox WHERE identity_id = 1')['password'], 'inbox:1', $ring12) === null
+    && synapse_secret::open($one('SELECT password FROM synapse_inbox WHERE identity_id = 1')['password'], 'inbox:7', synapse_secret::make_ring(['k2' => $k2], 'k2')) === 'IMAP7',
+    'keys: a rotation re-encrypts everything with the new key, so the old key can be removed');
+// config file: values written in place or appended, read back without running anything else; backup keys
+$cf = "$kdir/synapse.inc.php";
+file_put_contents($cf, "<?php\n\$config['des_key'] = 'abc';\n\$config['synapse_key_id'] = 'k0';\n");
+$okw = synapse_keys::write_config($cf, ['synapse_keys' => ['k1' => $k1, 'k2' => $k2], 'synapse_key_id' => 'k2']);
+$rc = synapse_keys::read_config($cf);
+$bk = synapse_backup::backup_keys((string) file_get_contents($cf));
+$check($okw && $rc['des_key'] === 'abc' && $rc['synapse_key_id'] === 'k2' && $rc['synapse_keys'] === ['k1' => $k1, 'k2' => $k2] && substr_count((string) file_get_contents($cf), 'synapse_key_id') === 1
+    && $bk === ['synapse_keys' => ['k1' => $k1, 'k2' => $k2], 'synapse_key_id' => 'k2']
+    && synapse_backup::backup_keys("<?php\n\$config['synapse_keys'] = ['k1' => 'tooshort='];\n\$config['synapse_key_id'] = 'k1';\n") === null,
+    'keys: the config gets one line per value; a backup gives back only a complete, well-formed key ring');
+array_map('unlink', glob("$kdir/*"));
+rmdir($kdir);
+$secret_users = '';
+foreach (['synapse_core.php', 'lib/synapse_sendas.php', 'lib/synapse_inbox.php', 'admin/admin.php', '../synapse_demo/synapse_demo.php'] as $f) {
+    $secret_users .= file_get_contents(__DIR__ . '/../' . $f);
+}
+$check(strpos($secret_users, "get_crypto_key('des_key')") === false && strpos($secret_users, 'synapse_secret::encrypt(') === false && strpos($secret_users, 'synapse_secret::decrypt(') === false
+    && strpos($cfg_src = (string) file_get_contents(__DIR__ . '/../../../config/config.inc.php'), "\$config['cipher_method'] = 'AES-256-GCM';") !== false
+    && strpos($inst_src = (string) file_get_contents(__DIR__ . '/../installer/installer.php'), 'for ($i = 0; $i < 32; $i++)') !== false
+    && strpos($inst_src, "synapse_secret::seal(\$S['admin']['totp'], 'admin:' . \$id, \$ring)") !== false,
+    'keys: des_key is only Roundcube\'s (AES-256-GCM, 32 characters for new installs); SynapseMail code uses the key ring');
 
 exit($fail ? 1 : 0);

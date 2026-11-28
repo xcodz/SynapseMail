@@ -506,11 +506,14 @@ function env_checks($root, $https, $panel = 'plain')
 
 function install($root, $S, $cfg_file, $lock_file, $db_file)
 {
+    // des_key: Roundcube's session key only (32 characters for AES-256); stored secrets use the key ring
     $des_key = '';
     $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    for ($i = 0; $i < 24; $i++) {
+    for ($i = 0; $i < 32; $i++) {
         $des_key .= $chars[random_int(0, strlen($chars) - 1)];
     }
+    $keys = ['k1' => synapse_secret::new_key()];
+    $ring = synapse_secret::make_ring($keys, 'k1', $des_key);
 
     // database: create (fresh) or keep (upgrade), then SynapseMail tables
     $fresh = !is_file($db_file);
@@ -528,11 +531,14 @@ function install($root, $S, $cfg_file, $lock_file, $db_file)
     $st->execute([
         $S['admin']['user'],
         $S['admin']['hash'],
-        synapse_secret::encrypt($S['admin']['totp'], $des_key),
+        '',
         (int) ($S['admin']['last_step'] ?? 0),
         json_encode(array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $S['admin']['recovery'])),
         time(),
     ]);
+    // the 2FA secret is bound to its admin row
+    $id = (int) $pdo->lastInsertId();
+    $pdo->prepare('UPDATE synapse_admins SET totp_secret = ? WHERE id = ?')->execute([synapse_secret::seal($S['admin']['totp'], 'admin:' . $id, $ring), $id]);
     $pdo->commit();
 
     // configuration (written atomically)
@@ -544,6 +550,9 @@ function install($root, $S, $cfg_file, $lock_file, $db_file)
     };
     $php = "<?php\n// Written by the SynapseMail installer on " . gmdate('Y-m-d H:i') . " UTC. Keep this file private.\n"
         . "\$config['des_key'] = " . var_export($des_key, true) . ";\n"
+        . "// key ring for stored secrets (2FA, mailbox passwords): keep it with your backups\n"
+        . "\$config['synapse_keys'] = ['k1' => " . var_export($keys['k1'], true) . "];\n"
+        . "\$config['synapse_key_id'] = 'k1';\n"
         . "\$config['db_dsnw'] = 'sqlite:///' . dirname(__DIR__) . '/db/synapsemail.db?mode=0640';\n"
         . "\$config['imap_host'] = " . $conn($S['mail']['imap'], 'ssl://', 'tls://') . ";\n"
         . "\$config['smtp_host'] = " . $conn($S['mail']['smtp'], 'ssl://', 'tls://') . ";\n"

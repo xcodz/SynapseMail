@@ -111,6 +111,7 @@ if (!empty($A['id']) && (time() - $A['seen'] > IDLE || time() - $A['since'] > AB
 
 $db = $RC->get_dbh();
 synapse_core::ensure_schema(); // the first request after a manual update may be this one
+synapse_core::ensure_keys();
 $admins = $db->table_name('synapse_admins', true);
 $ip = \rcube_utils::remote_addr(); // honours proxy_whitelist, so a client cannot pick its own rate-limit bucket
 
@@ -166,6 +167,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
             flash('fail', 'config/synapse.inc.php is not writable: the address was not changed.');
+            back('security');
+
+        case 'rotate_keys':
+            // every stored secret is re-encrypted: a fresh authenticator code first
+            if (($err = admin_stepup($RC, $db, $admins, $A['id'])) !== true) {
+                flash('fail', $err);
+                back('security');
+            }
+            if (demo()) {
+                flash('warn', 'Demo: keys are not changed.');
+                back('security');
+            }
+            $res = \synapse_keys::rotate();
+            if ($res['ok']) {
+                synapse_core::set_setting('keys_kid', $res['kid']);
+            }
+            audit($res['ok'] ? "rotated the encryption keys to {$res['kid']} ({$res['done']} secrets re-encrypted, {$res['failed']} unreadable)" : 'key rotation failed: ' . $res['error']);
+            $res['ok'] ? flash($res['failed'] ? 'warn' : 'ok', "New key {$res['kid']} is active: {$res['done']} stored secrets re-encrypted" . ($res['failed'] ? ", {$res['failed']} could not be read (they were already unreadable)." : '.'))
+                : flash('fail', 'Keys not changed: ' . $res['error'] . '.');
             back('security');
 
         case 'logout':
@@ -292,6 +312,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     synapse_core::setting('service_name');
                     $db->closeConnection();
                     $before = synapse_backup::restore($backup, db_file($RC), INSTALL_PATH . 'config/synapse.inc.php');
+                    synapse_core::set_setting('keys_kid', ''); // the next request re-encrypts with the restored keys
                     audit('restored backup from ' . gmdate('Y-m-d H:i', $backup['meta']['created']) . ' UTC (v' . $backup['meta']['version'] . '); previous data saved as db/' . basename($before));
                     $A = ['csrf' => bin2hex(random_bytes(16)), 'flash' => ['ok', 'Backup restored. Everyone, including you, must sign in again (the admin account is the one from the backup). The previous data was saved as db/' . basename($before) . '.']];
                     session_regenerate_id(true);
@@ -468,7 +489,7 @@ function login($db, $admins, $ip)
     if (demo() && preg_replace('/\s+/', '', $code) === '123456') {
         $ok = $live;
     } elseif (preg_match('/^\d{3}\s?\d{3}$/', $code)) {
-        $secret = $row ? synapse_secret::decrypt($row['totp_secret'], $RC->config->get_crypto_key('des_key')) : null;
+        $secret = $row ? synapse_secret::open($row['totp_secret'], 'admin:' . $row['id']) : null;
         $step = synapse_totp::verify($secret ?: ADMIN_DUMMY_TOTP, $code);
         // accepted only if this request moves the stored step forward: a code signs in once
         $ok = $live && $secret && $step !== false && synapse_atomic::admin_step($db, $admins, $row['id'], $step);
@@ -643,7 +664,7 @@ function install_package($RC, $file, $how)
 function admin_code_ok($RC, $db, $admins, $id)
 {
     $row = admin_row($db, $admins, $id);
-    $secret = $row ? synapse_secret::decrypt($row['totp_secret'], $RC->config->get_crypto_key('des_key')) : null;
+    $secret = $row ? synapse_secret::open($row['totp_secret'], 'admin:' . $row['id']) : null;
     $step = $secret ? synapse_totp::verify($secret, $_POST['code'] ?? '') : false;
 
     // the step is used up atomically: two parallel requests with one code cannot both pass
@@ -690,6 +711,9 @@ function health($RC, $db)
     $c[] = [$locked ? 'pass' : 'warn', 'Installer', $locked ? 'Locked' : 'config/installed.lock is missing', $locked ? 'OK' : 'CHECK'];
     // updates bring back the example file; only a real code left behind is worth a warning
     $key = is_file(INSTALL_PATH . 'setup.key') && !preg_match('/^SM-XXXX-XXXX-XXXX$/m', (string) file_get_contents(INSTALL_PATH . 'setup.key', false, null, 0, 4096));
+    $ring = \synapse_secret::ring();
+    $c[] = $ring['current'] !== null ? ['pass', 'Encryption keys', 'Key ring in config/synapse.inc.php, current key ' . $ring['current'], 'OK']
+        : ['warn', 'Encryption keys', 'No key ring: make config/synapse.inc.php writable for PHP (stored secrets keep the 3.5 format)', 'CHECK'];
     $ver = (int) synapse_core::setting('schema_version');
     $err = json_decode((string) synapse_core::setting('schema_error'), true);
     $c[] = $err ? ['fail', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST . ': ' . $err['error'] . ' (see logs/errors.log)', 'NO']

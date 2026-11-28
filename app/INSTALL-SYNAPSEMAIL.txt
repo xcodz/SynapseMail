@@ -16,7 +16,7 @@ New install
      working connection, preferring one whose certificate matches the host name.
    - Admin & 2FA: create the SynapseMail administrator (separate from mailboxes), scan the QR
      code with Google Authenticator or a compatible app, and save the 8 recovery codes.
-   - Install: writes config/synapse.inc.php (with a unique encryption key), creates the
+   - Install: writes config/synapse.inc.php (with unique encryption keys), creates the
      database and locks the installer permanently. setup.key is deleted automatically.
 4. Sign in with a full email address of this cPanel account and its password.
    "Remember this device" keeps the session for 15 days and renews on every visit;
@@ -89,7 +89,7 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
     every 5 minutes. Checks that cannot run here (e.g. Spamhaus refusing shared resolvers) show N/A and do
     not lower the score.
   - Backup: an encrypted file (.smbk, AES-256-GCM) with users, settings, contacts, identities, passcodes,
-    2FA, the admin account and the encryption key. Mail stays on the mail server and is not included.
+    2FA, the admin account and the encryption keys. Mail stays on the mail server and is not included.
     Each backup has its own key, shown once: keep it in a password manager, apart from the file.
     Restore (file + key + your authenticator code) replaces all app data and signs everyone out; the
     data it replaces is saved first as db/before-restore-<date>.db. This install's mail server settings

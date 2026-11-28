@@ -81,7 +81,7 @@ Your Microsoft 365 admin can turn it on again for a mailbox. OAuth sign-in is pl
 
 ## 🛡️ How it is protected
 
-- The SMTP password is stored **encrypted** (AES-256-GCM with a key derived from the install key). It is never sent
+- The SMTP password is stored **encrypted** (AES-256-GCM with the install's key ring, bound to its user). It is never sent
   back to the browser and never written to a log.
 - The password is **only sent over TLS**. If a server does not offer STARTTLS (or someone removes it), SynapseMail
   stops before it signs in.

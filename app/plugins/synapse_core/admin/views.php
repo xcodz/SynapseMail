@@ -434,7 +434,15 @@ function view_security($RC, $db)
         form('service_name', input('Mail service name', 'service', ['value' => synapse_core::service_name(), 'hint' => '2 to 40 characters.', 'attrs' => ['required' => true, 'minlength' => 2, 'maxlength' => 40, 'spellcheck' => 'false']])
         . '<div class="adm-form-actions">' . button('Save name', ['icon' => 'save']) . '</div>', 'adm-form'));
 
-    return '<div class="adm-sections">' . $access . $otp . $sendas . $limits . $brand . '</div>';
+    $k = \synapse_keys::status($db);
+    $keys = section('Encryption keys', 'Stored 2FA secrets and mailbox passwords are encrypted with this install\'s key ring in config/synapse.inc.php. Keep that file with your backups (backups include it).',
+        $k['kid'] === null
+            ? '<p class="adm-hint">' . ($k['writable'] ? 'The key ring is created on the next page load.' : 'No key ring: PHP cannot update config/synapse.inc.php, so stored secrets keep the 3.5 format. Make the config folder writable for PHP.') . '</p>'
+            : '<ul class="adm-facts"><li><b>' . h($k['kid']) . '</b> current key</li><li><b>' . $k['current'] . ' of ' . $k['total'] . '</b> stored secrets on it</li></ul>'
+                . form('rotate_keys', code_input('Authenticator code to confirm') . '<div class="adm-form-actions">' . button('Rotate keys', ['tone' => 'ghost', 'icon' => 'key-round', 'attrs' => ['data-confirm' => 'Create a new key and re-encrypt every stored secret with it? Devices are asked to trust this browser again.']]) . '</div>', 'adm-form'),
+        badge($k['kid'] === null ? 'warn' : 'ok', $k['kid'] === null ? 'Not set' : 'Key ' . $k['kid']));
+
+    return '<div class="adm-sections">' . $access . $otp . $sendas . $limits . $keys . $brand . '</div>';
 }
 
 function view_deliverability($RC, $db)

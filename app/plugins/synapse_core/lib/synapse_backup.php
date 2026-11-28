@@ -11,6 +11,8 @@
  * https://creativecommons.org/licenses/by-nc-nd/4.0/
  */
 
+require_once __DIR__ . '/synapse_keys.php';
+
 /**
  * Encrypted backup of the app data: a consistent SQLite snapshot (without caches, sessions and counters) plus
  * config/synapse.inc.php (des_key: needed to read stored 2FA secrets). AES-256-GCM under a random 256-bit key
@@ -149,8 +151,33 @@ class synapse_backup
                 throw new RuntimeException('Data restored, but the encryption key could not be written to config/synapse.inc.php.');
             }
         }
+        // the key ring of a 3.6 or later backup: its keys open the restored secrets (a 3.5 backup has none: the
+        // restored values are sm1 under the restored des_key, and this server's ring stays)
+        $keys = self::backup_keys((string) base64_decode($backup['config']));
+        if ($keys && !synapse_keys::write_config($cfg_file, $keys)) {
+            throw new RuntimeException('Data restored, but the encryption keys could not be written to config/synapse.inc.php.');
+        }
 
         return $before;
+    }
+
+    /**
+     * synapse_keys and synapse_key_id from a backup's config text, read by pattern (the text is never run). Only
+     * well-formed ids and 32-byte keys are taken; null when there is no complete ring.
+     */
+    public static function backup_keys($text)
+    {
+        if (!preg_match("/^\\\$config\\['synapse_keys'\\]\\s*=\\s*\\[([^\\]\\n]*)\\];\\s*$/m", $text, $km)
+            || !preg_match("/^\\\$config\\['synapse_key_id'\\]\\s*=\\s*'(k[0-9]{1,6})';\\s*$/m", $text, $idm)) {
+            return null;
+        }
+        preg_match_all("~'(k[0-9]{1,6})' => '([A-Za-z0-9+/]{43}=)'~", $km[1], $pairs, PREG_SET_ORDER);
+        $keys = [];
+        foreach ($pairs as [, $kid, $b64]) {
+            $keys[$kid] = $b64;
+        }
+
+        return isset($keys[$idm[1]]) && strlen(base64_decode($keys[$idm[1]], true)) === 32 ? ['synapse_keys' => $keys, 'synapse_key_id' => $idm[1]] : null;
     }
 
     /** Consistent copy of a live (WAL) database */

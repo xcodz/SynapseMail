@@ -12,12 +12,21 @@
  */
 
 /**
- * Authenticated encryption (AES-256-GCM) for small secrets stored in the database, such as 2FA keys.
- * The key is derived from the install's des_key, so a database copy alone does not reveal them.
+ * Authenticated encryption (AES-256-GCM) for small secrets stored in the database, such as 2FA keys and mailbox
+ * passwords, so a database copy alone does not reveal them.
+ *
+ * - sm2:<kid>:<data> (3.6): a key from the install's key ring ($config['synapse_keys'], one id is current), and the
+ *   owner of the value (for example "inbox:<user id>") as associated data, so a value moved to another row or user
+ *   does not open. seal() and open().
+ * - sm1:<data> (3.5): a key derived from des_key, which Roundcube also uses. Still read by open(), written only
+ *   while an install has no key ring (config not writable). encrypt() and decrypt().
+ * - purpose_key(): separate keys for device cookies and Send As codes, from the same ring.
  */
 class synapse_secret
 {
     private const PREFIX = 'sm1:';
+    private const PREFIX2 = 'sm2:';
+    private const KID = '/^k[0-9]{1,6}$/';
 
     public static function encrypt($plain, $install_key)
     {
@@ -69,5 +78,115 @@ class synapse_secret
     private static function key($install_key)
     {
         return hash_hkdf('sha256', (string) $install_key, 32, 'synapsemail-secret-v1');
+    }
+
+    /* ---------------- key ring (3.6) ---------------- */
+
+    /**
+     * The install's key ring from the config: current key id (null when there is none), keys by id (32 raw bytes)
+     * and the 3.5 key (des_key) for sm1 values.
+     */
+    public static function ring()
+    {
+        $config = rcube::get_instance()->config;
+
+        return self::make_ring((array) $config->get('synapse_keys'), (string) $config->get('synapse_key_id'), (string) $config->get('des_key'));
+    }
+
+    /** @param array $keys key id => base64 of 32 bytes (as in the config); invalid entries are left out */
+    public static function make_ring(array $keys, $current, $legacy = '')
+    {
+        $ring = ['current' => null, 'keys' => [], 'legacy' => (string) $legacy];
+        foreach ($keys as $kid => $b64) {
+            $raw = base64_decode((string) $b64, true);
+            if (preg_match(self::KID, (string) $kid) && $raw !== false && strlen($raw) === 32) {
+                $ring['keys'][(string) $kid] = $raw;
+            }
+        }
+        $ring['current'] = isset($ring['keys'][(string) $current]) ? (string) $current : null;
+
+        return $ring;
+    }
+
+    /** A new key for the ring: base64 of 32 random bytes */
+    public static function new_key()
+    {
+        return base64_encode(random_bytes(32));
+    }
+
+    /** The id after the highest one in use: k1, k2, ... */
+    public static function next_kid(array $kids)
+    {
+        $n = 0;
+        foreach ($kids as $kid) {
+            if (preg_match(self::KID, (string) $kid)) {
+                $n = max($n, (int) substr((string) $kid, 1));
+            }
+        }
+
+        return 'k' . ($n + 1);
+    }
+
+    /** Encrypts a value for its owner ($context, e.g. "otp:<user id>") with the current key; sm1 while there is no ring */
+    public static function seal($plain, $context, ?array $ring = null)
+    {
+        $ring = $ring ?? self::ring();
+        if ($ring['current'] === null) {
+            return self::encrypt($plain, $ring['legacy']);
+        }
+        $kid = $ring['current'];
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt((string) $plain, 'aes-256-gcm', self::subkey($ring['keys'][$kid], 'secret'), OPENSSL_RAW_DATA, $iv, $tag, self::aad($kid, $context));
+
+        return self::PREFIX2 . $kid . ':' . base64_encode($iv . $tag . $ct);
+    }
+
+    /** @return string|null the value, or null when it was changed, belongs to another owner or its key is gone */
+    public static function open($stored, $context, ?array $ring = null)
+    {
+        $ring = $ring ?? self::ring();
+        $stored = (string) $stored;
+        if (strpos($stored, self::PREFIX) === 0) {
+            return $ring['legacy'] !== '' ? self::decrypt($stored, $ring['legacy']) : null;
+        }
+        if (!preg_match('~^sm2:(k[0-9]{1,6}):([A-Za-z0-9+/]+={0,2})$~', $stored, $m) || !isset($ring['keys'][$m[1]])
+            || ($raw = base64_decode($m[2], true)) === false || strlen($raw) < 28) {
+            return null;
+        }
+        $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', self::subkey($ring['keys'][$m[1]], 'secret'), OPENSSL_RAW_DATA,
+            substr($raw, 0, 12), substr($raw, 12, 16), self::aad($m[1], $context));
+
+        return $plain === false ? null : $plain;
+    }
+
+    /** True when the value is sealed with the ring's current key (nothing to re-encrypt) */
+    public static function is_current($stored, ?array $ring = null)
+    {
+        $ring = $ring ?? self::ring();
+
+        return $ring['current'] !== null && strpos((string) $stored, self::PREFIX2 . $ring['current'] . ':') === 0;
+    }
+
+    /**
+     * A key for one job ('device' cookies, 'sendas-code' hashes), from the current key of the ring, or from the 3.5
+     * key while there is no ring. Never the key that encrypts stored secrets.
+     */
+    public static function purpose_key($purpose, ?array $ring = null)
+    {
+        $ring = $ring ?? self::ring();
+
+        return $ring['current'] !== null ? self::subkey($ring['keys'][$ring['current']], $purpose)
+            : hash_hkdf('sha256', $ring['legacy'], 32, 'synapsemail-' . $purpose . '-v1');
+    }
+
+    private static function subkey($key, $purpose)
+    {
+        return hash_hkdf('sha256', $key, 32, 'synapsemail-' . $purpose . '-v2');
+    }
+
+    private static function aad($kid, $context)
+    {
+        return 'synapsemail|' . $kid . '|' . $context;
     }
 }

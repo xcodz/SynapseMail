@@ -21,6 +21,7 @@ require_once __DIR__ . '/lib/synapse_gate.php';
 require_once __DIR__ . '/lib/synapse_atomic.php';
 require_once __DIR__ . '/lib/synapse_look.php';
 require_once __DIR__ . '/lib/synapse_schema.php';
+require_once __DIR__ . '/lib/synapse_keys.php';
 
 class synapse_core extends rcube_plugin
 {
@@ -94,6 +95,7 @@ class synapse_core extends rcube_plugin
         $this->add_hook('send_page', [$this, 'render_title']);
         $this->security_headers();
         self::ensure_schema();
+        self::ensure_keys();
         $this->init_session_lifetime($rcmail);
 
         foreach (['gate', 'pin-status', 'pin-verify', 'pin-forgot', 'pin-save', 'pin-remove', 'pin-prompt', 'security', 'appearance',
@@ -274,6 +276,13 @@ class synapse_core extends rcube_plugin
         // any other action under _task=login would skip core's auth cookie check and this gate
         if ($args['task'] === 'login') {
             $args['task'] = 'mail';
+        }
+        // a session from before the cipher change (3.6) or with a damaged password: sign in again, cleanly, instead
+        // of failing at the mail server
+        if (isset($_SESSION['password']) && $rcmail->decrypt((string) $_SESSION['password']) === false) {
+            $rcmail->kill_session();
+
+            return $args;
         }
 
         // password change (password plugin): limit attempts per account and log them
@@ -749,7 +758,7 @@ class synapse_core extends rcube_plugin
 
     private function device_sig($uid, $ts)
     {
-        return hash_hmac('sha256', $uid . '|' . $ts, rcmail::get_instance()->config->get_crypto_key('des_key'));
+        return hash_hmac('sha256', $uid . '|' . $ts, synapse_secret::purpose_key('device'));
     }
 
     private function set_device_cookie($ttl)
@@ -847,7 +856,7 @@ class synapse_core extends rcube_plugin
                 $this->require_stepup();
             }
             $secret = synapse_totp::secret();
-            $_SESSION['synapse_otp_new'] = synapse_secret::encrypt($secret, $this->install_key());
+            $_SESSION['synapse_otp_new'] = synapse_secret::seal($secret, 'otp:' . $rcmail->user->ID);
             $this->json(['ok' => true, 'secret' => $secret, 'uri' => synapse_totp::uri('SynapseMail', (string) $rcmail->get_user_name(), $secret)]);
         }
 
@@ -856,7 +865,7 @@ class synapse_core extends rcube_plugin
             $this->json(['ok' => false, 'message' => $this->gettext('otp_netlimit')]);
         }
         $enc = $_SESSION['synapse_otp_new'] ?? null;
-        $secret = $enc ? synapse_secret::decrypt($enc, $this->install_key()) : null;
+        $secret = $enc ? synapse_secret::open($enc, 'otp:' . $rcmail->user->ID) : null;
         if (!$secret) {
             $this->json(['ok' => false, 'restart' => true, 'message' => $this->gettext('otp_expired')]);
         }
@@ -963,11 +972,6 @@ class synapse_core extends rcube_plugin
         return is_array($otp) && !empty($otp['secret']) ? $otp + ['recovery' => [], 'last_step' => 0] : null;
     }
 
-    private function install_key()
-    {
-        return rcmail::get_instance()->config->get_crypto_key('des_key');
-    }
-
     private static function hash_codes(array $codes)
     {
         return array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $codes);
@@ -1010,7 +1014,7 @@ class synapse_core extends rcube_plugin
         }
 
         if (preg_match('/^\d{3}\s?\d{3}$/', $code)) {
-            $secret = synapse_secret::decrypt($otp['secret'], $this->install_key());
+            $secret = synapse_secret::open($otp['secret'], 'otp:' . rcmail::get_instance()->user->ID);
             $step = $secret ? synapse_totp::verify($secret, $code) : false;
             if ($step === false || $step <= (int) $otp['last_step']) {
                 return null;
@@ -1146,6 +1150,30 @@ class synapse_core extends rcube_plugin
 
         return $config->get('synapse_demo') === true && $config->get('storage_driver') === 'demo'
             && in_array('synapse_demo', (array) $config->get('plugins'), true) && is_file(INSTALL_PATH . 'plugins/synapse_demo/synapse_demo.php');
+    }
+
+    /**
+     * The key ring (CORE-002..004): created on the first request after the update. Each database records the key
+     * its stored secrets were last re-encrypted to (keys_kid); when that is not the current key (first run, a
+     * restore, another database) they are re-encrypted once. Nothing to do in the usual case.
+     */
+    public static function ensure_keys()
+    {
+        static $done = false;
+        if ($done) {
+            return null;
+        }
+        $done = true;
+        synapse_keys::ensure();
+        $kid = synapse_secret::ring()['current'];
+        if ($kid === null || self::setting('keys_kid') === $kid) {
+            return null;
+        }
+        $res = synapse_keys::rekey_all(rcube::get_instance()->get_dbh());
+        self::set_setting('keys_kid', $kid); // unreadable values stay unreadable: not tried again on every request
+        rcube::write_log('synapse_security', self::log_safe("SynapseMail stored secrets re-encrypted to key {$kid}: {$res['done']}, already current: {$res['kept']}, unreadable: {$res['failed']}"));
+
+        return $res;
     }
 
     /** @var array|null synapse_settings rows of this request (loaded on first use) */

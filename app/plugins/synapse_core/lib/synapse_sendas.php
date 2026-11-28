@@ -136,11 +136,6 @@ class synapse_sendas
         return synapse_core::demo_build(); // flag, demo plugin and sample-mail storage together
     }
 
-    private static function key()
-    {
-        return rcmail::get_instance()->config->get_crypto_key('des_key');
-    }
-
     /* ---------------- storage ---------------- */
 
     private static function db()
@@ -321,7 +316,7 @@ class synapse_sendas
     /** @return array|string the route, or an error key */
     private static function route_for(array $r, $password = null)
     {
-        $password = $password ?? synapse_secret::decrypt($r['password'], self::key());
+        $password = $password ?? synapse_secret::open($r['password'], 'sendas:' . $r['user_id']);
         if ($password === null || $password === '') {
             return 'key';
         }
@@ -845,7 +840,7 @@ class synapse_sendas
 
     private static function code_hash($code, $email)
     {
-        return hash_hmac('sha256', $code . '|' . strtolower($email), self::key() . '|synapse-sendas-code');
+        return hash_hmac('sha256', $code . '|' . strtolower($email), synapse_secret::purpose_key('sendas-code'));
     }
 
     /** New code for the wizard state and the mail with it; false when the mail could not be sent */
@@ -892,7 +887,7 @@ class synapse_sendas
 
     private static function state_password(array $st)
     {
-        return $st['mode'] === 'smtp' ? (string) synapse_secret::decrypt($st['password'], self::key()) : '';
+        return $st['mode'] === 'smtp' ? (string) synapse_secret::open($st['password'], 'sendas:' . rcmail::get_instance()->user->ID) : '';
     }
 
     /* ---------------- wizard actions ---------------- */
@@ -989,12 +984,12 @@ class synapse_sendas
             }
             // edit: an empty password keeps the saved one, but only for the same server and user name
             if ($password === '' && $old && $old['mode'] === 'smtp' && $old['host'] === $st['host'] && $old['username'] === $st['username']) {
-                $password = (string) synapse_secret::decrypt($old['password'], self::key());
+                $password = (string) synapse_secret::open($old['password'], 'sendas:' . $old['user_id']);
             }
             if ($password === '') {
                 $this->fail('password');
             }
-            $st['password'] = synapse_secret::encrypt($password, self::key());
+            $st['password'] = synapse_secret::seal($password, 'sendas:' . rcmail::get_instance()->user->ID);
         }
         if ($wait = synapse_core::rl_blocked(['satest' => $user])) {
             $this->fail('slow', ['wait' => $wait]);

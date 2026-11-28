@@ -176,20 +176,15 @@ class synapse_inbox
         return $out;
     }
 
-    private static function key()
-    {
-        return rcmail::get_instance()->config->get_crypto_key('des_key');
-    }
-
     /** Password of an inbox: its own, or (empty) the one the address sends with */
     public static function password(array $row)
     {
         if ($row['password'] !== '') {
-            return synapse_secret::decrypt($row['password'], self::key());
+            return synapse_secret::open($row['password'], 'inbox:' . $row['user_id']);
         }
         $sa = synapse_sendas::row((int) $row['user_id'], (int) $row['identity_id']);
 
-        return $sa && $sa['mode'] === 'smtp' ? synapse_secret::decrypt($sa['password'], self::key()) : null;
+        return $sa && $sa['mode'] === 'smtp' ? synapse_secret::open($sa['password'], 'sendas:' . $row['user_id']) : null;
     }
 
     /* ---------------- IMAP connection ---------------- */
@@ -662,10 +657,10 @@ class synapse_inbox
         $host = strtolower(rcube_utils::idn_to_ascii($this->input('host')));
         $user = $this->input('user');
         $same = !empty($_POST['_same']) && $sa['mode'] === 'smtp';
-        $password = $same ? synapse_secret::decrypt($sa['password'], self::key()) : synapse_sendas::clean_password(rcube_utils::get_input_string('_pass', rcube_utils::INPUT_POST, true));
+        $password = $same ? synapse_secret::open($sa['password'], 'sendas:' . $uid) : synapse_sendas::clean_password(rcube_utils::get_input_string('_pass', rcube_utils::INPUT_POST, true));
         $old = self::rows($uid)[$iid] ?? null;
         if (!$same && $password === '' && $old && $old['password'] !== '') {
-            $password = synapse_secret::decrypt($old['password'], self::key()); // unchanged: keep the saved one
+            $password = synapse_secret::open($old['password'], 'inbox:' . $uid); // unchanged: keep the saved one
         }
         if (!synapse_sendas::valid_host($host) || $user === '' || strlen($user) > 255 || (string) $password === '') {
             $this->fail('fields');
@@ -697,7 +692,7 @@ class synapse_inbox
             $this->fail(synapse_sendas::public_error($t['error']), ['names' => $t['names'] ?? []]);
         }
         self::put(['identity_id' => $iid, 'user_id' => $uid, 'host' => $host, 'username' => $user,
-            'password' => $same ? '' : synapse_secret::encrypt($password, self::key()), 'created_at' => $old['created_at'] ?? time(), 'last_ok_at' => time()]);
+            'password' => $same ? '' : synapse_secret::seal($password, 'inbox:' . $uid), 'created_at' => $old['created_at'] ?? time(), 'last_ok_at' => time()]);
         $_SESSION['synapse_inbox_counts'] = null;
         synapse_core::security_log('user ' . $rcmail->get_user_name() . ' turned on the inbox of ' . $ident['email'] . " ({$host})");
         $this->plugin->json(['ok' => true, 'unseen' => $t['unseen'], 'inbox' => ['host' => $host, 'user' => $user, 'same' => $same]]);

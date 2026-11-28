@@ -84,7 +84,7 @@ class synapse_demo extends rcube_plugin
             $user->save_prefs([
                 'synapse_demo_ready' => true,
                 'synapse_otp' => [
-                    'secret' => synapse_secret::encrypt(synapse_totp::secret(), $rcmail->config->get_crypto_key('des_key')),
+                    'secret' => synapse_secret::seal(synapse_totp::secret(), 'otp:' . $user->ID),
                     'recovery' => array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $codes),
                     'enabled_at' => time(), 'last_step' => 0,
                 ],
@@ -127,7 +127,7 @@ class synapse_demo extends rcube_plugin
         if ($iid) {
             synapse_sendas::put(['identity_id' => $iid, 'user_id' => $rcmail->user->ID, 'first_name' => 'Studio', 'last_name' => 'Example', 'mode' => 'smtp',
                 'host' => 'smtp.studio.example', 'port' => 465, 'security' => 'ssl', 'username' => 'hello@studio.example',
-                'password' => synapse_secret::encrypt('demo', $rcmail->config->get_crypto_key('des_key')), 'verified_at' => time() - 86400 * 3,
+                'password' => synapse_secret::seal('demo', 'sendas:' . $rcmail->user->ID), 'verified_at' => time() - 86400 * 3,
                 'last_ok_at' => time() - 7200, 'created_at' => time() - 86400 * 3]);
             // its inbox is ready too (sample mailbox in mail-studio/, no connection)
             synapse_inbox::put(['identity_id' => $iid, 'user_id' => $rcmail->user->ID, 'host' => 'imap.studio.example', 'username' => 'hello@studio.example',

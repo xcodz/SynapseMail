@@ -19,8 +19,9 @@ Only the latest 3.x release receives fixes. New versions are published on GitHub
 - **Sign-in:**
   - The mailbox password is checked by the mail server (IMAP). SynapseMail never stores it, except encrypted in
     the session, as Roundcube does.
-  - Optional second steps: a numeric passcode and TOTP 2FA. TOTP secrets are encrypted with AES-256-GCM under a
-    key derived from the install's `des_key`. Recovery codes are stored as bcrypt hashes. A TOTP code is
+  - Optional second steps: a numeric passcode and TOTP 2FA. TOTP secrets and stored mailbox passwords are
+    encrypted with AES-256-GCM under the install's key ring (`config/synapse.inc.php`, rotatable in
+    Admin > Security), each bound to its owner. Recovery codes are stored as bcrypt hashes. A TOTP code is
     accepted only once.
   - PIN and 2FA protect webmail access only. IMAP/SMTP clients are not affected.
 - **Rate limits:** sign-in, passcode, 2FA, password change and admin sign-in, per account and per IP. Counters
