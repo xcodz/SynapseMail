@@ -46,6 +46,8 @@ $config['htmleditor'] = 1;
 // empty: the editor picks Tahoma for Persian/Arabic UI languages, Inter otherwise
 $config['default_font'] = '';
 $config['login_autocomplete'] = 2;
+// cookies are not sent with requests from other sites' pages (Roundcube's default sends them)
+$config['session_samesite'] = 'Lax';
 // ceiling for "remember this device" (15 days, in minutes); normal sessions use a 30 min idle timeout (synapse_core)
 $config['session_lifetime'] = 21600;
 $config['mail_pagesize'] = 50;

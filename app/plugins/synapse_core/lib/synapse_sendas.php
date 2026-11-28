@@ -133,7 +133,7 @@ class synapse_sendas
 
     private static function demo()
     {
-        return rcmail::get_instance()->config->get('synapse_demo') === true;
+        return synapse_core::demo_build(); // flag, demo plugin and sample-mail storage together
     }
 
     private static function key()

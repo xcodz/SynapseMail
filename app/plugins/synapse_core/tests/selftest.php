@@ -712,7 +712,7 @@ $check(synapse_background::find($bgdir, '1700000007abcdef07') !== null && synaps
 array_map('unlink', glob("$bgdir/*"));
 @rmdir($bgdir);
 $bg_src = (string) file_get_contents(__DIR__ . '/../lib/synapse_background.php');
-$check(strpos($bg_src, "return rcmail::get_instance()->config->get('synapse_demo') === true;") !== false
+$check(strpos($bg_src, "return synapse_core::demo_build();") !== false
     && substr_count($bg_src, '$this->plugin->require_post();') === 4 && strpos($bg_src, "Content-Security-Policy: default-src 'none'; sandbox") !== false
     && strpos($bg_src, "hash('sha256', (\$user->data['username']") !== false,
     'background pictures: off in the demo, changes need a token, files served sandboxed, folders tied to the account');
@@ -810,5 +810,35 @@ $check(strpos($core_src, "self::ensure_schema();\n") !== false && strpos((string
     'schema: webmail, the admin panel and the Docker start run the migrations; table definitions live only in synapse_schema');
 $check(preg_match('/(?<![\\\\\w])synapse_schema::/', (string) file_get_contents(__DIR__ . '/../admin/admin.php') . file_get_contents(__DIR__ . '/../admin/views.php')) === 0,
     'schema: the admin panel (its own namespace) names the class from the global namespace');
+
+// SEC-002: cookie default, installer hardening, admin address, demo shortcuts
+$cfg_src = (string) file_get_contents(__DIR__ . '/../../../config/config.inc.php');
+$inst_src = (string) file_get_contents(__DIR__ . '/../installer/installer.php');
+$inst_js = (string) file_get_contents(__DIR__ . '/../installer/installer.js');
+$adm_src = (string) file_get_contents(__DIR__ . '/../admin/admin.php');
+$check(strpos($cfg_src, "\$config['session_samesite'] = 'Lax';") !== false, 'cookies: SameSite=Lax by default');
+$check(strpos($inst_src, "(\$_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' && in_array(\$_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)") !== false
+    && strpos($inst_src, "if (\$GLOBALS['https_direct']) {") !== false && strpos($inst_src, "\$config['force_https'] = true;") !== false,
+    'installer: X-Forwarded-Proto only from this machine; force_https written when the web server served https');
+$check(strpos($inst_src, "if (\$p[2] !== '1' && !local_host(\$p[1])) {") !== false && strpos($inst_js, "(r.cert_ok || /^(localhost|127\\.0\\.0\\.1|::1)$/.test(host))") !== false,
+    'installer: an unverified certificate only for a mail server on this machine (server and page)');
+$check(strpos($inst_src, "purge_setup_sessions(\$ROOT . 'temp', 0);") !== false && strpos($inst_src, "purge_setup_sessions(\$ROOT . 'temp', 3 * 3600);") !== false
+    && strpos($inst_src, "strpos((string) @file_get_contents(\$file, false, null, 0, 64), 'synapse_setup|') === 0") !== false
+    && strpos($inst_src, "if (\$step !== null && preg_match(") !== false && strpos($inst_src, "</a>', null, true);") !== false,
+    'installer: old setup sessions removed (all once locked), other sessions kept; the locked page shows no version');
+$check(strpos($inst_src, "\$CANARIES = [\$CANARY, \$ROOT . 'temp/install-probe.txt', \$ROOT . 'logs/install-probe.txt'];") !== false && strpos($inst_src, "['db', 'temp', 'logs']") !== false && strpos($inst_js, "probe.dataset.url.split(' ')") !== false
+    && strpos($inst_src, "array_map('unlink', array_filter(\$CANARIES, 'is_file'));") !== false,
+    'installer: the web exposure test covers db/, temp/ and logs/ and removes its files');
+$check(strpos($adm_src, "if (\$KEY === '') {\n    // the private address could not be written") !== false && strpos($adm_src, "|| \$KEY === ''") === false
+    && strpos($adm_src, "note_origin(INSTALL_PATH) . \$base . 'admin/' . \$key") !== false
+    && preg_match("/function admin_key\\(.*?\\n\\}/s", $adm_src, $ak) === 1 && strpos($ak[0], 'HTTP_HOST') === false,
+    'admin: never answers without its private address; the address note never takes the host from the request');
+$demo_files = '';
+foreach (['synapse_core.php', 'lib/synapse_inbox.php', 'lib/synapse_sendas.php', 'lib/synapse_background.php', 'admin/admin.php'] as $f) {
+    $demo_files .= file_get_contents(__DIR__ . '/../' . $f);
+}
+$check(substr_count($demo_files, "get('synapse_demo')") === 1 && substr_count($demo_files, 'demo_build()') >= 6
+    && strpos($demo_files, "\$config->get('storage_driver') === 'demo'") !== false,
+    'demo: fixed codes and skipped checks need the flag, the demo plugin and the sample-mail storage together');
 
 exit($fail ? 1 : 0);

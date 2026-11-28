@@ -259,6 +259,6 @@ class synapse_background
 
     private static function demo()
     {
-        return rcmail::get_instance()->config->get('synapse_demo') === true;
+        return synapse_core::demo_build(); // flag, demo plugin and sample-mail storage together
     }
 }

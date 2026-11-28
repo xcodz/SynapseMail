@@ -79,10 +79,15 @@ $https = rcube_https();
 $BASE = preg_replace('#admin(?:\.php)?(?:/[^/]*)?/?$#', '', strtok($_SERVER['REQUEST_URI'] ?? '/', '?')) ?: '/';
 $KEY = admin_key($RC, $BASE);
 // installs from before 2.28 keep the old address until the admin has signed in and saved the new one
-$PENDING = (string) synapse_core::setting('admin_key_pending') === '1' || $KEY === '';
+$PENDING = (string) synapse_core::setting('admin_key_pending') === '1';
 $given = (string) ($_GET['k'] ?? trim((string) ($_SERVER['PATH_INFO'] ?? ''), '/'));
-if (!$PENDING && !hash_equals($KEY, $given)) {
-    not_found();
+if ($KEY === '') {
+    // the private address could not be written: the panel does not answer without one
+    moved_page('The admin panel needs a private address, and PHP cannot update config/synapse.inc.php. Make the config folder and that file writable for the account PHP runs as, then open this page again.');
+}
+if (!hash_equals($KEY, $given)) {
+    // an install from before 2.28 that just got its private address: say where it is, show nothing else
+    $PENDING && $given === '' ? moved_page('The admin panel has moved to a private address. Find it in config/ADMIN-URL.txt in your file manager.') : not_found();
 }
 $ADMIN_URL = admin_url($KEY);
 
@@ -815,10 +820,31 @@ function admin_key($RC, $base)
         return ''; // config not writable: keep the old address working
     }
     synapse_core::set_setting('admin_key_pending', '1');
-    synapse_secret::write_admin_note(INSTALL_PATH, (rcube_https() ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $base . 'admin/' . $key);
+    // the visitor who triggers this is not signed in: the host comes from the installer's note, not from the request
+    synapse_secret::write_admin_note(INSTALL_PATH, note_origin(INSTALL_PATH) . $base . 'admin/' . $key);
     rcube::write_log('synapse_security', 'admin panel moved to a private address (see config/ADMIN-URL.txt)');
 
     return $key;
+}
+
+/** Scheme and host of the address in config/ADMIN-URL.txt (written by the installer), or a placeholder */
+function note_origin($root)
+{
+    $note = (string) @file_get_contents($root . 'config/ADMIN-URL.txt', false, null, 0, 4096);
+    if (preg_match('#^(https?://[a-z0-9.-]+(?::\d{1,5})?)/#mi', $note, $m)) {
+        return strtolower($m[1]);
+    }
+
+    return 'https://YOUR-WEBMAIL-ADDRESS';
+}
+
+/** A plain notice in place of the panel (no sign-in form) */
+function moved_page($text)
+{
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo "SynapseMail admin panel\n\n" . $text . "\n";
+    exit;
 }
 
 /** Write (or replace) synapse_admin_key in config/synapse.inc.php, atomically */
@@ -895,7 +921,7 @@ function admin_row($db, $admins, $id)
 /** Public demo build ($config['synapse_demo']): read-only panel on sample data */
 function demo()
 {
-    return rcube::get_instance()->config->get('synapse_demo') === true;
+    return \synapse_core::demo_build();
 }
 
 function audit($what)

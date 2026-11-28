@@ -946,7 +946,7 @@ class synapse_core extends rcube_plugin
     /** Public demo only ($config['synapse_demo'], set by the demo build): the fixed code 123456 */
     private static function demo_code($code)
     {
-        return rcmail::get_instance()->config->get('synapse_demo') === true && preg_replace('/\s+/', '', (string) $code) === '123456';
+        return self::demo_build() && preg_replace('/\s+/', '', (string) $code) === '123456';
     }
 
     private function otp_policy()
@@ -1134,6 +1134,18 @@ class synapse_core extends rcube_plugin
         }
 
         return $db;
+    }
+
+    /**
+     * The public demo build: the config flag, the demo plugin in the plugin list and on disk, and the sample-mail
+     * storage, so no real mailbox can get the demo's fixed codes from one config line.
+     */
+    public static function demo_build()
+    {
+        $config = rcube::get_instance()->config;
+
+        return $config->get('synapse_demo') === true && $config->get('storage_driver') === 'demo'
+            && in_array('synapse_demo', (array) $config->get('plugins'), true) && is_file(INSTALL_PATH . 'plugins/synapse_demo/synapse_demo.php');
     }
 
     /** @var array|null synapse_settings rows of this request (loaded on first use) */

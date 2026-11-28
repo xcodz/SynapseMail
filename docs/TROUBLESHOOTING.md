@@ -63,8 +63,8 @@ The installer tests `localhost`, the server's host name, `mail.<domain>` and the
 465 and 587. If none work:
 
 - Enter the host shown by your panel (cPanel: Email Accounts → Connect Devices) in "Other host" and press TEST.
-- A host with "unverified certificate" works but the certificate does not match the name; prefer the host name
-  the certificate was issued for (often the server's host name).
+- A certificate that does not match the host name is accepted only for `localhost` (a mail server on the same
+  machine). For any other host, use the name the certificate was issued for (often the server's host name).
 - On your own server, make sure outgoing connections to those ports are allowed (`nc -vz mail.example.com 993`).
 
 ## After install

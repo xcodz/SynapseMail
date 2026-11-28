@@ -29,16 +29,19 @@
       if ($('protectHelp')) $('protectHelp').hidden = level === 'pass';
       $('envNext').disabled = failed;
     };
-    fetch(probe.dataset.url + '?' + Date.now(), { cache: 'no-store', credentials: 'omit' })
-      .then(function (r) { return r.text().then(function (body) { return { status: r.status, body: body }; }); })
-      .then(function (r) {
-        if (r.status === 200 && r.body.indexOf(probe.dataset.canary) > -1) {
-          set('fail', 'Files in db/ can be downloaded from the web. This server ignores .htaccess (e.g. nginx): protect config/, db/, logs/ and temp/ in the server configuration first.');
-        } else {
-          set('pass', 'db/, config/, logs/ and temp/ are not reachable from the web');
-        }
-      })
-      .catch(function () { set('pass', 'db/, config/, logs/ and temp/ are not reachable from the web'); });
+    // one canary file in each of db/, temp/ and logs/: none of them may be readable
+    Promise.all(probe.dataset.url.split(' ').map(function (url) {
+      return fetch(url + '?' + Date.now(), { cache: 'no-store', credentials: 'omit' })
+        .then(function (r) { return r.text().then(function (body) { return r.status === 200 && body.indexOf(probe.dataset.canary) > -1 ? url.split('/').slice(-2)[0] + '/' : ''; }); })
+        .catch(function () { return ''; });
+    })).then(function (open) {
+      open = open.filter(Boolean);
+      if (open.length) {
+        set('fail', 'Files in ' + open.join(', ') + ' can be downloaded from the web. This server ignores .htaccess (e.g. nginx): protect config/, db/, logs/ and temp/ in the server configuration first.');
+      } else {
+        set('pass', 'db/, config/, logs/ and temp/ are not reachable from the web');
+      }
+    });
   }
 
   /* ---------- mail server detection ---------- */
@@ -56,7 +59,8 @@
           var r = res[k], l = labels[k], level = !r.ok ? 'fail' : (r.tls && r.cert_ok ? 'pass' : (r.tls ? 'warn' : 'fail'));
           var detail = !r.ok ? (r.error || 'not reachable') : (r.tls ? (r.cert_ok ? 'TLS, certificate valid for this name' : 'TLS, certificate not valid for this name') : (r.error || 'no TLS'));
           rows += '<div class="check ' + level + '"><span>' + esc(host) + ' · ' + l[2] + '</span><small>' + esc(detail) + '</small><b>' + (level === 'pass' ? 'OK' : level === 'warn' ? 'TLS' : 'NO') + '</b></div>';
-          if (r.ok && r.tls) {
+          // an unverified certificate only for a mail server on this machine (the server refuses other choices)
+          if (r.ok && r.tls && (r.cert_ok || /^(localhost|127\.0\.0\.1|::1)$/.test(host))) {
             // preference: verified certificate > localhost (same machine) > other unverified hosts; implicit TLS before STARTTLS
             var score = (r.cert_ok ? 100 : (host === 'localhost' ? 50 : 0)) + (l[1] === 'ssl' ? 2 : 1);
             opts[l[0]].push({ value: l[1] + '|' + host + '|' + (r.cert_ok ? 1 : 0), text: l[2].replace(/^(IMAP|SMTP) /, '') + ' · ' + host + (r.cert_ok ? ' · verified' : ' · unverified certificate'), score: score });

@@ -36,6 +36,7 @@ $LOCK_FILE = $ROOT . 'config/installed.lock';
 $KEY_FILE = $ROOT . 'setup.key';
 $DB_FILE = $ROOT . 'db/synapsemail.db';
 $CANARY = $ROOT . 'db/install-probe.txt';
+$CANARIES = [$CANARY, $ROOT . 'temp/install-probe.txt', $ROOT . 'logs/install-probe.txt'];
 
 require __DIR__ . '/../lib/synapse_totp.php';
 require __DIR__ . '/../lib/synapse_secret.php';
@@ -50,19 +51,25 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 
-$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+// X-Forwarded-Proto counts only from a proxy on this machine; any client can send the header
+$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true));
+// https seen by the web server itself: the written config can then send every visit to https (force_https)
+$https_direct = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 
 /* ---------------- permanent lock ---------------- */
 
 if (is_file($LOCK_FILE) || is_file($CFG_FILE)) {
+    purge_setup_sessions($ROOT . 'temp', 0);
     http_response_code(403);
-    page('Installer locked', '<div class="setup-note"><b>SynapseMail is already installed.</b><p>The installer is locked permanently. To run it again, remove <code>config/installed.lock</code> and <code>config/synapse.inc.php</code> in your file manager (this resets the mail server settings and the admin account; mailbox data stays on the mail server).</p></div><a class="access-button setup-link" href="./"><span>OPEN SYNAPSEMAIL</span><b aria-hidden="true"></b></a>', null);
+    page('Installer locked', '<div class="setup-note"><b>SynapseMail is already installed.</b><p>The installer is locked permanently. To run it again, remove <code>config/installed.lock</code> and <code>config/synapse.inc.php</code> in your file manager (this resets the mail server settings and the admin account; mailbox data stays on the mail server).</p></div><a class="access-button setup-link" href="./"><span>OPEN SYNAPSEMAIL</span><b aria-hidden="true"></b></a>', null, true);
     exit;
 }
 
 /* ---------------- installer session (files in temp/, never web-readable) ---------------- */
 
 ini_set('session.use_strict_mode', '1');
+purge_setup_sessions($ROOT . 'temp', 3 * 3600);
 session_save_path($ROOT . 'temp');
 session_name('synapse_setup');
 // cookie path from the URL, not SCRIPT_NAME: .htaccess maps /mail/x to /mail/public_html/x
@@ -147,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (array_filter(env_checks($ROOT, $https, $S['panel']), static function ($c) { return $c['level'] === 'fail'; })) {
                     $error = 'Fix the failed checks first, then reload this page.';
                 } elseif (empty($_POST['web_protected'])) {
-                    $error = 'The protection test of the db folder did not pass (see below).';
+                    $error = 'The protection test of the data folders did not pass (see below).';
                 } else {
                     advance($S, 'mail');
                 }
@@ -158,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $smtp = parse_choice($_POST['smtp'] ?? '', ['ssl' => 465, 'tls' => 587]);
                 $service = service_name($_POST['service'] ?? '');
                 if (!$imap || !$smtp) {
-                    $error = 'Choose a working IMAP and SMTP connection.';
+                    $error = 'Choose a working IMAP and SMTP connection. A certificate that is not valid for the host name is accepted only for localhost (a mail server on this machine).';
                 } elseif ($service === '') {
                     $error = 'Enter the mail service name (2–40 characters) shown on the login page.';
                 } else {
@@ -225,7 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 }
                 @unlink($KEY_FILE);
-                @unlink($CANARY);
+                array_map('unlink', array_filter($CANARIES, 'is_file'));
                 $_SESSION = [];
                 session_destroy();
                 page('Installed', '<div class="setup-note ok"><b>SynapseMail is installed.</b><p>The installer is now locked and <code>setup.key</code> was removed. Mailboxes can sign in now.</p></div>'
@@ -253,14 +260,16 @@ if ($step === 'own') {
         . '<p class="setup-hint">Only someone with access to your files can do this, so nobody else can take over the installer.' . (is_file($DB_FILE) ? ' An existing SynapseMail database was found: it will be kept (upgrade).' : '') . '</p>'
         . form('own', '<button class="access-button" type="submit"><span>I SAVED SETUP.KEY</span><b aria-hidden="true"></b></button>');
 } elseif ($step === 'env') {
-    @file_put_contents($CANARY, $S['challenge']);
+    foreach ($CANARIES as $c) {
+        @file_put_contents($c, $S['challenge']);
+    }
     $panel = $S['panel'];
     $rows = '';
     foreach (env_checks($ROOT, $https, $panel) as $c) {
         $rows .= '<div class="check ' . $c['level'] . '"><span>' . h($c['label']) . '</span><small>' . h($c['detail']) . '</small><b>' . strtoupper($c['level'] === 'pass' ? 'ok' : $c['level']) . '</b>'
             . ($c['level'] !== 'pass' && $c['help'] !== '' ? fix_help($c['help'], $panel) : '') . '</div>';
     }
-    $rows .= '<div class="check pending" id="webProbe" data-url="' . h(synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? '') . '/db/install-probe.txt') . '" data-canary="' . h($S['challenge']) . '"><span>Data folders hidden from the web</span><small>Testing whether db/ can be downloaded…</small><b>…</b>'
+    $rows .= '<div class="check pending" id="webProbe" data-url="' . h(implode(' ', array_map(static function ($d) { return synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? '') . '/' . $d . '/install-probe.txt'; }, ['db', 'temp', 'logs']))) . '" data-canary="' . h($S['challenge']) . '"><span>Data folders hidden from the web</span><small>Testing whether db/, temp/ and logs/ can be downloaded…</small><b>…</b>'
         . '<div class="check-help" id="protectHelp" hidden><p>' . help_text(synapse_platform::help('protect', $panel)) . '</p>'
         . '<pre class="setup-pre">' . h($snippet = synapse_platform::nginx_snippet(synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? ''))) . '</pre>'
         . '<button type="button" class="setup-text-btn" data-copy-text="' . h($snippet) . '">Copy nginx rules</button>'
@@ -439,8 +448,17 @@ function parse_choice($value, $ports)
     if (count($p) !== 3 || !isset($ports[$p[0]]) || !valid_host($p[1])) {
         return null;
     }
+    // an unverified certificate is accepted only for a connection that stays on this machine
+    if ($p[2] !== '1' && !local_host($p[1])) {
+        return null;
+    }
 
     return ['mode' => $p[0], 'host' => $p[1], 'port' => $ports[$p[0]], 'verify' => $p[2] === '1'];
+}
+
+function local_host($host)
+{
+    return in_array(strtolower(trim((string) $host, '[]')), ['localhost', '127.0.0.1', '::1'], true);
 }
 
 function conn_label($c)
@@ -532,6 +550,9 @@ function install($root, $S, $cfg_file, $lock_file, $db_file)
         . ($S['mail']['imap']['verify'] ? '' : "// certificate not valid for this host name: verification off (localhost connection)\n")
         . "\$config['imap_conn_options'] = " . $opts($S['mail']['imap']) . ";\n"
         . "\$config['smtp_conn_options'] = " . $opts($S['mail']['smtp']) . ";\n";
+    if ($GLOBALS['https_direct']) {
+        $php .= "// installed over https: every visit goes to https\n\$config['force_https'] = true;\n";
+    }
     $php .= "\$config['synapse_service_name'] = " . var_export($S['mail']['service'] ?? default_service_name(), true) . ";\n";
     // password change goes to cPanel's webmail API on 2096: pick a host whose certificate verifies there
     $pw_host = cpanel_https_host(array_merge([$S['mail']['imap']['host'], $S['mail']['smtp']['host']], candidate_hosts()));
@@ -556,11 +577,26 @@ function install($root, $S, $cfg_file, $lock_file, $db_file)
     return $admin_url;
 }
 
+/**
+ * Installer sessions in temp/ hold the admin password hash and 2FA secret until the install ends. Removes those
+ * older than $max_age seconds (0: all of them, once the installer is locked). Other session files are left alone.
+ */
+function purge_setup_sessions($dir, $max_age)
+{
+    foreach (glob(rtrim($dir, '/') . '/sess_*') ?: [] as $file) {
+        if ((!$max_age || @filemtime($file) < time() - $max_age) && is_file($file)
+            && strpos((string) @file_get_contents($file, false, null, 0, 64), 'synapse_setup|') === 0) {
+            @unlink($file);
+        }
+    }
+}
+
 function page($title, $body, $step, $finished = false)
 {
+    // the version is shown during setup only, not on the locked page anyone can open
     $version = '';
     $core = __DIR__ . '/../synapse_core.php';
-    if (preg_match("/const VERSION = '([^']+)'/", (string) @file_get_contents($core), $m)) {
+    if ($step !== null && preg_match("/const VERSION = '([^']+)'/", (string) @file_get_contents($core), $m)) {
         $version = $m[1];
     }
     $steps = '';
@@ -577,7 +613,7 @@ function page($title, $body, $step, $finished = false)
         . '<link rel="stylesheet" href="static.php/plugins/synapse_core/installer/installer.css?v=' . @filemtime($GLOBALS['ROOT'] . 'plugins/synapse_core/installer/installer.css') . '"></head>'
         . '<body class="setup-page"><div class="atmosphere" aria-hidden="true"><div class="grid-plane"></div><div class="topo-map"></div><div class="scanline"></div></div><div class="noise" aria-hidden="true"></div>'
         . '<header class="access-header"><span class="brand"><span class="brand-mark" aria-hidden="true"></span><span><strong>SynapseMail</strong><small>SECURE SETUP</small></span></span>'
-        . '<div class="gateway-state"><span class="pulse"></span><span>INSTALLER</span><strong>' . ($finished ? 'LOCKED' : 'ACTIVE') . '</strong></div><time>v' . h($version) . '</time></header>'
+        . '<div class="gateway-state"><span class="pulse"></span><span>INSTALLER</span><strong>' . ($finished ? 'LOCKED' : 'ACTIVE') . '</strong></div>' . ($version !== '' ? '<time>v' . h($version) . '</time>' : '') . '</header>'
         . '<main class="login-stage"><section class="mission-brief"><div class="eyebrow"><span>SETUP</span><i></i><span>SHARED HOSTING EDITION</span></div>'
         . '<h1 class="glitch-title" data-text="INSTALL SYNAPSEMAIL.">INSTALL SYNAPSEMAIL.</h1><p>A guided, one-time setup. Nothing is written to the server until the final step, and the installer locks itself afterwards.</p>'
         . '<div class="boot-log setup-steps">' . $steps . '</div></section>'
