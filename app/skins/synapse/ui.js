@@ -521,7 +521,7 @@ var UI = (function () {
   function api(action, data, token) {
     var opts = { method: data ? 'POST' : 'GET', credentials: 'same-origin', headers: {} };
     if (data) {
-      var body = new URLSearchParams(data);
+      var body = data instanceof FormData ? data : new URLSearchParams(data);
       if (token) { body.set('_token', token); opts.headers['X-Roundcube-Request'] = token; }
       opts.body = body;
     }
@@ -2290,6 +2290,8 @@ var UI = (function () {
         return '<label class="ap-theme" data-theme="' + th + '"><input type="radio" name="theme" value="' + th + '"' + ((currentTheme || 'agency') == th ? ' checked' : '') + '>'
           + '<span class="ap-preview ' + th + '" aria-hidden="true"><i></i><i></i><i></i></span><span class="ap-theme-text"><b>' + esc(t(key)) + '</b><small>' + esc(t(key + '_desc')) + '</small></span></label>';
       }).join('') + '</div></section>'
+      + (look == 'lumen' ? '<section class="ap-section" aria-labelledby="apBg"><h2 id="apBg">' + esc(t('ap_bg')) + '</h2><p class="ap-help">' + esc(t('ap_bg_help')) + '</p>'
+        + '<div class="ap-themes ap-bgs" id="apBgs" role="radiogroup" aria-labelledby="apBg"></div><p class="ap-bg-msg" id="apBgMsg" role="status" aria-live="polite"></p></section>' : '')
       + '<section class="ap-section"><h2>' + esc(t('ap_motion')) + '</h2>'
       + seg('motion', t('ap_animations'), t('ap_animations_help'), [['system', 'ap_motion_system'], ['reduce', 'ap_motion_reduce'], ['off', 'ap_motion_off']])
       + (look == 'cyber' ? sw('effects', p.effects == 'on', t('ap_effects'), t('ap_effects_help')) : '') + '</section>'
@@ -2310,10 +2312,14 @@ var UI = (function () {
       applyTheme(LOOK_DEFAULT[lookOf(currentTheme)], false, true); save(); initAppearance(); // the design stays
     };
     app._ap = { p: p, flash: flash, save: save }; // this render's state, for the listener below
+    if (look == 'lumen') bgSection(app);
     if (app._bound) return; // the page is re-rendered when the design changes; one listener
     app._bound = true;
+    app.addEventListener('click', function (e) { var d = e.target.closest('[data-bg-del]'); if (d) bgCall(app, 'bg-delete', { _id: d.dataset.bgDel }); });
     app.addEventListener('change', function (e) {
       var el = e.target, A = app._ap;
+      if (el.name == 'bg') { bgCall(app, 'bg-select', { _id: el.value }, el); return; }
+      if (el.id == 'apBgFile') { bgUpload(app, el); return; }
       if (el.name == 'look') { switchLook(el.value, true); initAppearance(); var f = app.querySelector('input[name="look"]:checked'); if (f) f.focus(); app._ap.flash(); return; }
       if (el.name == 'theme') { morphTheme(function () { applyTheme(el.value, false, true); }, morphFrom(el)); A.flash(); return; }
       if (el.type == 'radio') A.p[el.name] = el.value;
@@ -2322,6 +2328,105 @@ var UI = (function () {
       else if (el.name == 'links') A.p.links = el.checked ? 'underline' : 'plain';
       A.save();
     });
+  }
+
+  /* ---------- Lumen background pictures (synapse_background.php): the user's own picture behind the glass ----------
+     The browser makes the two files the page shows: the picture (longest side 2560 px) and its glass copy, blurred
+     and saturated as the window glass would show it, so the page needs no live full-screen blur. */
+  var BG_MAX = 26214400; // 25 MB before preparing
+  function bgCanvas(w, h) { var c = doc.createElement('canvas'); c.width = w; c.height = h; return c; }
+  function bgBlob(c, type, q) { return new Promise(function (res) { c.toBlob(res, type, q); }); }
+  // WebP, or JPEG where the browser can't write WebP (Safari); both files then have the same type, as the server wants
+  function bgEncode(c, webp) { return webp ? bgBlob(c, 'image/webp', .82) : bgBlob(c, 'image/jpeg', .86); }
+  function bgPrepare(file) {
+    if (file.size > BG_MAX) return Promise.reject('big');
+    if (!window.createImageBitmap || !/^image\//.test(file.type || 'image/')) return Promise.reject('bad');
+    return createImageBitmap(file).catch(function () { throw 'bad'; }).then(function (bmp) {
+      var k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+      var w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+      var main = bgCanvas(w, h); main.getContext('2d').drawImage(bmp, 0, 0, w, h);
+      if (bmp.close) bmp.close();
+      // the glass: blur 30px and saturate 1.4 as on a 1440 x 900 window, at up to 1280 px
+      var g = Math.min(1, 1280 / Math.max(w, h)), gw = Math.max(1, Math.round(w * g)), gh = Math.max(1, Math.round(h * g));
+      var blur = Math.max(1, Math.round(30 * Math.min(gw / 1440, gh / 900))), pad = blur * 3;
+      var ext = bgCanvas(gw + 2 * pad, gh + 2 * pad), x = ext.getContext('2d');
+      x.drawImage(main, 0, 0, ext.width, ext.height); // a stretched copy under the edges: the blur gets no dark rim
+      x.drawImage(main, pad, pad, gw, gh);
+      var glass = bgCanvas(gw, gh), c = glass.getContext('2d');
+      c.filter = 'blur(' + blur + 'px) saturate(1.4)';
+      if (String(c.filter).indexOf('blur') == 0) c.drawImage(ext, -pad, -pad);
+      else { // no canvas filters (older Safari): a small copy drawn large is a blur too
+        var f = Math.max(1, blur / 2), tiny = bgCanvas(Math.max(1, Math.round(ext.width / f)), Math.max(1, Math.round(ext.height / f)));
+        tiny.getContext('2d').drawImage(ext, 0, 0, tiny.width, tiny.height);
+        c.imageSmoothingQuality = 'high'; c.drawImage(tiny, -pad, -pad, ext.width, ext.height);
+      }
+      return bgBlob(bgCanvas(1, 1), 'image/webp', .8).then(function (probe) {
+        var webp = !!probe && probe.type == 'image/webp';
+        return Promise.all([bgEncode(main, webp), bgEncode(glass, webp)]);
+      });
+    }).then(function (r) { if (!r[0] || !r[1]) throw 'bad'; return r; });
+  }
+  // shows a picture (or the style's own with null): preloaded first, then the same soft change as a new style
+  function bgApply(item, from) {
+    var docs = [html]; try { if (window.top !== window && window.top.document.documentElement) docs.push(window.top.document.documentElement); } catch (e) { }
+    var swap = function () {
+      docs.forEach(function (h) {
+        var s = h.ownerDocument.getElementById('synapseBg'); if (s) s.remove(); // the style the server wrote for the page start
+        if (item) { h.style.setProperty('--scene', 'url("' + item.url + '")'); h.style.setProperty('--scene-glass', 'url("' + item.glass + '")'); h.dataset.bg = 'own'; }
+        else { h.style.removeProperty('--scene'); h.style.removeProperty('--scene-glass'); delete h.dataset.bg; }
+      });
+      rc.env.synapse_bg = item || null; var top = topRc(); if (top && top.env) top.env.synapse_bg = rc.env.synapse_bg;
+    };
+    if (!item) return morphTheme(swap, from);
+    var load = function (src) { var i = new Image(); i.src = src; return i.decode ? i.decode().catch(function () { }) : Promise.resolve(); };
+    return Promise.all([load(item.url), load(item.glass)]).then(function () { morphTheme(swap, from); });
+  }
+  function bgSection(app) {
+    var box = byId('apBgs'); if (!box) return;
+    var st = app._bg || { items: [], chosen: rc.env.synapse_bg ? rc.env.synapse_bg.id : '', upload: rc.env.synapse_bg_upload !== false };
+    app._bg = st;
+    var shown = resolveTheme(currentTheme), pv = /^lumen-(blush|lagoon|dusk)$/.test(shown) ? shown : 'lumen-blush';
+    var tile = function (id, pic, name, note) {
+      return '<label class="ap-theme ap-bg"><input type="radio" name="bg" value="' + id + '"' + (st.chosen == id ? ' checked' : '') + '>'
+        + '<span class="ap-preview ' + (id ? pv : currentTheme) + '" aria-hidden="true"' + (pic ? ' style="background-image:url(&quot;' + esc(pic) + '&quot;)"' : '') + '><i></i><i></i><i></i></span>'
+        + '<span class="ap-theme-text"><b>' + esc(name) + '</b>' + (note ? '<small>' + esc(note) + '</small>' : '') + '</span></label>';
+    };
+    box.innerHTML = tile('', '', t('ap_bg_default'), t('theme_' + currentTheme.replace('-', '_')))
+      + st.items.map(function (it, n) {
+        var when = new Date(parseInt(it.id.slice(0, 10), 10) * 1000).toLocaleDateString(rc.env.locale ? rc.env.locale.replace('_', '-') : undefined);
+        return '<div class="ap-bg-item">' + tile(it.id, it.url, t('ap_bg_use'), when)
+          + '<button type="button" class="ap-bg-del" data-bg-del="' + esc(it.id) + '" aria-label="' + esc(t('ap_bg_remove')) + ' (' + esc(when) + ')" title="' + esc(t('ap_bg_remove')) + '"><i data-lucide="x"></i></button></div>';
+      }).join('')
+      + (st.upload ? '<label class="ap-theme ap-bg ap-bg-add"><input type="file" id="apBgFile" accept="image/jpeg,image/png,image/webp">'
+        + '<span class="ap-bg-plus" aria-hidden="true"><i data-lucide="image-plus"></i></span><span class="ap-theme-text"><b>' + esc(t('ap_bg_upload')) + '</b><small>JPEG, PNG, WebP</small></span></label>' : '');
+    icons();
+    if (!st.upload) bgMsg(t('ap_bg_err_demo')); // the only server that turns uploads off is the public demo
+    if (!st.loaded) { st.loaded = true; bgCall(app, 'bg-list', {}); }
+  }
+  function bgMsg(text) { var m = byId('apBgMsg'); if (m) m.textContent = text || ''; }
+  function bgCall(app, action, data, from) {
+    if (app._bg.upload) bgMsg('');
+    return api(action, data, rc.env.request_token).then(function (res) {
+      var st = app._bg;
+      if (!res || !res.ok) { bgMsg(res && res.message || t('ap_bg_err_failed')); bgSection(app); return; }
+      var before = st.chosen;
+      st.items = res.items || []; st.chosen = res.chosen || ''; st.upload = res.upload !== false;
+      bgSection(app);
+      if (st.chosen != before || action == 'bg-upload') {
+        var item = st.items.filter(function (i) { return i.id == st.chosen; })[0] || null;
+        bgApply(item, from); app._ap.flash();
+      }
+    }).catch(function () { bgMsg(t('ap_bg_err_failed')); bgSection(app); });
+  }
+  function bgUpload(app, input) {
+    var file = input.files && input.files[0]; if (!file) return;
+    var add = input.closest('.ap-bg-add'); if (add) add.classList.add('busy');
+    bgMsg(t('ap_bg_uploading'));
+    bgPrepare(file).then(function (r) {
+      var fd = new FormData(), ext = r[0].type == 'image/webp' ? 'webp' : 'jpg';
+      fd.append('_image', r[0], 'picture.' + ext); fd.append('_glass', r[1], 'glass.' + ext);
+      return bgCall(app, 'bg-upload', fd, add);
+    }, function (why) { bgMsg(t('ap_bg_err_' + (why == 'big' ? 'big' : 'bad'))); if (add) add.classList.remove('busy'); input.value = ''; });
   }
 
   /* ---------- settings: grouped navigation + preference sections in the content frame ---------- */
@@ -2681,8 +2786,16 @@ var UI = (function () {
         ['group_insert', 'group_update', 'listupdate'].forEach(function (ev) { rc.addEventListener(ev, function () { setTimeout(decorateDirectory, 0); }); });
         openFirstItem(); rc.addEventListener('listupdate', function () { setTimeout(openFirstItem, 0); });
       }
+      setTimeout(prefetchScenes, 2500);
     }
     icons();
+  }
+
+  // Lumen: the other styles' pictures load once the page has settled, so a first switch shows them at once
+  function prefetchScenes() {
+    var l = doc.querySelector('link[href*="lumen.css"]'); if (!l || html.dataset.look != 'lumen') return;
+    var base = l.href.replace(/lumen\.css.*$/, 'assets/lumen/');
+    ['blush', 'lagoon', 'dusk'].forEach(function (n) { [n, n + '-glass'].forEach(function (f) { new Image().src = base + f + '.webp'; }); });
   }
 
   // core template objects take no <roundcube:label> in attributes: localize them now, before rcmail.init() (the editor reads the placeholder)

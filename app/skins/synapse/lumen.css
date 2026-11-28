@@ -19,12 +19,12 @@
 .theme-swatch.lumen-dusk { background: linear-gradient(135deg, #2b2450, #4a2d6b 55%, #aaa3ff 55%) !important; }
 .theme-swatch.lumen-auto { background: linear-gradient(135deg, #f6d7ea 50%, #2b2450 50%) !important; }
 .ap-preview:is(.lumen-blush, .lumen-lagoon, .lumen-dusk, .lumen-auto) { --p-side: rgba(30, 31, 38, .92); --p-line: transparent; --p-text: #221f4d;
-  background: url("assets/lumen/blush.svg") center / cover; border-radius: 12px; }
+  background: url("assets/lumen/blush.webp") center / cover; border-radius: 12px; }
 .ap-preview.lumen-blush { --p-accent: #3a2ee0; }
-.ap-preview.lumen-lagoon { --p-accent: #1f4fd1; background-image: url("assets/lumen/lagoon.svg"); }
-.ap-preview.lumen-dusk { --p-accent: #aaa3ff; --p-text: #eeedf9; background-image: url("assets/lumen/dusk.svg"); }
+.ap-preview.lumen-lagoon { --p-accent: #1f4fd1; background-image: url("assets/lumen/lagoon.webp"); }
+.ap-preview.lumen-dusk { --p-accent: #aaa3ff; --p-text: #eeedf9; background-image: url("assets/lumen/dusk.webp"); }
 .ap-preview.lumen-auto { --p-accent: #3a2ee0; }
-.ap-preview.lumen-auto::after { content: ""; position: absolute; inset: 0; background: url("assets/lumen/dusk.svg") center / cover; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.ap-preview.lumen-auto::after { content: ""; position: absolute; inset: 0; background: url("assets/lumen/dusk.webp") center / cover; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .ap-preview:is(.lumen-blush, .lumen-lagoon, .lumen-dusk, .lumen-auto) i:nth-child(1) { left: 6px; top: 6px; bottom: 6px; width: 14px; border-radius: 7px; border: 0; }
 .ap-preview:is(.lumen-blush, .lumen-lagoon, .lumen-dusk, .lumen-auto) i:nth-child(1)::before { left: 4px; right: 4px; top: 6px; height: 6px; border-radius: 3px; }
 
@@ -32,7 +32,7 @@
 .look-shot { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; border: 1px solid rgba(127, 127, 127, .22); }
 .look-shot i { position: absolute; display: block; }
 .look-shot b { display: block; }
-.look-shot.lumen { background: url("assets/lumen/blush.svg") center / cover; }
+.look-shot.lumen { background: url("assets/lumen/blush.webp") center / cover; }
 .look-shot.lumen::before { content: ""; position: absolute; inset: 9% 6%; border-radius: 10px; background: rgba(255, 255, 255, .52); border: 1px solid rgba(255, 255, 255, .85);
   box-shadow: 0 14px 30px -14px rgba(70, 45, 130, .5); }
 .look-shot.lumen .ls-rail { left: 8.5%; top: 14%; bottom: 14%; width: 6%; border-radius: 8px; background: #1e1f26; }
@@ -66,12 +66,14 @@
   --pop: rgba(255, 255, 255, .94); --quota-off: rgba(44, 38, 110, .14);
   --shadow-win: 0 40px 90px -40px rgba(70, 45, 130, .45), 0 2px 0 rgba(255, 255, 255, .6) inset;
   --shadow-pop: 0 18px 50px -12px rgba(50, 30, 100, .32);
-  --scene: url("assets/lumen/blush.svg");
+  /* scene: the page background; scene-glass: the same picture seen through the window glass (blur 30px, saturate 1.4),
+     pre-rendered so the window needs no live full-screen blur */
+  --scene: url("assets/lumen/blush.webp"); --scene-glass: url("assets/lumen/blush-glass.webp");
   --r-win: 26px; --r-card: 16px; --r-ctl: 12px; --radius: 12px;
   --gap: 18px; --topbar: 64px; --rail: 76px; --sidebar: 236px; --utility: 0px;
   color-scheme: light;
 }
-:root[data-lumen="lagoon"] { --scene: url("assets/lumen/lagoon.svg"); --bg: #e2f1ee; --green: #1f4fd1; --green-2: #193fa8; --accent: #1f4fd1; --accent-2: #193fa8; --pick: rgba(31, 79, 209, .10); }
+:root[data-lumen="lagoon"] { --scene: url("assets/lumen/lagoon.webp"); --scene-glass: url("assets/lumen/lagoon-glass.webp"); --bg: #e2f1ee; --green: #1f4fd1; --green-2: #193fa8; --accent: #1f4fd1; --accent-2: #193fa8; --pick: rgba(31, 79, 209, .10); }
 :root[data-lumen="dusk"] {
   --bg: #15132a; --bg-soft: rgba(30, 28, 52, .66); --panel: rgba(24, 22, 42, .46); --panel-2: rgba(36, 34, 60, .72);
   --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .2);
@@ -85,7 +87,7 @@
   --pop: rgba(32, 30, 54, .97); --quota-off: rgba(255, 255, 255, .14);
   --shadow-win: 0 40px 90px -30px rgba(0, 0, 0, .65), 0 1px 0 rgba(255, 255, 255, .08) inset;
   --shadow-pop: 0 18px 50px -10px rgba(0, 0, 0, .6);
-  --scene: url("assets/lumen/dusk.svg");
+  --scene: url("assets/lumen/dusk.webp"); --scene-glass: url("assets/lumen/dusk-glass.webp");
   color-scheme: dark;
 }
 /* the same breakpoints as Cyber (styles.css): narrower folder column, icon-only, then phone */
@@ -110,13 +112,13 @@
 :root[data-look="lumen"] *:not(.look-shot *):not(.ap-preview *) { clip-path: none !important; }
 :root[data-look="lumen"] ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 :root[data-look="lumen"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-:root[data-look="lumen"] :is(*) { scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+:root[data-look="lumen"], :root[data-look="lumen"] :is(.message-list, .menu-popover, .compose-scroll, .sx-list, .about-scroll) { scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
 
 /* ---------- the glass window ---------- */
 /* the glass is a layer behind the window, never a filter on it: a filter would trap the fixed panels inside
    (reader on tablets, folder menu on phones) under the page's dimming layer */
-:root[data-look="lumen"] .app-shell::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass); pointer-events: none;
-  -webkit-backdrop-filter: blur(30px) saturate(1.4); backdrop-filter: blur(30px) saturate(1.4); }
+:root[data-look="lumen"] .app-shell::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(var(--glass), var(--glass)), var(--scene-glass) center / cover fixed no-repeat, var(--bg); }
 @media (min-width: 1101px) {
   :root[data-look="lumen"] .app-shell { height: calc(100dvh - 2 * var(--gap)); margin: var(--gap) max(var(--gap), calc((100vw - 1880px) / 2)); border-radius: var(--r-win); box-shadow: var(--shadow-win); }
   :root[data-look="lumen"] .app-shell::after { border: 1px solid var(--glass-edge); }
@@ -277,6 +279,8 @@
   font-size: 13px; font-weight: 500; color: var(--text); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 :root[data-look="lumen"] .template-credit { font-size: 11px; opacity: .8; color: var(--dim); right: calc(var(--gap) + 18px); bottom: 2px; }
 @media (max-width: 1100px) { :root[data-look="lumen"] .template-credit { right: 12px; } }
+/* the user's own picture can be any colour: the credit line keeps a glass pill so it stays readable */
+:root[data-look="lumen"]:is([data-bg], :has(#synapseBg)) .template-credit { padding: 1px 8px; border-radius: 999px; background: var(--glass-3); color: var(--muted); opacity: 1; }
 /* phones: the credit sits over the panels, so it gets its own small glass pill and the list scrolls clear of it */
 @media (max-width: 680px) {
   :root[data-look="lumen"] .template-credit { bottom: 4px; padding: 1px 8px; border-radius: 999px; background: var(--glass-3); opacity: 1; }

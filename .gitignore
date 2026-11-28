@@ -9,6 +9,7 @@ app/db/*.db
 app/db/*.db-*
 app/db/*.tmp
 app/db/install-probe.txt
+app/db/backgrounds/
 app/logs/*
 !app/logs/.htaccess
 app/temp/*

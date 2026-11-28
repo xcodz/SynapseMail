@@ -647,4 +647,63 @@ $check($langs_ok, 'designs: texts in English, Arabic and Persian (the old light 
 $check(strpos($ui, 'lumen_text') === false && preg_match('~/\*\* Settings > Appearance:[^\n]*\*/\s*public function action_appearance\(\)~', $core_now) === 1,
     'designs: comments name the real functions (synapse_look::text, action_appearance)');
 
+// Lumen speed: pictures instead of SVG blur filters, the window glass pre-rendered (no live full-screen blur)
+$lumen_css = (string) file_get_contents("$skin/lumen.css");
+$scenes_ok = true;
+foreach (['blush', 'lagoon', 'dusk'] as $bg) {
+    foreach (["$bg.webp", "$bg-glass.webp"] as $f) {
+        $info = @getimagesize("$skin/assets/lumen/$f");
+        $scenes_ok = $scenes_ok && $info && $info[2] === IMAGETYPE_WEBP && filesize("$skin/assets/lumen/$f") < 120000;
+    }
+}
+$check($scenes_ok && !preg_match('~assets/lumen/\w+\.svg~', $lumen_css) && preg_match('~\.app-shell::after \{[^}]*var\(--scene-glass\)[^}]*\}~', $lumen_css)
+    && !preg_match('~\.app-shell::after \{[^}]*backdrop-filter~', $lumen_css) && strpos($lumen_css, ':is(*) { scrollbar-color') === false,
+    'Lumen speed: WebP scenes, pre-rendered window glass, no universal scrollbar rule');
+$check(strpos($ui, 'function prefetchScenes()') !== false && strpos($ui, 'setTimeout(prefetchScenes, 2500)') !== false, 'Lumen speed: the other styles\' pictures load once the page has settled');
+
+// Lumen background pictures: type check, newest five kept, ids only from the file names
+require_once __DIR__ . '/../lib/synapse_background.php';
+$bgdir = sys_get_temp_dir() . '/sm-bg-' . getmypid();
+@mkdir($bgdir);
+$jpg = base64_decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAIDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAFCP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADIugU//2Q==');
+$webp = base64_decode('UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQl+oUvP+BiOh/AAA=');
+$put = static function ($name, $bytes) use ($bgdir) { file_put_contents("$bgdir/$name", $bytes); return "$bgdir/$name"; };
+$check(synapse_background::sniff($put('a', $jpg)) === 'jpg' && synapse_background::sniff($put('b', $webp)) === 'webp'
+    && synapse_background::sniff($put('c', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')) === null
+    && synapse_background::sniff($put('d', "\xFF\xD8\xFF<html><script>alert(1)</script>")) === null
+    && synapse_background::sniff($put('e', 'RIFF' . "\0\0\0\0" . 'WEBP<script>')) === null
+    && synapse_background::sniff($put('f', $jpg), 2) === 'jpg' && synapse_background::sniff($put('g', $webp), 1) === null,
+    'background pictures: only real JPEG or WebP pictures within the size limit are taken');
+array_map('unlink', glob("$bgdir/*"));
+for ($i = 1; $i <= 7; $i++) {
+    $id = sprintf('%010d', 1700000000 + $i) . 'abcdef0' . $i;
+    file_put_contents("$bgdir/$id.webp", $webp);
+    file_put_contents("$bgdir/$id.glass.webp", $webp);
+}
+file_put_contents("$bgdir/1700000099abcdef99.webp", $webp); // no glass copy: not a picture of the list
+$gone = synapse_background::prune($bgdir);
+$left = array_keys(synapse_background::items($bgdir));
+$check(count($gone) === 2 && $gone[0] === '1700000001abcdef01' && count($left) === 5 && $left[4] === '1700000007abcdef07' && !is_file("$bgdir/1700000001abcdef01.glass.webp"),
+    'background pictures: the newest five are kept, oldest removed with their glass copy');
+$check(synapse_background::find($bgdir, '1700000007abcdef07') !== null && synapse_background::find($bgdir, '../1700000007abcdef07') === null
+    && synapse_background::find($bgdir, '1700000007abcdef07.webp') === null && synapse_background::find($bgdir, '') === null,
+    'background pictures: only ids of the user\'s own list are found (no paths)');
+array_map('unlink', glob("$bgdir/*"));
+@rmdir($bgdir);
+$bg_src = (string) file_get_contents(__DIR__ . '/../lib/synapse_background.php');
+$check(strpos($bg_src, "return rcmail::get_instance()->config->get('synapse_demo') === true;") !== false
+    && substr_count($bg_src, '$this->plugin->require_post();') === 4 && strpos($bg_src, "Content-Security-Policy: default-src 'none'; sandbox") !== false
+    && strpos($bg_src, "hash('sha256', (\$user->data['username']") !== false,
+    'background pictures: off in the demo, changes need a token, files served sandboxed, folders tied to the account');
+$bglangs = true;
+foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
+    $labels = [];
+    include __DIR__ . "/../localization/$l.inc";
+    foreach (['ap_bg', 'ap_bg_help', 'ap_bg_default', 'ap_bg_upload', 'ap_bg_uploading', 'ap_bg_remove', 'ap_bg_use', 'ap_bg_err_demo', 'ap_bg_err_big', 'ap_bg_err_bad', 'ap_bg_err_gone', 'ap_bg_err_failed'] as $k) {
+        $bglangs = $bglangs && !empty($labels[$k]);
+    }
+}
+$check($bglangs && strpos($ui, 'function bgPrepare(file)') !== false && strpos($lumen_css, ':has(#synapseBg)) .template-credit') !== false,
+    'background pictures: texts in English, Arabic and Persian; the credit line keeps its pill over any picture');
+
 exit($fail ? 1 : 0);

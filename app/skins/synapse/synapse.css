@@ -1163,3 +1163,18 @@ label:has(> input:is([type=checkbox], [type=radio])) { cursor: pointer; }
 .theme-dock .theme-look { width: 26px; height: 26px; display: grid; place-items: center; margin-left: 4px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 .theme-dock .theme-look:hover, .theme-dock .theme-look:focus-visible { color: var(--text); border-color: var(--green); }
 .theme-dock .theme-look svg { width: 14px; height: 14px; }
+.theme-dock .theme-look svg { width: 14px; height: 14px; }
+
+/* Appearance > Background (Lumen): the user's pictures, as tiles like the styles (ui.js bgSection) */
+.ap-bg-item { position: relative; display: grid; }
+.ap-bg-del { position: absolute; z-index: 2; top: 16px; left: 16px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(20, 20, 30, .62); color: #fff; cursor: pointer; opacity: .85; }
+.ap-bg-del:hover, .ap-bg-del:focus-visible { opacity: 1; background: var(--red); }
+.ap-bg-del:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.ap-bg-del svg { width: 14px; height: 14px; }
+.ap-bg-plus { display: grid; place-items: center; height: 78px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--muted); }
+.ap-bg-plus svg { width: 24px; height: 24px; }
+.ap-bg-add:hover .ap-bg-plus { color: var(--green); border-color: var(--green); }
+.ap-bg-add.busy { cursor: progress; opacity: .6; pointer-events: none; }
+.ap-bg-msg { min-height: 1.2em; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.ap-bg-msg:empty { display: none; }

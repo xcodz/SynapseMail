@@ -100,8 +100,10 @@ class synapse_core extends rcube_plugin
         }
         require_once __DIR__ . '/lib/synapse_sendas.php';
         require_once __DIR__ . '/lib/synapse_inbox.php';
+        require_once __DIR__ . '/lib/synapse_background.php';
         (new synapse_sendas($this))->init();
         (new synapse_inbox($this))->init();
+        (new synapse_background($this))->init();
 
         if (empty($rcmail->output)) {
             return;
@@ -145,6 +147,9 @@ class synapse_core extends rcube_plugin
             }
             if ($prompt = $this->prompt_state()) {
                 $rcmail->output->set_env('synapse_pin_prompt', $prompt);
+            }
+            if ($rcmail->output->type === 'html') {
+                synapse_background::page($rcmail);
             }
         }
     }
@@ -685,7 +690,7 @@ class synapse_core extends rcube_plugin
      * Read-modify-write of the user's preferences without races: $change gets the stored preferences and returns
      * the keys to set (null removes one), or null to change nothing. Returns the changes, or null.
      */
-    private function update_prefs(callable $change)
+    public function update_prefs(callable $change)
     {
         $rcmail = rcmail::get_instance();
         $db = $rcmail->get_dbh();
