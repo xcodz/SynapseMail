@@ -23,6 +23,10 @@ class synapse_editor extends rcube_plugin
     {
         $this->add_hook('html_editor', [$this, 'html_editor']);
         $this->add_hook('message_compose_body', [$this, 'compose_body']);
+        if (rcmail::get_instance()->action === 'compose') {
+            require_once __DIR__ . '/synapse_compose_guard.php';
+            $this->add_hook('message_part_structure', ['synapse_compose_guard', 'markdown_as_plain']);
+        }
         $this->add_texts('localization/', true);
         // Lumen design: the HUD's upper-case texts in sentence case (synapse_core loads first and holds the rule)
         $rcmail = rcmail::get_instance();

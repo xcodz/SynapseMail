@@ -25,6 +25,23 @@ class synapse_compose_guard
     // kept on the text that replaces a control, so the quote keeps its look
     private const KEEP_ATTRS = ['style', 'class', 'dir', 'lang', 'title'];
 
+    /**
+     * Compose quotes a markdown part as plain text. Core converts markdown to HTML for the editor without the washing
+     * the reading view applies; plain text keeps the words and shows links as text. Hook: message_part_structure,
+     * compose only.
+     */
+    public static function markdown_as_plain(array $args)
+    {
+        $part = $args['structure'] ?? null;
+        if (is_object($part) && in_array(strtolower((string) ($args['mimetype'] ?? '')), ['text/markdown', 'text/x-markdown'], true)) {
+            $part->ctype_secondary = 'plain';
+            $part->mimetype = 'text/plain';
+            $args['mimetype'] = 'text/plain';
+        }
+
+        return $args;
+    }
+
     /** True when the HTML may hold a form control or a form attribute (cheap check before parsing) */
     public static function needed($html)
     {

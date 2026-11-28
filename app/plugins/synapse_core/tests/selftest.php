@@ -305,6 +305,17 @@ $check(strpos($safe, 'id="v1_rc_sig"') !== false && strpos($safe, 'href="https:/
 $rtl = '<p dir="rtl">سلام دنیا</p><p>日本語 é</p><blockquote type="cite"><div id="replybody1"><p>quote</p></div></blockquote>';
 $check(synapse_compose_guard::defuse($rtl) === $rtl, 'compose: mail without form controls is left byte for byte');
 $check(synapse_compose_guard::defuse($rtl . '<button>b</button>') === $rtl . '<span>b</span>', 'compose: non-Latin text survives the rewrite');
+// N4: compose quotes a markdown part as plain text (core does not wash the converted HTML); other parts are untouched
+$mdpart = (object) ['ctype_primary' => 'text', 'ctype_secondary' => 'markdown', 'mimetype' => 'text/markdown'];
+$md = synapse_compose_guard::markdown_as_plain(['structure' => $mdpart, 'mimetype' => 'text/markdown', 'recursive' => true]);
+$xmd = synapse_compose_guard::markdown_as_plain(['structure' => (object) ['ctype_secondary' => 'x-markdown', 'mimetype' => 'text/x-markdown'], 'mimetype' => 'TEXT/X-MARKDOWN']);
+$htpart = (object) ['ctype_secondary' => 'html', 'mimetype' => 'text/html'];
+$ht = synapse_compose_guard::markdown_as_plain(['structure' => $htpart, 'mimetype' => 'text/html']);
+$ed_src = (string) file_get_contents(__DIR__ . '/../../synapse_editor/synapse_editor.php');
+$check($md['mimetype'] === 'text/plain' && $mdpart->ctype_secondary === 'plain' && $mdpart->mimetype === 'text/plain' && $xmd['structure']->ctype_secondary === 'plain'
+    && $ht['mimetype'] === 'text/html' && $htpart->ctype_secondary === 'html'
+    && preg_match('~action === .compose.\) \{\s*require_once[^;]+;\s*\$this->add_hook\(.message_part_structure., \[.synapse_compose_guard., .markdown_as_plain.\]\);~', $ed_src) === 1,
+    'compose: a markdown part is quoted as plain text, only while composing');
 $editor_src = (string) file_get_contents(__DIR__ . '/../../synapse_editor/synapse_editor.js');
 $check(strpos((string) file_get_contents(__DIR__ . '/../../synapse_editor/synapse_editor.php'), "add_hook('message_compose_body'") !== false, 'compose: the server-side guard is registered');
 $check(strpos($editor_src, "addEventListener('submit'") !== false && strpos($editor_src, 'rcmail.submit_messageform = function') !== false, 'compose: the form is sent only by the Send and Save commands');
