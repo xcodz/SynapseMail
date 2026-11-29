@@ -1242,4 +1242,19 @@ $check(strpos($my, 'AUTO_INCREMENT PRIMARY KEY') !== false && stripos($my, "text
     && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_factors.php'), "ON CONFLICT DO NOTHING") !== false,
     'tables: MySQL and PostgreSQL get their own auto-increment and insert-if-missing; SQLite is unchanged');
 
+// an install from before 3.6 (schema version 0, with users) gets a database copy before its first migration
+$sdir2 = sys_get_temp_dir() . '/smsnap0-' . bin2hex(random_bytes(4));
+mkdir($sdir2);
+$s0 = new synapse_selftest_db("$sdir2/old.db");
+$s0->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+$s0->query("INSERT INTO users (user_id, preferences) VALUES (1, 'a:0:{}')");
+$r0 = synapse_schema::migrate($s0, "$sdir2/old.db", $sdir2);
+$f0 = new synapse_selftest_db("$sdir2/fresh.db");
+$f0->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+$rf0 = synapse_schema::migrate($f0, "$sdir2/fresh.db", $sdir2);
+$check($r0['ok'] && $r0['from'] === 0 && is_string($r0['snapshot']) && is_file("$sdir2/{$r0['snapshot']}") && $rf0['snapshot'] === null,
+    'schema: a 3.5 install with users gets a copy before its first migration; a new empty database does not');
+array_map('unlink', glob("$sdir2/*"));
+rmdir($sdir2);
+
 exit($fail ? 1 : 0);

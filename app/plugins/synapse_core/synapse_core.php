@@ -175,6 +175,16 @@ class synapse_core extends rcube_plugin
     public function render_title($args)
     {
         $args['content'] = preg_replace('#(<title>[^<]*?) :: #', '$1 - ', $args['content'], 1);
+        // the sign-in page shown after a session ended in this request (the task became "login" after init): the
+        // same "Welcome to <mail service name>" title as every other sign-in page
+        $rc = rcmail::get_instance();
+        if ($rc->task === 'login') {
+            $default = rcube::Q($rc->gettext(['name' => 'welcome', 'vars' => ['product' => (string) $rc->config->get('product_name')]]));
+            $want = rcube::Q($rc->gettext(['name' => 'welcome', 'vars' => ['product' => self::service_name()]]));
+            $args['content'] = preg_replace_callback('#<title>[^<]*</title>#', static function ($m) use ($default, $want) {
+                return str_replace($default, $want, $m[0]);
+            }, $args['content'], 1);
+        }
 
         return $args;
     }

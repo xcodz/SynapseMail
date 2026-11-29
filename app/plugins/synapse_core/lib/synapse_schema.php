@@ -182,8 +182,9 @@ class synapse_schema
             if ($from >= self::LATEST) {
                 return $out;
             }
-            // an install that was already migrated gets a copy before anything changes
-            if ($from > 0 && $db_file !== null) {
+            // an existing install gets a copy before anything changes: one already migrated, or one from before 3.6
+            // (version 0 but with users); a brand-new database needs none
+            if ($db_file !== null && ($from > 0 || self::has_users($db))) {
                 $out['snapshot'] = self::snapshot($db, $db_file, $from);
             }
             foreach (self::migrations() as $version => $steps) {
@@ -239,6 +240,17 @@ class synapse_schema
         }
 
         return $name;
+    }
+
+    private static function has_users($db)
+    {
+        try {
+            $res = $db->query('SELECT 1 AS one FROM ' . $db->table_name('users', true) . ' LIMIT 1');
+
+            return $res && $db->fetch_assoc($res) ? true : false;
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     private static function put($db, $k, $v)
