@@ -1083,4 +1083,37 @@ $check($key_refused && md5_file("$bdir/b.db") === $bsum && !glob("$bdir/before-r
 array_map('unlink', glob("$bdir/*"));
 rmdir($bdir);
 
+// CORE-006: a restore brings back data, not the old install's state; tables the backup lacks end up empty; the newest
+// three copies from before a restore are kept
+$rdir6 = sys_get_temp_dir() . '/smrst6-' . bin2hex(random_bytes(4));
+mkdir($rdir6);
+$old35 = new PDO("sqlite:$rdir6/old.db");
+$old35->exec('CREATE TABLE users (user_id integer primary key, username text, preferences text)');
+$old35->exec("INSERT INTO users VALUES (1, 'u1', 'a:0:{}')");
+$old35->exec('CREATE TABLE synapse_settings (k varchar(64) PRIMARY KEY, v text NOT NULL)');
+$old35->exec("INSERT INTO synapse_settings VALUES ('2fa_policy', 'required'), ('update_finish', '{\"to\":\"9.9\"}'), ('keys_kid', 'k7'), ('schema_error', 'x')");
+$old35 = null;
+file_put_contents("$rdir6/old.cfg", "<?php\n\$config['des_key'] = 'AAAAAAAAAAAAAAAAAAAAAAAA';\n");
+[$f6, $k6] = synapse_backup::create("$rdir6/old.db", "$rdir6/old.cfg", '3.5.7');
+// this server: migrated, with a 2FA record the backup does not know
+$live6 = new synapse_selftest_db("$rdir6/live.db");
+$live6->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `username` text, `preferences` text)');
+$live6->query('CREATE TABLE session (`sess_id` varchar(128) PRIMARY KEY, `changed` datetime, `ip` varchar(40), `vars` text)');
+synapse_schema::migrate($live6);
+$live6->query("INSERT INTO users (user_id, username, preferences) VALUES (1, 'u1', 'a:0:{}')");
+synapse_factors::create($live6, 1, ['secret' => 'sm2:k1:x']);
+$live6 = null;
+foreach (['20260101', '20260102', '20260103'] as $d) {
+    touch("$rdir6/before-restore-$d-000000.db");
+}
+file_put_contents("$rdir6/live.cfg", "<?php\n\$config['des_key'] = 'BBBBBBBBBBBBBBBBBBBBBBBB';\n");
+synapse_backup::restore(synapse_backup::open($f6, $k6), "$rdir6/live.db", "$rdir6/live.cfg");
+$after6 = new PDO("sqlite:$rdir6/live.db");
+$set6 = $after6->query('SELECT k FROM synapse_settings ORDER BY k')->fetchAll(PDO::FETCH_COLUMN);
+$check($after6->query('SELECT COUNT(*) FROM synapse_factors')->fetchColumn() == 0 && $set6 === ['2fa_policy'] && count(glob("$rdir6/before-restore-*.db")) === 3,
+    'restore: tables the backup lacks are emptied; the old install state does not come back; three copies are kept');
+$after6 = null;
+array_map('unlink', glob("$rdir6/*"));
+rmdir($rdir6);
+
 exit($fail ? 1 : 0);

@@ -315,7 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     synapse_core::setting('service_name');
                     $db->closeConnection();
                     $before = synapse_backup::restore($backup, db_file($RC), INSTALL_PATH . 'config/synapse.inc.php');
-                    synapse_core::set_setting('keys_kid', ''); // the next request re-encrypts with the restored keys
+                    // the next request migrates the restored data and re-encrypts it with the restored keys (CORE-006)
                     audit('restored backup from ' . gmdate('Y-m-d H:i', $backup['meta']['created']) . ' UTC (v' . $backup['meta']['version'] . '); previous data saved as db/' . basename($before));
                     $A = ['csrf' => bin2hex(random_bytes(16)), 'flash' => ['ok', 'Backup restored. Everyone, including you, must sign in again (the admin account is the one from the backup). The previous data was saved as db/' . basename($before) . '.']];
                     session_regenerate_id(true);

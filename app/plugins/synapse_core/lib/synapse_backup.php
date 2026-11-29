@@ -24,6 +24,7 @@ class synapse_backup
 {
     // largest unpacked backup (database plus config) that open() accepts
     public const MAX_PLAIN = 256 * 1048576;
+    public const KEEP_BEFORE_RESTORE = 3;
     // des_key line of a backup's config: 16 to 128 printable characters without quotes or backslashes
     private const DES_KEY_LINE = '/\$config\[\'des_key\'\]\s*=\s*(\'[\x21-\x26\x28-\x5b\x5d-\x7e]{16,128}\');/';
 
@@ -143,6 +144,13 @@ class synapse_backup
                 }
             }
             $pdo->exec('DELETE FROM main."session"'); // everyone signs in again under the restored data
+            // state of the backed-up install that must not come back (CORE-006): a pending update finish, an old
+            // schema error, the key the stored secrets were last re-encrypted to (they are re-encrypted with the
+            // restored keys on the next request), and the cached update check. The schema version comes back with
+            // the data, so the next request runs the migrations the backup is missing.
+            if (in_array('synapse_settings', $live, true)) {
+                $pdo->exec("DELETE FROM main.\"synapse_settings\" WHERE \"k\" IN ('update_finish', 'schema_error', 'keys_kid', 'update')");
+            }
             $pdo->commit();
             $pdo->exec('DETACH DATABASE r');
             $pdo = null;
@@ -172,6 +180,13 @@ class synapse_backup
         $keys = self::backup_keys((string) base64_decode($backup['config']));
         if ($keys && !synapse_keys::write_config($cfg_file, $keys)) {
             throw new RuntimeException('Data restored, but the encryption keys could not be written to config/synapse.inc.php.');
+        }
+
+        // the newest three copies from before a restore are kept
+        $old = glob($dir . '/before-restore-*.db') ?: [];
+        rsort($old);
+        foreach (array_slice($old, self::KEEP_BEFORE_RESTORE) as $f) {
+            @unlink($f);
         }
 
         return $before;
