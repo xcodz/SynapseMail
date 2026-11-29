@@ -1,5 +1,26 @@
 # SynapseMail changelog
 
+## 3.6.0
+- **Security and reliability update.** Fixes for the compose window, cookies, the installer, the admin panel address
+  and the demo mode. Update every copy.
+- **Stronger key handling.** Stored two-factor secrets and mailbox passwords use their own encryption keys, separate
+  from the session key, each bound to its owner. Admins can rotate the keys in Admin › Security; backups carry them.
+  Sessions use authenticated AES encryption: everyone signs in again once after the update.
+- **Trusted devices and sessions.** Settings › Security lists the browsers that skip the passcode and the browsers
+  signed in to your account; remove or sign out any of them. A new passcode or password removes them all. Each device
+  asks for the passcode once after the update.
+- **Safer updates.** Updates from the admin panel finish only when the database is up to date, are undone
+  automatically when they fail or stop half way, and remove files a release no longer has. The release list has an
+  expiry, and a list older than one already seen is refused.
+- **Reinstall without losing secrets.** Rename config/synapse.inc.php to synapse.inc.php.keep before running the
+  installer again, and two-factor codes and stored passwords keep working.
+- **For admins.** Server capabilities on the Overview page; optional scheduled tasks (cron); extra Roundcube plugins
+  that updates keep; security events in a bounded table; database updates also run after a manual update; MySQL and
+  PostgreSQL are supported for the SynapseMail tables.
+- Faster style switches in the Lumen design, and your own background pictures (Settings › Appearance).
+- Backups unpack with a size limit, and a restore brings back the data, not the old install's state.
+- Each release comes with a software bill of materials (SBOM).
+
 ## 3.5.7
 - **New design: Lumen.** A light, formal glass design next to Cyber, with the Blush, Lagoon and Dusk styles and
   Match system. Choose it in Settings › Appearance.

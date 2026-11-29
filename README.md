@@ -8,7 +8,7 @@
 
 **Built on Roundcube 1.7.7 · Works with cPanel, Plesk, DirectAdmin and any IMAP/SMTP mail server**
 
-![Version](https://img.shields.io/badge/version-3.5.7-7fb8cc)
+![Version](https://img.shields.io/badge/version-3.6.0-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
 ![Roundcube](https://img.shields.io/badge/Roundcube-1.7.7-37beff)
 ![2FA](https://img.shields.io/badge/2FA-TOTP-2ea44f)
@@ -21,7 +21,7 @@
 ![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ed)
 ![License](https://img.shields.io/badge/license-CC%20BY--NC--ND%204.0-lightgrey)
 
-[✨ New in 3.5.7](#new) · [🚀 Install](#install) · [🐳 Docker](#docker) · [🖥️ WHM](#whm) · [📸 Screenshots](#screenshots) · [🛡️ Security](#security) · [📤 Send As](#send-as) · [📱 Mobile](#mobile) · [🧭 Roadmap](#roadmap) · [❓ FAQ](#faq)
+[✨ New in 3.6](#new) · [🚀 Install](#install) · [🐳 Docker](#docker) · [🖥️ WHM](#whm) · [📸 Screenshots](#screenshots) · [🛡️ Security](#security) · [📤 Send As](#send-as) · [📱 Mobile](#mobile) · [🧭 Roadmap](#roadmap) · [❓ FAQ](#faq)
 
 <img src="docs/screenshots/inbox.webp" alt="SynapseMail secure webmail inbox: modern Roundcube interface with passcode reminder" width="100%">
 
@@ -41,6 +41,25 @@ Sample data only. No mail server is connected and nothing is sent.
 ---
 
 <a id="new"></a>
+
+## 🔐 New in 3.6: stronger keys, your devices and sessions, safer updates
+
+- 🔑 **Stronger key handling.** Stored two-factor secrets and mailbox passwords have their own encryption keys,
+  separate from the session key and bound to their owner. Rotate them in **Admin › Security**; backups carry them.
+- 💻 **Trusted devices and sessions.** **Settings › Security** lists the browsers that skip the passcode and every
+  browser signed in to your account. Remove one, or sign out everywhere else. A new passcode or password removes them
+  all.
+- 🔄 **Safer updates.** Updates from the admin panel finish only when the database is up to date, undo themselves
+  when something fails or stops half way, and remove files a release no longer has.
+- ♻️ **Reinstall without losing secrets.** Rename `config/synapse.inc.php` to `synapse.inc.php.keep` before running
+  the installer again.
+- 🧰 **For admins.** Server capabilities on the Overview page, optional scheduled tasks (cron), extra Roundcube
+  plugins that updates keep, and MySQL or PostgreSQL support for the SynapseMail tables.
+- 🖼️ **Lumen** switches styles faster and takes your own background pictures.
+
+> After updating to 3.6, everyone signs in again once, and each remembered device asks for the passcode once.
+
+<a id="new-357"></a>
 
 ## ✨ New in 3.5.7: Lumen, a new light design
 
@@ -485,7 +504,9 @@ SynapseMail 3.x is the **first public release**, not the finished product. It is
 step, together with the people who use it. 💪
 
 ### ✅ Already here
-- Passcode lock, 2FA with recovery codes, lockouts, device trust and idle sign-out
+- Passcode lock, 2FA with recovery codes, lockouts, idle sign-out, and trusted devices and sessions you can see and
+  remove
+- 🔑 Separate, rotatable encryption keys for stored secrets, and updates that finish safely or undo themselves
 - 📤 Send As: other addresses with their own SMTP server, a setup wizard and a code check
 - 📥 All inboxes in one list: read those addresses in SynapseMail, without importing them
 - ⬆️ Signed updates installed from the admin panel
