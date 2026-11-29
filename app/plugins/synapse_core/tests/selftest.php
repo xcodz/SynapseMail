@@ -203,7 +203,7 @@ $check($r2['removed'] === 2 && !is_file("$pkgdir/site/plugins/x/new.php") && !is
     && file_get_contents("$pkgdir/site/config/synapse.inc.php") === 'SECRET' && file_get_contents("$pkgdir/site/db/synapsemail.db") === 'DATA',
     'update removes dropped files and their empty folders; keeps changed files, config and the database');
 $restored = synapse_update::rollback("$pkgdir/site", "$pkgdir/rb-second.zip");
-$check($restored >= 3 && file_get_contents("$pkgdir/site/plugins/x/new.php") === '<?php' && file_get_contents("$pkgdir/site/old.txt") === 'new'
+$check($restored['restored'] >= 3 && $restored['failed'] === [] && file_get_contents("$pkgdir/site/plugins/x/new.php") === '<?php' && file_get_contents("$pkgdir/site/old.txt") === 'new'
     && json_decode(file_get_contents("$pkgdir/site/" . synapse_update::PACKAGE_MANIFEST), true)['version'] === '9.9',
     'rollback puts back replaced and removed files and the previous file list');
 file_put_contents("$pkgdir/site/" . synapse_update::PACKAGE_SIG, base64_encode(str_repeat('x', 64)));
@@ -223,6 +223,26 @@ $rec = synapse_update::recover("$pkgdir/site");
 $check($while_running === null && is_array($rec) && $rec['to'] === '9.11' && $rec['restored'] >= 1 && $rec['error'] === null
     && file_get_contents("$pkgdir/site/old.txt") === 'new' && !is_file("$pkgdir/site/" . synapse_update::JOURNAL),
     'update journal: an interrupted update is put back by the next request, never while an update still runs');
+// U1 (review): once the database moved on for the new version, the previous files are not put back
+$pkg4 = synapse_update::open($mkzip('fourth.zip', ['old.txt' => 'fourth', '.htaccess' => "New\n"], '9.12'), '9.9', $pub);
+synapse_update::apply($pkg4, "$pkgdir/site", "$pkgdir/site/db/rollback-v9.9-20260102-000000.zip", $pub, ['schema_before' => 3]);
+file_put_contents("$pkgdir/site/" . synapse_update::JOURNAL, json_encode(['rollback' => 'rollback-v9.9-20260102-000000.zip', 'to' => '9.12', 'started' => time(), 'schema_before' => 3]));
+$u1 = synapse_update::recover("$pkgdir/site", 5);
+$check(is_array($u1) && strpos((string) $u1['error'], 'database is already updated') !== false && file_get_contents("$pkgdir/site/old.txt") === 'fourth'
+    && is_file("$pkgdir/site/" . synapse_update::JOURNAL) && synapse_update::recover("$pkgdir/site", 5) === null,
+    'update journal: after migrations ran, the new files stay; the journal is kept and not retried at once');
+@unlink("$pkgdir/site/" . synapse_update::JOURNAL);
+// U2 (review): a file that cannot be written back is counted, never reported as put back
+$rbz = new ZipArchive();
+$rbz->open("$pkgdir/u2.zip", ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$rbz->addFromString('blocked/file.txt', 'old');
+$rbz->addFromString('fine.txt', 'old');
+$rbz->addFromString('ROLLBACK-NEW-FILES.txt', "\n");
+$rbz->close();
+file_put_contents("$pkgdir/site/blocked", 'a file where a folder is needed');
+$u2 = synapse_update::rollback("$pkgdir/site", "$pkgdir/u2.zip");
+$check($u2['restored'] === 1 && $u2['failed'] === ['blocked/file.txt'] && file_get_contents("$pkgdir/site/fine.txt") === 'old'
+    && !glob("$pkgdir/site/*.sm-*"), 'rollback: files that cannot be written are listed, no half-written file is left');
 // CORE-009: each signed document says what it is; a list older than one seen before is refused; expiry
 $pkgman = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-package', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
 $untyped = json_encode(['product' => 'SynapseMail', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);

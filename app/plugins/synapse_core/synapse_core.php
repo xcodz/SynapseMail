@@ -1296,6 +1296,9 @@ class synapse_core extends rcube_plugin
             return null;
         }
         $done = true;
+        if (is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+            return null; // as for migrations: nothing is re-encrypted while files are being replaced
+        }
         synapse_keys::ensure();
         $kid = synapse_secret::ring()['current'];
         if ($kid === null || self::setting('keys_kid') === $kid) {
@@ -1332,13 +1335,13 @@ class synapse_core extends rcube_plugin
             return null;
         }
         $done = true;
-        $res = synapse_update::recover(INSTALL_PATH);
+        $res = synapse_update::recover(INSTALL_PATH, (int) self::setting('schema_version'));
         if ($res !== null) {
             self::set_setting('update_finish', '');
             self::set_setting('update_interrupted', json_encode($res + ['time' => time()]));
             rcube::write_log('errors', self::log_safe("SynapseMail update to {$res['to']} was interrupted; {$res['restored']} files put back"
-                . ($res['error'] ? "; {$res['error']}" : '')));
-            self::event('admin', "update to {$res['to']} was interrupted and undone ({$res['restored']} files put back)", 0);
+                . ($res['error'] ? "; NOT fully undone: {$res['error']}" : '')));
+            self::event('admin', "update to {$res['to']} was interrupted" . ($res['error'] ? ' and could not be fully undone' : ' and undone') . " ({$res['restored']} files put back)", 0);
         }
 
         return $res;
@@ -1389,6 +1392,10 @@ class synapse_core extends rcube_plugin
     public static function ensure_schema($force = false)
     {
         static $last = null; // result of the run in this request (the plugin's init may have run it already)
+        // an update is writing files, or one stopped and could not be undone: no migration under mixed files
+        if (!$force && is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+            return null;
+        }
         if ($last !== null && (!$force || $last['ok'])) {
             return $force ? $last : null;
         }

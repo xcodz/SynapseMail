@@ -259,7 +259,7 @@ class synapse_update
      *
      * @return array ['changed' => n, 'added' => n, 'removed' => n, 'rollback' => path]
      */
-    public static function apply(array $pkg, $root, $rollback_zip, $public_b64 = null)
+    public static function apply(array $pkg, $root, $rollback_zip, $public_b64 = null, array $meta = [])
     {
         $root = rtrim($root, '/') . '/';
         $zip = $pkg['zip'];
@@ -341,7 +341,8 @@ class synapse_update
             throw new RuntimeException('Cannot write db/' . basename(self::JOURNAL) . '. Nothing was changed.');
         }
         ftruncate($jh, 0);
-        fwrite($jh, json_encode(['rollback' => basename($rollback_zip), 'to' => $pkg['version'] ?? '', 'started' => time()]));
+        fwrite($jh, json_encode(['rollback' => basename($rollback_zip), 'sha256' => hash_file('sha256', $rollback_zip), 'to' => $pkg['version'] ?? '',
+            'started' => time()] + $meta));
         fflush($jh);
         $journal_done = static function () use ($jh, $root) {
             @unlink($root . self::JOURNAL);
@@ -438,7 +439,7 @@ class synapse_update
      * previous files are put back from the rollback copy it names. Returns what was done, or null when there was
      * nothing to recover (or an update is still running).
      */
-    public static function recover($root)
+    public static function recover($root, $schema_now = null)
     {
         $root = rtrim($root, '/') . '/';
         $file = $root . self::JOURNAL;
@@ -451,26 +452,55 @@ class synapse_update
             return null;
         }
         $job = json_decode((string) stream_get_contents($jh), true);
-        $out = ['to' => (string) ($job['to'] ?? ''), 'restored' => 0, 'error' => null];
-        $zip = is_array($job) ? basename((string) ($job['rollback'] ?? '')) : '';
-        try {
-            if (!preg_match('/^rollback-v[0-9.]+-\d{8}-\d{6}\.zip$/', $zip) && !preg_match('/^[A-Za-z0-9._-]+\.zip$/', $zip)) {
-                throw new RuntimeException('the update journal names no rollback copy');
-            }
-            $out['restored'] = self::rollback($root, $root . 'db/' . $zip);
-        } catch (RuntimeException $e) {
-            $out['error'] = $e->getMessage();
+        $release = static function () use ($jh) {
+            flock($jh, LOCK_UN);
+            fclose($jh);
+        };
+        // empty: the journal was just created and not written yet (or is damaged); a failed try waits 5 minutes
+        if (!is_array($job) || (int) ($job['failed'] ?? 0) > time() - 300) {
+            $release();
+
+            return null;
         }
-        @unlink($file);
-        flock($jh, LOCK_UN);
-        fclose($jh);
+        $out = ['to' => (string) ($job['to'] ?? ''), 'restored' => 0, 'failed' => 0, 'error' => null];
+        $zip = basename((string) ($job['rollback'] ?? ''));
+        if (!preg_match('/^rollback-v[0-9.]+-\d{8}-\d{6}\.zip$/', $zip) || !is_file($root . 'db/' . $zip)
+            || (isset($job['sha256']) && !hash_equals((string) $job['sha256'], (string) hash_file('sha256', $root . 'db/' . $zip)))) {
+            $out['error'] = 'the update journal names no valid rollback copy';
+        } elseif ($schema_now !== null && isset($job['schema_before']) && (int) $schema_now > (int) $job['schema_before']) {
+            // the database was already updated for the new version: old files on it would be wrong (U1)
+            $out['error'] = 'the database is already updated, so the previous files cannot be put back';
+        } else {
+            try {
+                $rb = self::rollback($root, $root . 'db/' . $zip);
+                $out['restored'] = $rb['restored'];
+                $out['failed'] = count($rb['failed']);
+                if ($rb['failed']) {
+                    $out['error'] = count($rb['failed']) . ' files could not be put back (e.g. ' . implode(', ', array_slice($rb['failed'], 0, 3)) . ')';
+                }
+            } catch (RuntimeException $e) {
+                $out['error'] = $e->getMessage();
+            }
+        }
+        if ($out['error'] !== null) {
+            // kept, so the next try (after 5 minutes) and the admin panel know the install is mixed
+            ftruncate($jh, 0);
+            rewind($jh);
+            fwrite($jh, json_encode($job + ['failed' => time(), 'error' => $out['error']], JSON_UNESCAPED_SLASHES));
+            $job['failed'] = time();
+            fflush($jh);
+        } else {
+            @unlink($file);
+        }
+        $release();
 
         return $out;
     }
 
     /**
      * Puts an install back as it was before an update, from the rollback copy: replaced and removed files are
-     * written back, files the update added are removed. Returns the number of files restored.
+     * written back (through a temporary file and a rename), files the update added are removed. Returns the number
+     * restored and the files that could not be written or removed.
      */
     public static function rollback($root, $rollback_zip)
     {
@@ -480,6 +510,7 @@ class synapse_update
             throw new RuntimeException('The rollback copy ' . basename($rollback_zip) . ' cannot be opened.');
         }
         $n = 0;
+        $failed = [];
         $new = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = (string) $zip->getNameIndex($i);
@@ -490,22 +521,29 @@ class synapse_update
             if ($name === 'ROLLBACK-REMOVED-FILES.txt' || substr($name, -1) === '/' || !self::safe_path($name) || preg_match(self::KEEP, $name)) {
                 continue;
             }
+            // written next to the file, then renamed: PHP never runs a half-written file
             $target = $root . $name;
-            if ((is_dir(dirname($target)) || @mkdir(dirname($target), 0755, true)) && @file_put_contents($target, $zip->getFromIndex($i)) !== false) {
+            $data = (string) $zip->getFromIndex($i);
+            $tmp = $target . '.sm-' . bin2hex(random_bytes(4));
+            if ((is_dir(dirname($target)) || @mkdir(dirname($target), 0755, true)) && @file_put_contents($tmp, $data) === strlen($data)
+                && @chmod($tmp, 0644) && @rename($tmp, $target)) {
                 $n++;
+            } else {
+                @unlink($tmp);
+                $failed[] = $name;
             }
         }
         $zip->close();
         foreach ($new as $path) {
-            if (self::safe_path($path) && !preg_match(self::KEEP, $path) && is_file($root . $path)) {
-                @unlink($root . $path);
+            if (self::safe_path($path) && !preg_match(self::KEEP, $path) && is_file($root . $path) && !@unlink($root . $path)) {
+                $failed[] = $path;
             }
         }
         if (function_exists('opcache_reset')) {
             @opcache_reset();
         }
 
-        return $n;
+        return ['restored' => $n, 'failed' => $failed];
     }
 
     /** cPanel MultiPHP writes its PHP version handler into .htaccess: keep it when the file is replaced */

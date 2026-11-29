@@ -637,7 +637,8 @@ function install_package($RC, $file, $how)
     $from = synapse_core::VERSION;
     $pkg = synapse_update::open($file, $from);
     $rollback = INSTALL_PATH . 'db/rollback-v' . $from . '-' . gmdate('Ymd-His') . '.zip';
-    $res = synapse_update::apply($pkg, INSTALL_PATH, $rollback);
+    $schema_before = (int) synapse_core::setting('schema_version');
+    $res = synapse_update::apply($pkg, INSTALL_PATH, $rollback, null, ['schema_before' => $schema_before]);
     $pkg['zip']->close();
     $old = glob(INSTALL_PATH . 'db/rollback-v*.zip') ?: [];
     usort($old, static function ($a, $b) { return filemtime($b) <=> filemtime($a); });
@@ -645,7 +646,8 @@ function install_package($RC, $file, $how)
         @unlink($f); // keep the newest three rollback copies
     }
     synapse_core::set_setting('update_finish', json_encode(['from' => $from, 'to' => $pkg['version'], 'how' => $how, 'time' => time(),
-        'changed' => $res['changed'], 'added' => $res['added'], 'removed' => $res['removed'], 'rollback' => $res['rollback'] ? basename($res['rollback']) : null]));
+        'changed' => $res['changed'], 'added' => $res['added'], 'removed' => $res['removed'], 'rollback' => $res['rollback'] ? basename($res['rollback']) : null,
+        'schema_before' => $schema_before]));
     audit("installed the files of SynapseMail {$pkg['version']} $how ({$res['changed']} changed, {$res['added']} added, {$res['removed']} removed)");
 }
 
@@ -659,8 +661,9 @@ function finish_update($RC)
     $stop = json_decode((string) synapse_core::setting('update_interrupted'), true);
     if (is_array($stop)) {
         synapse_core::set_setting('update_interrupted', '');
-        flash('fail', "The update to {$stop['to']} stopped half way (for example a time limit). The previous files were put back ({$stop['restored']})"
-            . ($stop['error'] ? ", but: {$stop['error']}" : '') . '. Try the update again, or extract the zip in File Manager.');
+        flash('fail', $stop['error']
+            ? "The update to {$stop['to']} stopped half way and could not be undone: {$stop['error']}. The install is mixed: extract the {$stop['to']} release zip over it in File Manager."
+            : "The update to {$stop['to']} stopped half way (for example a time limit). The previous files were put back ({$stop['restored']}). Try the update again, or extract the zip in File Manager.");
 
         return;
     }
@@ -699,18 +702,33 @@ function finish_update($RC)
 
         return;
     }
+    // the database already moved on for the new version: the previous files must not run on it (review U1)
+    if ((int) synapse_core::setting('schema_version') > (int) ($job['schema_before'] ?? PHP_INT_MAX)) {
+        synapse_core::set_setting('update_finish', json_encode($job)); // tried again on the next panel page
+        audit("update to {$job['to']} not finished: {$error}; the database is already updated, so the new files stay");
+        rcube::write_log('errors', synapse_core::log_safe("SynapseMail update to {$job['to']} not finished: {$error}"));
+        flash('fail', "The update to {$job['to']} did not finish: {$error}. The database is already updated for {$job['to']}, so the new files stay"
+            . ' (putting the old ones back would not work with it). Fix the cause (see logs/errors.log) and open the admin panel again to finish.');
+
+        return;
+    }
     $restored = 0;
+    $failed = [];
     if (!empty($job['rollback'])) {
         try {
-            $restored = synapse_update::rollback(INSTALL_PATH, INSTALL_PATH . 'db/' . basename($job['rollback']));
+            $rb = synapse_update::rollback(INSTALL_PATH, INSTALL_PATH . 'db/' . basename($job['rollback']));
+            [$restored, $failed] = [$rb['restored'], $rb['failed']];
         } catch (RuntimeException $e) {
             $error .= '; the rollback failed too: ' . $e->getMessage();
+            $failed[] = '?';
         }
     }
-    audit("update to {$job['to']} stopped: {$error}; {$restored} files put back");
+    audit("update to {$job['to']} stopped: {$error}; {$restored} files put back" . ($failed ? ', ' . count($failed) . ' could not be' : ''));
     rcube::write_log('errors', synapse_core::log_safe("SynapseMail update to {$job['to']} stopped: {$error}"));
-    flash('fail', "The update to {$job['to']} did not finish: {$error}. The previous files were put back ({$restored}), so {$job['from']} keeps running."
-        . ' New database tables, if any, stay; the database copy from before is in db/ (before-migrate-*.db).');
+    flash('fail', $failed
+        ? "The update to {$job['to']} did not finish: {$error}. Putting the previous files back failed for " . count($failed) . ' of them, so the install is mixed: extract the '
+            . $job['from'] . ' or ' . $job['to'] . ' release zip over it in File Manager.'
+        : "The update to {$job['to']} did not finish: {$error}. The previous files were put back ({$restored}), so {$job['from']} keeps running.");
 }
 
 /** Authenticator code of the signed-in admin (each code once) */
