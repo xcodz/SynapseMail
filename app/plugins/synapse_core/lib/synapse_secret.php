@@ -99,6 +99,27 @@ class synapse_secret
     }
 
     /**
+     * Reads the key ring from config/synapse.inc.php again, once per request; true when it brought new keys.
+     */
+    public static function reload()
+    {
+        static $done = false;
+        if ($done || !class_exists('synapse_keys') || !defined('INSTALL_PATH')) {
+            return false;
+        }
+        $done = true;
+        $found = synapse_keys::read_config(synapse_keys::config_file());
+        $config = rcube::get_instance()->config;
+        if (empty($found['synapse_keys']) || $found['synapse_keys'] == $config->get('synapse_keys')) {
+            return false;
+        }
+        $config->set('synapse_keys', $found['synapse_keys']);
+        $config->set('synapse_key_id', $found['synapse_key_id'] ?? '');
+
+        return true;
+    }
+
+    /**
      * @param array $keys key id => base64 of 32 bytes (as in the config); invalid entries are left out
      * @param string $hmac base64 of the 32-byte HMAC key (3.6.2), or '' when the install has none yet
      */
@@ -154,6 +175,12 @@ class synapse_secret
     /** @return string|null the value, or null when it was changed, belongs to another owner or its key is gone */
     public static function open($stored, $context, ?array $ring = null)
     {
+        // a value sealed by a rotation that finished after this request loaded its config: the ring is read again
+        // from the file, once per request (A2)
+        if ($ring === null && preg_match('~^sm2:(k[0-9]{1,6}):~', (string) $stored, $m) && !isset(($ring = self::ring())['keys'][$m[1]])
+            && self::reload()) {
+            $ring = self::ring();
+        }
         $ring = $ring ?? self::ring();
         $stored = (string) $stored;
         if (strpos($stored, self::PREFIX) === 0) {

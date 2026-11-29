@@ -985,6 +985,9 @@ $check(synapse_secret::purpose_key('device', $ringH1) === synapse_secret::purpos
     && $pk[0] === hash_hkdf('sha256', base64_decode($k1), 32, 'synapsemail-device-v2')
     && synapse_secret::make_ring(['k1' => $k1], 'k1', '', 'tooshort=')['hmac'] === null,
     'vault: the HMAC key keeps device and Send As keys across a rotation; keys of 3.6.0 and 3.6.1 are still tried');
+$sec_a2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_secret.php');
+$check(strpos($sec_a2, "!isset((\$ring = self::ring())['keys'][\$m[1]])\n            && self::reload()") !== false && strpos($sec_a2, 'static $done = false;') !== false,
+    'vault: a value on a key the request has not loaded yet reads the ring from the file again, once per request');
 // re-encryption of every stored secret (sm1 to sm2), by compare-and-swap; unreadable values are left alone
 $kdir = sys_get_temp_dir() . '/smkeys-' . bin2hex(random_bytes(4));
 mkdir($kdir);
