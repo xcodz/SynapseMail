@@ -4,11 +4,13 @@
 
 # SynapseMail
 
-### 🔐 Security-first, self-hosted webmail
+### 🔐 Self-hosted webmail with two-factor sign-in, multi-mailbox access, and built-in administration. Built on Roundcube.
 
-**An open-source webmail platform built on Roundcube 1.7.7, for hosting providers, businesses and self-hosted
-servers.** 2FA, a passcode lock, every address in one place, and signed one-click updates. Runs on shared PHP hosting
-(cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you already have.
+**SynapseMail is a self-hosted webmail platform for hosting providers, businesses, and self-hosters.** It brings
+multiple mailboxes into one interface and adds a modern message editor, two-factor authentication for webmail
+sign-ins, and an admin panel for managing security, encrypted backups, and signed updates. Roundcube powers the
+webmail engine. Runs on shared PHP hosting (cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you
+already have.
 
 ![Version](https://img.shields.io/badge/version-3.6.1-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
