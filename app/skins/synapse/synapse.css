@@ -65,7 +65,6 @@
 [data-theme="soft"] .message-time { color: var(--muted); }
 [data-theme="soft"] .channel-badge.LOGISTICS { color: var(--muted); }
 [data-theme="soft"] .channel-badge.PERSONAL { color: var(--text); }
-[data-theme="soft"] .utility-coordinate { color: var(--dim); }
 [data-theme="soft"] .compose-drawer textarea { background: var(--field); }
 [data-theme="soft"] .drawer-header { background: linear-gradient(90deg, rgba(31, 99, 171, .1), transparent); }
 [data-theme="soft"] :is(.theme-popover, .command-shell, .compose-drawer, .reader-pane) { box-shadow: 0 18px 50px var(--shade); }

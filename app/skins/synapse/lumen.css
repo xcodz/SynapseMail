@@ -109,7 +109,7 @@
 :root[data-look="lumen"] :not(:is(#messagebody, .message-part, .message-htmlpart, .lx-content, .lexical-editor, pre, code) *):not(pre, code, kbd, samp, .otp-secret, .otp-codes code, .pin-input, .error-copy h3, .error-copy .boxtitle, .reader-body h1) {
   font-family: var(--font) !important; letter-spacing: normal !important; text-transform: none !important; }
 :root[data-look="lumen"] :is(.tactical-atmosphere, .noise, .cyber-hud, .status-strip, .network-state, .utility-rail, .rail-code, .column-guide, .inbox-panel::before,
-  .app-shell::before, .utility-coordinate, .scanline, .radar, .topo-map, .grid-plane) { display: none !important; }
+  .app-shell::before, .scanline, .radar, .topo-map, .grid-plane) { display: none !important; }
 :root[data-look="lumen"] :is(.glitch-title, .denied-glitch)::before, :root[data-look="lumen"] :is(.glitch-title, .denied-glitch)::after { display: none !important; }
 :root[data-look="lumen"] *:not(.look-shot *):not(.ap-preview *) { clip-path: none !important; }
 :root[data-look="lumen"] ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
