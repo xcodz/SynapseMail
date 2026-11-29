@@ -288,6 +288,12 @@ $at_a9 = (string) file_get_contents(__DIR__ . '/../lib/synapse_atomic.php');
 $check(strpos($at_a9, "['sqlite' => 'INSERT OR IGNORE', 'mysql' => 'INSERT IGNORE'][\$provider] ?? 'INSERT'") !== false
     && strpos($at_a9, "\$provider === 'postgres' ? ' ON CONFLICT (`k`) DO NOTHING' : ''") !== false,
     'counters: a counter row that already exists is no duplicate-key error on MySQL or PostgreSQL');
+$bk_a10 = (string) file_get_contents(__DIR__ . '/../lib/synapse_backup.php');
+$ok_a10 = strpos($bk_a10, "if (!@touch(\$src) || !@chmod(\$src, 0600) || file_put_contents(\$src, base64_decode(\$backup['db'])) === false) {") !== false;
+foreach (['tasks', 'schema'] as $b) {
+    $ok_a10 = $ok_a10 && strpos((string) file_get_contents(__DIR__ . "/../bin/$b.php"), "if (strpos(PHP_SAPI, 'cgi') === 0 && empty(\$_SERVER['REQUEST_METHOD'])) {") !== false;
+}
+$check($ok_a10, 'restore: the unpacked backup is owner-only before the data goes in; cron with php-cgi says what to use instead of ending silently');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

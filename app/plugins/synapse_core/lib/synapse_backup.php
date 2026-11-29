@@ -103,7 +103,11 @@ class synapse_backup
         $dir = dirname($db_file);
         $before = self::snapshot($db_file, $dir . '/before-restore-' . gmdate('Ymd-His') . '.db');
         $src = $dir . '/restore-' . bin2hex(random_bytes(6)) . '.tmp';
-        file_put_contents($src, base64_decode($backup['db']));
+        // owner-only before the data goes in, whatever the server's umask (A10)
+        if (!@touch($src) || !@chmod($src, 0600) || file_put_contents($src, base64_decode($backup['db'])) === false) {
+            @unlink($src);
+            throw new RuntimeException('The backup could not be unpacked in db/. Nothing was changed.');
+        }
         try {
             $check = new PDO('sqlite:' . $src, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
             if ($check->query('PRAGMA integrity_check')->fetchColumn() !== 'ok' || !in_array('users', self::tables($check), true)) {

@@ -74,6 +74,15 @@ The installer tests `localhost`, the server's host name, `mail.<domain>` and the
 **Admin panel address lost:** it is in `config/ADMIN-URL.txt`.
 **Health checks:** the admin panel's overview lists failed checks; the fixes are the same as above.
 **Logs:** `logs/` (errors, sign-ins, admin actions). Never publish them: they contain addresses and IPs.
+**Scheduled tasks do nothing:** the cron command starts `php-cgi` instead of the command-line PHP, which cPanel
+often does for plain `php`. The task then says so in the cron mail. Use the command-line binary in the command, for
+example `/usr/local/bin/php` or `/opt/cpanel/ea-php81/root/usr/bin/php`.
+**An update stopped half way:** the next page that opens puts the previous files back. That needs the app to start,
+so if PHP cannot start at all, extract the release zip of either version over the install in File Manager, then
+clear the unfinished update in Admin › Updates.
+**MySQL or PostgreSQL:** SynapseMail tables created by 3.6.0 or later are linked to Roundcube's `users` table, so
+deleting a user deletes their SynapseMail rows. Tables first created by an older version on MySQL are not linked:
+rows of deleted users stay there until you delete them.
 
 Still stuck? Open an issue at https://github.com/xcodz/SynapseMail/issues with the failing check and your panel
 (no passwords, keys or log files with addresses).

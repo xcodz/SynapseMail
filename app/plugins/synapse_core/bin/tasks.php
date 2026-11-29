@@ -19,6 +19,12 @@
 // One run at a time (lock); each task has a time budget and the run stops starting new tasks when the total budget is
 // used. Everything works without it; with it, old rows are removed in the background and the update check runs daily.
 if (PHP_SAPI !== 'cli') {
+    // a cron job that runs php-cgi instead of the command-line PHP (common on cPanel) would otherwise end silently
+    if (strpos(PHP_SAPI, 'cgi') === 0 && empty($_SERVER['REQUEST_METHOD'])) {
+        echo "synapse-tasks: this needs the command-line PHP, but the cron job runs " . PHP_SAPI . ". Use for example /usr/local/bin/php"
+            . " or /opt/cpanel/ea-php81/root/usr/bin/php in the command.\n";
+        exit(1);
+    }
     http_response_code(404);
     exit;
 }

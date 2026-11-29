@@ -16,6 +16,12 @@
 // Brings the SynapseMail tables to the current schema: php plugins/synapse_core/bin/schema.php
 // Exit code 0 when the schema is current, 1 when a migration failed (the database keeps the last good version).
 if (PHP_SAPI !== 'cli') {
+    // a cron job that runs php-cgi instead of the command-line PHP (common on cPanel) would otherwise end silently
+    if (strpos(PHP_SAPI, 'cgi') === 0 && empty($_SERVER['REQUEST_METHOD'])) {
+        echo "synapse-schema: this needs the command-line PHP, but the cron job runs " . PHP_SAPI . ". Use for example /usr/local/bin/php"
+            . " or /opt/cpanel/ea-php81/root/usr/bin/php in the command.\n";
+        exit(1);
+    }
     http_response_code(404);
     exit;
 }
