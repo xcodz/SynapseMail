@@ -33,6 +33,9 @@ git -C "$ROOT" diff --binary HEAD >"$T/wip.patch"
 if [[ -s $T/wip.patch ]]; then git -C "$R" apply --binary "$T/wip.patch"; fi
 (cd "$ROOT" && git ls-files -o --exclude-standard -z | xargs -0 tar -cf - --) | tar -xf - -C "$R" 2>/dev/null || true
 g() { git -C "$R" -c user.name=build-test -c user.email=build-test@example.invalid -c commit.gpgsign=false "$@"; }
+# a branch for the test commits: a CI run on a tag checks out a detached HEAD, and its clone would have none, so every
+# build would be refused as "not on any branch or tag"
+g checkout -q -B build-test
 g add -A
 g commit -q --allow-empty -m "build test base"
 BASE=$(g rev-parse HEAD)
