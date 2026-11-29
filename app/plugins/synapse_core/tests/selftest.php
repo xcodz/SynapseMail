@@ -785,6 +785,16 @@ $check(count($gone) === 2 && $gone[0] === '1700000001abcdef01' && count($left) =
 $check(synapse_background::find($bgdir, '1700000007abcdef07') !== null && synapse_background::find($bgdir, '../1700000007abcdef07') === null
     && synapse_background::find($bgdir, '1700000007abcdef07.webp') === null && synapse_background::find($bgdir, '') === null,
     'background pictures: only ids of the user\'s own list are found (no paths)');
+// review P6: an all-digit id (about 1 upload in 43) stays a string, never a JSON number above 2^53
+array_map('unlink', glob("$bgdir/*"));
+foreach (['170000000112345678', '1700000002abcdef02'] as $id) {
+    file_put_contents("$bgdir/$id.webp", $webp);
+    file_put_contents("$bgdir/$id.glass.webp", $webp);
+}
+$digit_gone = synapse_background::prune($bgdir, 1);
+$check($digit_gone === ['170000000112345678'] && synapse_background::find($bgdir, '1700000002abcdef02') !== null
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_background.php'), "\$id = (string) \$item['id'];") !== false,
+    'background pictures: all-digit ids stay strings in the list, in pruning and in the answer to the browser');
 array_map('unlink', glob("$bgdir/*"));
 @rmdir($bgdir);
 $bg_src = (string) file_get_contents(__DIR__ . '/../lib/synapse_background.php');
@@ -922,9 +932,9 @@ $check(strpos($inst_src, "purge_setup_sessions(\$ROOT . 'temp', 0);") !== false 
     && strpos($inst_src, "strpos((string) @file_get_contents(\$file, false, null, 0, 64), 'synapse_setup|') === 0") !== false
     && strpos($inst_src, "if (\$step !== null && preg_match(") !== false && strpos($inst_src, "</a>', null, true);") !== false,
     'installer: old setup sessions removed (all once locked), other sessions kept; the locked page shows no version');
-$check(strpos($inst_src, "\$CANARIES = [\$CANARY, \$ROOT . 'temp/install-probe.txt', \$ROOT . 'logs/install-probe.txt'];") !== false && strpos($inst_src, "['db', 'temp', 'logs']") !== false && strpos($inst_js, "probe.dataset.url.split(' ')") !== false
+$check(strpos($inst_src, "\$CANARIES = [\$CANARY, \$ROOT . 'temp/install-probe.txt', \$ROOT . 'logs/install-probe.txt', \$ROOT . 'config/install-probe.txt'];") !== false && strpos($inst_src, "['db', 'temp', 'logs', 'config']") !== false && strpos($inst_js, "probe.dataset.url.split(' ')") !== false
     && strpos($inst_src, "array_map('unlink', array_filter(\$CANARIES, 'is_file'));") !== false,
-    'installer: the web exposure test covers db/, temp/ and logs/ and removes its files');
+    'installer: the web exposure test covers db/, config/, temp/ and logs/ and removes its files');
 $check(strpos($adm_src, "if (\$KEY === '') {\n    // the private address could not be written") !== false && strpos($adm_src, "|| \$KEY === ''") === false
     && strpos($adm_src, "note_origin(INSTALL_PATH) . \$base . 'admin/' . \$key") !== false
     && preg_match("/function admin_key\\(.*?\\n\\}/s", $adm_src, $ak) === 1 && strpos($ak[0], 'HTTP_HOST') === false,

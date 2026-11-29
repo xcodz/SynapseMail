@@ -29,7 +29,7 @@
       if ($('protectHelp')) $('protectHelp').hidden = level === 'pass';
       $('envNext').disabled = failed;
     };
-    // one canary file in each of db/, temp/ and logs/: none of them may be readable
+    // one canary file in each of db/, config/, temp/ and logs/: none of them may be readable
     Promise.all(probe.dataset.url.split(' ').map(function (url) {
       return fetch(url + '?' + Date.now(), { cache: 'no-store', credentials: 'omit' })
         .then(function (r) { return r.text().then(function (body) { return r.status === 200 && body.indexOf(probe.dataset.canary) > -1 ? url.split('/').slice(-2)[0] + '/' : ''; }); })

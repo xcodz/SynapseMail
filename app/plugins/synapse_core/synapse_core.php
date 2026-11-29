@@ -305,7 +305,7 @@ class synapse_core extends rcube_plugin
         }
         // a session from before the cipher change (3.6) or with a damaged password: sign in again, cleanly, instead
         // of failing at the mail server
-        if (isset($_SESSION['password']) && $rcmail->decrypt((string) $_SESSION['password']) === false) {
+        if (!empty($_SESSION['password']) && $rcmail->decrypt((string) $_SESSION['password']) === false) {
             $rcmail->kill_session();
 
             return $args;
@@ -573,7 +573,7 @@ class synapse_core extends rcube_plugin
             ? synapse_devices::end_sessions($db, $uid, session_id())
             : synapse_devices::end_session($db, $uid, rcube_utils::get_input_string('_id', rcube_utils::INPUT_POST), session_id());
         self::security_log("sessions: {$n} signed out by " . $rcmail->get_user_name(), 'device');
-        $this->json(['ok' => true, 'ended' => $n, 'sessions' => synapse_devices::user_sessions($db, $uid, session_id())]);
+        $this->json(['ok' => true, 'ended' => $n, 'sessions' => $rcmail->config->get('session_storage', 'db') === 'db' ? synapse_devices::user_sessions($db, $uid, session_id()) : null]);
     }
 
     /** Settings: remove one trusted device (_id), or all but this browser (_others=1) */

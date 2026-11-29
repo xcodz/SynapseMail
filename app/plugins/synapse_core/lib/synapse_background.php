@@ -69,7 +69,7 @@ class synapse_background
         return rtrim($base !== '' ? $base : RCUBE_INSTALL_PATH . 'db/backgrounds', '/') . '/' . (int) $user->ID . '-' . $tag;
     }
 
-    /** @return array [id => ext], oldest first */
+    /** @return array [id => ext], oldest first. An all-digit id becomes an int key: callers cast it back to string */
     public static function items($dir)
     {
         $out = [];
@@ -94,7 +94,7 @@ class synapse_background
     public static function prune($dir, $keep = self::KEEP)
     {
         $items = self::items($dir);
-        $gone = array_slice(array_keys($items), 0, max(0, count($items) - $keep));
+        $gone = array_map('strval', array_slice(array_keys($items), 0, max(0, count($items) - $keep)));
         foreach ($gone as $id) {
             self::unlink($dir, $id, $items[$id]);
         }
@@ -247,9 +247,11 @@ class synapse_background
 
     private static function item(rcmail $rcmail, array $item)
     {
-        $url = $rcmail->url(['_task' => 'settings', '_action' => 'plugin.synapse-bg-file', '_id' => $item['id']]);
+        // always a string: an all-digit id would otherwise reach the browser as a number above 2^53 (review P6)
+        $id = (string) $item['id'];
+        $url = $rcmail->url(['_task' => 'settings', '_action' => 'plugin.synapse-bg-file', '_id' => $id]);
 
-        return ['id' => $item['id'], 'url' => $url, 'glass' => $url . '&_part=glass'];
+        return ['id' => $id, 'url' => $url, 'glass' => $url . '&_part=glass'];
     }
 
     private function fail($key)

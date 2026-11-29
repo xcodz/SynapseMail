@@ -39,7 +39,7 @@ $DB_FILE = $ROOT . 'db/synapsemail.db';
 // a reinstall keeps the stored secrets when the previous config is put back under this name (CORE-005)
 $KEEP_FILE = $ROOT . 'config/synapse.inc.php.keep';
 $CANARY = $ROOT . 'db/install-probe.txt';
-$CANARIES = [$CANARY, $ROOT . 'temp/install-probe.txt', $ROOT . 'logs/install-probe.txt'];
+$CANARIES = [$CANARY, $ROOT . 'temp/install-probe.txt', $ROOT . 'logs/install-probe.txt', $ROOT . 'config/install-probe.txt'];
 
 require __DIR__ . '/../lib/synapse_totp.php';
 require __DIR__ . '/../lib/synapse_secret.php';
@@ -285,7 +285,7 @@ if ($step === 'own') {
         $rows .= '<div class="check ' . $c['level'] . '"><span>' . h($c['label']) . '</span><small>' . h($c['detail']) . '</small><b>' . strtoupper($c['level'] === 'pass' ? 'ok' : $c['level']) . '</b>'
             . ($c['level'] !== 'pass' && $c['help'] !== '' ? fix_help($c['help'], $panel) : '') . '</div>';
     }
-    $rows .= '<div class="check pending" id="webProbe" data-url="' . h(implode(' ', array_map(static function ($d) { return synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? '') . '/' . $d . '/install-probe.txt'; }, ['db', 'temp', 'logs']))) . '" data-canary="' . h($S['challenge']) . '"><span>Data folders hidden from the web</span><small>Testing whether db/, temp/ and logs/ can be downloaded…</small><b>…</b>'
+    $rows .= '<div class="check pending" id="webProbe" data-url="' . h(implode(' ', array_map(static function ($d) { return synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? '') . '/' . $d . '/install-probe.txt'; }, ['db', 'temp', 'logs', 'config']))) . '" data-canary="' . h($S['challenge']) . '"><span>Data folders hidden from the web</span><small>Testing whether db/, config/, temp/ and logs/ can be downloaded…</small><b>…</b>'
         . '<div class="check-help" id="protectHelp" hidden><p>' . help_text(synapse_platform::help('protect', $panel)) . '</p>'
         . '<pre class="setup-pre">' . h($snippet = synapse_platform::nginx_snippet(synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? ''))) . '</pre>'
         . '<button type="button" class="setup-text-btn" data-copy-text="' . h($snippet) . '">Copy nginx rules</button>'
