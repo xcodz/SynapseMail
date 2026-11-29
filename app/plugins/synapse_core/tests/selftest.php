@@ -274,6 +274,10 @@ $upd_a5 = (string) file_get_contents(__DIR__ . '/../lib/synapse_update.php');
 $check(strpos($upd_a5, "ftruncate(\$jh, 0);\n            fflush(\$jh);\n            @unlink(\$root . self::JOURNAL);") !== false
     && strpos($upd_a5, "\$now['ino'] !== fstat(\$jh)['ino']") !== false && strpos($upd_a5, 'clearstatcache(true, $file);') !== false,
     'update journal: a finished update empties its journal before removing it, and recovery only acts on the file still at that path');
+$adm_a6 = (string) file_get_contents(__DIR__ . '/../admin/admin.php');
+$check(strpos($adm_a6, "\$waiting = \$ver < 3 ? otp_waiting(\$db) : 0;") !== false && substr_count($adm_a6, 'with two-factor sign-in from 3.5 cannot sign in until') === 2
+    && strpos($adm_a6, 'function otp_waiting($db)') !== false,
+    'overview: while migration 3 has not run, the schema row counts the users with a 3.5 two-factor record who cannot sign in');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

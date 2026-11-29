@@ -834,8 +834,12 @@ function health($RC, $db)
         : ['warn', 'Encryption keys', 'No key ring: make config/synapse.inc.php writable for PHP (stored secrets keep the 3.5 format)', 'CHECK'];
     $ver = (int) synapse_core::setting('schema_version');
     $err = json_decode((string) synapse_core::setting('schema_error'), true);
-    $c[] = $err ? ['fail', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST . ': ' . $err['error'] . ' (see logs/errors.log)', 'NO']
-        : [$ver >= \synapse_schema::LATEST ? 'pass' : 'warn', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST, $ver >= \synapse_schema::LATEST ? 'OK' : 'CHECK'];
+    // until migration 3 runs, users with a 3.5 two-factor record cannot sign in (it fails closed): say who and why (A6)
+    $waiting = $ver < 3 ? otp_waiting($db) : 0;
+    $c[] = $err ? ['fail', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST . ': ' . $err['error'] . ' (see logs/errors.log)'
+        . ($waiting ? '. ' . $waiting . ($waiting === 1 ? ' user' : ' users') . ' with two-factor sign-in from 3.5 cannot sign in until this update runs: fix the cause, then open this page again' : ''), 'NO']
+        : [$ver >= \synapse_schema::LATEST ? 'pass' : 'warn', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST
+            . ($waiting ? ': ' . $waiting . ($waiting === 1 ? ' user' : ' users') . ' with two-factor sign-in from 3.5 cannot sign in until the update runs' : ''), $ver >= \synapse_schema::LATEST ? 'OK' : 'CHECK'];
     if (($job = \synapse_update::journal(INSTALL_PATH)) !== null) {
         $c[] = ['fail', 'Unfinished update', 'An update' . (!empty($job['to']) ? ' to ' . $job['to'] : '') . ' stopped half way' . (!empty($job['error']) ? ': ' . $job['error'] : '')
             . '. Database updates wait until it is cleared in Updates.', 'NO'];
@@ -854,6 +858,19 @@ function health($RC, $db)
     $c[] = ['pass', 'Users', $users . ' known mailboxes · ' . count(sessions($db)) . ' active sessions', 'INFO'];
 
     return $c;
+}
+
+/** Users whose two-factor record is still in their preferences (3.5 format, before migration 3) */
+function otp_waiting($db)
+{
+    $n = 0;
+    $res = $db->query('SELECT `preferences` FROM ' . $db->table_name('users', true) . ' WHERE `preferences` LIKE ?', '%synapse_otp%');
+    while ($res && ($row = $db->fetch_assoc($res))) {
+        $prefs = @unserialize((string) $row['preferences'], ['allowed_classes' => false]);
+        $n += is_array($prefs) && !empty($prefs['synapse_otp']['secret']) ? 1 : 0;
+    }
+
+    return $n;
 }
 
 function probe($host, $label)
