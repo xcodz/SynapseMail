@@ -1539,27 +1539,26 @@
         },
         {
             "name": "pear/net_socket",
-            "version": "v1.2.2",
-            "version_normalized": "1.2.2.0",
+            "version": "dev-master",
+            "version_normalized": "dev-master",
             "source": {
                 "type": "git",
                 "url": "https://github.com/pear/Net_Socket.git",
-                "reference": "bbe6a12bb4f7059dba161f6ddd43f369c0ec8d09"
+                "reference": "08d28f074e13438cff9d14892b30bf900810229d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/pear/Net_Socket/zipball/bbe6a12bb4f7059dba161f6ddd43f369c0ec8d09",
-                "reference": "bbe6a12bb4f7059dba161f6ddd43f369c0ec8d09",
+                "url": "https://api.github.com/repos/pear/Net_Socket/zipball/08d28f074e13438cff9d14892b30bf900810229d",
+                "reference": "08d28f074e13438cff9d14892b30bf900810229d",
                 "shasum": ""
             },
             "require": {
-                "pear/pear_exception": "*"
+                "pear/pear-core-minimal": "*",
+                "php": ">=5.4.0"
             },
-            "require-dev": {
-                "phpunit/phpunit": "*"
-            },
-            "time": "2015-03-22T15:48:19+00:00",
-            "published-time": "2018-09-09T07:18:18+00:00",
+            "time": "2026-03-23T12:51:54+00:00",
+            "published-time": "2026-03-23T12:52:24+00:00",
+            "default-branch": true,
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -1572,7 +1571,7 @@
                 "./"
             ],
             "license": [
-                "PHP License"
+                "BSD-2-Clause"
             ],
             "authors": [
                 {
@@ -1581,13 +1580,13 @@
                     "role": "Lead"
                 },
                 {
-                    "name": "Aleksander Machniak",
-                    "email": "alec@php.net",
+                    "name": "Stig Bakken",
+                    "email": "stig@php.net",
                     "role": "Lead"
                 },
                 {
-                    "name": "Stig Bakken",
-                    "email": "stig@php.net",
+                    "name": "Aleksander Machniak",
+                    "email": "alec@php.net",
                     "role": "Lead"
                 }
             ],
@@ -2055,64 +2054,6 @@
                 "source": "https://github.com/roundcube/plugin-installer/tree/0.3.12"
             },
             "install-path": "../roundcube/plugin-installer"
-        },
-        {
-            "name": "roundcube/rtf-html-php",
-            "version": "v2.2",
-            "version_normalized": "2.2.0.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/roundcube/rtf-html-php.git",
-                "reference": "a3432ca249b73bf24fec50114191a63ad8b1478c"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/roundcube/rtf-html-php/zipball/a3432ca249b73bf24fec50114191a63ad8b1478c",
-                "reference": "a3432ca249b73bf24fec50114191a63ad8b1478c",
-                "shasum": ""
-            },
-            "require": {
-                "ext-iconv": "*",
-                "ext-mbstring": "*",
-                "php": ">=5.4"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "^1.2",
-                "phpunit/phpunit": "^4.8.36 || ^5.7.21 || ^6 || ^7 | ^9.6"
-            },
-            "time": "2023-12-31T14:01:02+00:00",
-            "published-time": "2023-12-31T14:01:47+00:00",
-            "type": "library",
-            "installation-source": "dist",
-            "autoload": {
-                "psr-4": {
-                    "RtfHtmlPhp\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "GPL-2.0"
-            ],
-            "authors": [
-                {
-                    "name": "Alexander van Oostenrijk",
-                    "email": "alex.vanoostenrijk@gmail.com"
-                },
-                {
-                    "name": "Aleksander Machniak",
-                    "email": "alec@alec.pl"
-                }
-            ],
-            "description": "RTF to HTML converter in PHP",
-            "keywords": [
-                "converter",
-                "rtf"
-            ],
-            "support": {
-                "issues": "https://github.com/roundcube/rtf-html-php/issues",
-                "source": "https://github.com/roundcube/rtf-html-php/tree/v2.2"
-            },
-            "install-path": "../roundcube/rtf-html-php"
         },
         {
             "name": "symfony/deprecation-contracts",

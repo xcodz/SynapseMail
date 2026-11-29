@@ -42,6 +42,9 @@ for d, _, names in os.walk(base):
     for n in names:
         full = os.path.join(d, n)
         rel = os.path.relpath(full, base)
+        # Roundcube parts SynapseMail does not ship ([removed]) are not pinned
+        if any(rel == r or rel.startswith(r + '/') for r in removed):
+            continue
         if os.path.isfile(full) and not os.path.islink(full):
             h = '-' if rel in changed else hashlib.sha256(open(full, 'rb').read()).hexdigest()
             rows.append((rel, h))

@@ -26,11 +26,26 @@ plugins/synapse_preview
 public_html/admin.php
 public_html/install.php
 skins/synapse
+vendor/pear/net_socket/LICENSE
+vendor/pear/net_socket/README.md
 
 [changed]
 README.md
+composer.json
+composer.lock
 public_html/.htaccess
+vendor/composer/autoload_psr4.php
+vendor/composer/autoload_static.php
+vendor/composer/include_paths.php
+vendor/composer/installed.json
+vendor/composer/installed.php
+vendor/pear/net_socket/Net/Socket.php
+vendor/pear/net_socket/composer.json
+vendor/pear/net_socket/package.xml
 
 [removed]
 installer
+plugins/database_attachments
+plugins/redundant_attachments
 public_html/installer.php
+vendor/roundcube/rtf-html-php

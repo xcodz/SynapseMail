@@ -24,7 +24,6 @@ class ComposerStaticInit988a5a1201fbc3f75f84c0db93164692
         ),
         'R' =>
         array (
-            'RtfHtmlPhp\\' => 11,
             'Roundcube\\Composer\\' => 19,
         ),
         'P' =>
@@ -79,10 +78,6 @@ class ComposerStaticInit988a5a1201fbc3f75f84c0db93164692
         'Symfony\\Polyfill\\Php80\\' =>
         array (
             0 => __DIR__ . '/..' . '/symfony/polyfill-php80',
-        ),
-        'RtfHtmlPhp\\' =>
-        array (
-            0 => __DIR__ . '/..' . '/roundcube/rtf-html-php/src',
         ),
         'Roundcube\\Composer\\' =>
         array (

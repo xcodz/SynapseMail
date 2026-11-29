@@ -17,10 +17,10 @@
         "pear/net_smtp": "~1.12.0",
         "pear/pear-core-minimal": "~1.10.15",
         "roundcube/plugin-installer": "~0.3.5",
-        "roundcube/rtf-html-php": "^2.1",
         "symfony/polyfill-php84": "^1.33.0",
         "symfony/polyfill-php85": "^1.33.0",
-        "kolab/net_ldap3": "~1.1.4"
+        "kolab/net_ldap3": "~1.1.4",
+        "pear/net_socket": "dev-master#08d28f074e13438cff9d14892b30bf900810229d"
     },
     "suggest": {
         "bjeavons/zxcvbn-php": "^1.0 required for Zxcvbn password strength driver"
