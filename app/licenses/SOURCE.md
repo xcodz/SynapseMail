@@ -11,12 +11,12 @@ Each release on https://github.com/xcodz/SynapseMail/releases has a file
 - `synapsemail/SynapseMail-<version>-source.tar.gz`: the complete SynapseMail source of the release commit (also
   available as the release tag in the repository);
 - `upstream/`: the source archives of Roundcube Webmail 1.7.7, TinyMCE 5.10.9, OpenPGP.js 6.3.0 and the other
-  archives listed in its `corresponding-source.lock`;
+  archives listed in `tools/corresponding-source.lock`;
 - `npm/`: the npm packages compiled into the three JavaScript bundles below, exactly as pinned by their lock files;
 - `SHA256SUMS` and `COMMIT`.
 
-The file lists the download address and SHA-256 of every archive it contains (`corresponding-source.lock`) and the
-release commit (`COMMIT`).
+`tools/corresponding-source.py` in the source rebuilds that file from the release commit and checks every archive
+against the SHA-256 in `tools/corresponding-source.lock`.
 
 ## Minified and compiled files
 

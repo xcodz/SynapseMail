@@ -66,7 +66,7 @@ shipped.
 | pear/net_ldap2 | 2.3.0 | LGPL-3.0 | `vendor/pear/net_ldap2/LICENSE` |
 | pear/net_sieve | 1.5.0 | BSD-2-Clause | `licenses/pear-net_sieve-1.5.0.txt` |
 | pear/net_smtp | 1.12.2 | BSD-2-Clause | `vendor/pear/net_smtp/LICENSE` |
-| pear/net_socket | 1.2.2 (git tag v1.2.2, commit bbe6a12) | PHP License 2.02 | `licenses/pear-net_socket-1.2.2.txt` |
+| pear/net_socket | upstream commit 08d28f074e13 (after 1.2.2) | BSD-2-Clause | `vendor/pear/net_socket/LICENSE` |
 | pear/pear-core-minimal | 1.10.18 | BSD-3-Clause | `licenses/pear-pear-core-minimal-1.10.18.txt` |
 | pear/pear_exception | 1.0.2 | BSD-2-Clause | `vendor/pear/pear_exception/LICENSE` |
 | psr/event-dispatcher | 1.0.0 | MIT | `vendor/psr/event-dispatcher/LICENSE` |
@@ -75,7 +75,6 @@ shipped.
 | psr/http-message | 2.0 | MIT | `vendor/psr/http-message/LICENSE` |
 | ralouphie/getallheaders | 3.0.3 | MIT | `vendor/ralouphie/getallheaders/LICENSE` |
 | roundcube/plugin-installer | 0.3.12 | GPL-3.0-or-later | `docs/LICENSE.md` |
-| roundcube/rtf-html-php | 2.2 | GPL-2.0 (only, as stated by the package) | `vendor/roundcube/rtf-html-php/LICENSE` |
 | symfony/deprecation-contracts | 3.8.1 | MIT | `vendor/symfony/deprecation-contracts/LICENSE` |
 | symfony/polyfill-php80 | 1.43.0 | MIT | `vendor/symfony/polyfill-php80/LICENSE` |
 | symfony/polyfill-php84 | 1.43.0 | MIT | `vendor/symfony/polyfill-php84/LICENSE` |
@@ -84,19 +83,22 @@ shipped.
 
 ## Notes on compatibility
 
-SynapseMail ships Roundcube 1.7.7 with its dependencies as Roundcube publishes them. Four points come from that
-upstream package and are listed here so that redistributors can assess them:
+SynapseMail ships Roundcube 1.7.7 with these changes, made so that every shipped component is compatible with
+GPL-3.0-or-later:
 
-- `roundcube/rtf-html-php` states GPL-2.0 without "or later". Roundcube uses it only to show the RTF body of an
-  Outlook TNEF (winmail.dat) attachment as HTML.
-- `pear/net_socket` 1.2.2, as installed by Composer from its `v1.2.2` git tag, is under the PHP License 2.02. Later
-  upstream versions of Net_Socket are BSD-2-Clause.
-- The `database_attachments` and `redundant_attachments` plugins name GPL version 2 in their file headers and
-  GPL-3.0-or-later in their `composer.json`. SynapseMail does not enable them.
-- The TinyMCE language packs in `program/js/tinymce/langs/` come from Tiny's community language pack download,
-  which states no licence. They are byte-identical to that download.
+- `roundcube/rtf-html-php` (GPL-2.0 without "or later") is not shipped. Roundcube uses it only to show the RTF body
+  of an Outlook TNEF (winmail.dat) attachment as HTML; without it that body is not shown, and the files inside the
+  TNEF attachment are still listed and can be downloaded.
+- `pear/net_socket` is taken from upstream commit 08d28f074e13438cff9d14892b30bf900810229d
+  (https://github.com/pear/Net_Socket), which is licensed under BSD-2-Clause. The 1.2.2 release that Roundcube's lock
+  file names is under the PHP License 2.02.
+- The `database_attachments` and `redundant_attachments` plugins (GPL version 2 in their file headers) are not
+  shipped. SynapseMail never enabled them.
 
-The components and their licences are also listed in the SBOM published with each release
+Open point: the TinyMCE language packs come from Tiny's community language pack download, which states no licence.
+They are byte-identical to that download. TinyMCE falls back to English without them.
+
+The full list of every file in the release and the component it belongs to is the SBOM published with each release
 (`SynapseMail_v<version>.sbom.json`, CycloneDX 1.5).
 
 ## Docker image

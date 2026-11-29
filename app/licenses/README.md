@@ -7,7 +7,7 @@ and compiled files is. The SHA-256 of each file is listed so the set can be chec
 
 | File | Component | SHA-256 |
 |---|---|---|
-| `SOURCE.md` | # Corresponding source | `df776d249e973e353aed749f4d21a59fa41f0715773a5b04fe8c39c22287929f` |
+| `SOURCE.md` | # Corresponding source | `c1a0d44972959c1ade118500bae87287bda63449ab8b2a7f32c9fa9ab0655172` |
 | `animejs-3.2.1.txt` | anime.js | `7b09486ef498e8f6eff85e0250ac89bb0ae1d33bc674a2cb99eab3c726915309` |
 | `bootstrap-4.5.3.txt` | Bootstrap (with Popper.js in bootstrap.bundle.min.js) | `72c5163553699f48b5399465a683a194c9421e12e7ea1ba0c9426b6d4567ef45` |
 | `codemirror-5.58.3.txt` | CodeMirror | `0ea032663f53f29841ed2ad74b8bf5da469ff4b159f2c92311f08e7daefa7761` |
@@ -25,7 +25,6 @@ and compiled files is. The SHA-256 of each file is listed so the set can be chec
 | `pear-auth_sasl-1.2.0.txt` | PEAR auth_sasl | `b8ec5be1acfb7c87096ac61366cec955617e0dd23a392deff3193ca073a2385b` |
 | `pear-mail_mime-1.11.1.txt` | PEAR mail_mime | `61531d89b9f0018c778a4e8f95131d94160e79b9d3be60242c57c3821e1a16cb` |
 | `pear-net_sieve-1.5.0.txt` | PEAR net_sieve | `4090ebf0f2985b7a3830f1dff49dbb21e937a6ce728093f59394d00f3b77437b` |
-| `pear-net_socket-1.2.2.txt` | PEAR Net_Socket | `96f1220114f8f7bd2d64d162c520695e9939eec1850af91ebcee3cf712ded66b` |
 | `pear-pear-core-minimal-1.10.18.txt` | PEAR pear-core-minimal | `c3f5d0acb91db93710e778ae9314f96b5d3aad18ee83629d7bec9ac38cb8dff7` |
 | `qrcode-generator-1.4.4.txt` | qrcode-generator | `c6089329be3d9212302e3342da96f8747ffbff425ef441c79d7e2b60b5853cf2` |
 | `roboto.txt` | Roboto (web fonts) | `cf1321d05e5393c6d68f47c0153018dc59775335710174040b12d5d2ed87ed98` |

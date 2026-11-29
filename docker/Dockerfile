@@ -30,7 +30,7 @@ LABEL org.opencontainers.image.title="SynapseMail" \
       org.opencontainers.image.source="https://github.com/xcodz/SynapseMail" \
       org.opencontainers.image.url="https://github.com/xcodz/SynapseMail" \
       org.opencontainers.image.vendor="SynapseCyber.io" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later AND GPL-2.0-only AND LGPL-2.1-or-later AND LGPL-3.0-only AND MIT AND ISC AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1 AND CC-BY-SA-3.0 AND PHP-2.02" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later AND LGPL-2.1-only AND LGPL-2.1-or-later AND LGPL-3.0-only AND LGPL-3.0-or-later AND MIT AND ISC AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1 AND CC-BY-SA-3.0 AND Unlicense" \
       org.opencontainers.image.version="${SYNAPSEMAIL_VERSION}"
 
 # PHP extensions the installer checks for (intl) and uses when present (zip, gd); keep only their runtime libraries.

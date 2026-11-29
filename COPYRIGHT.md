@@ -37,9 +37,12 @@ own copyright line to files they substantially change.
 - **Licence:** GPL-3.0-or-later with an exception for skins and plugins (see `app/README-ROUNDCUBE.md`,
   `app/docs/LICENSE.md` and https://roundcube.net/license/).
 - **Version:** 1.7.7 (https://github.com/roundcube/roundcubemail).
-- **Files SynapseMail changes:** `app/public_html/.htaccess` (favicon path, admin route). Roundcube's `README.md`
-  is shipped as `app/README-ROUNDCUBE.md`, and Roundcube's own installer (`installer/`,
-  `public_html/installer.php`) is not shipped. These changes stay under Roundcube's licence.
+- **Files SynapseMail changes:** `app/public_html/.htaccess` (favicon path, admin route), and Roundcube's Composer
+  files (`app/composer.json`, `app/composer.lock`, `app/vendor/composer/`) for the dependency changes below.
+  Roundcube's `README.md` is shipped as `app/README-ROUNDCUBE.md`. Not shipped: Roundcube's own installer
+  (`installer/`, `public_html/installer.php`), the `database_attachments` and `redundant_attachments` plugins and the
+  `roundcube/rtf-html-php` library; `pear/net_socket` comes from a newer upstream commit (see
+  `THIRD-PARTY-LICENSES.md`). These changes stay under Roundcube's licence.
 - The Elastic skin (`app/skins/elastic`) is licensed by its authors under CC BY-SA 3.0.
 
 ## Third-party components
