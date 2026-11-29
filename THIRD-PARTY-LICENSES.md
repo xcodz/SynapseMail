@@ -87,8 +87,8 @@ SynapseMail ships Roundcube 1.7.7 with these changes, made so that every shipped
 GPL-3.0-or-later:
 
 - `roundcube/rtf-html-php` (GPL-2.0 without "or later") is not shipped. Roundcube uses it only to show the RTF body
-  of an Outlook TNEF (winmail.dat) attachment as HTML; without it that body is not shown, and the files inside the
-  TNEF attachment are still listed and can be downloaded.
+  of an Outlook TNEF (winmail.dat) attachment as HTML; without it SynapseMail offers that body as a download
+  (`message.rtf`), and the files inside the TNEF attachment are still listed and can be downloaded.
 - `pear/net_socket` is taken from upstream commit 08d28f074e13438cff9d14892b30bf900810229d
   (https://github.com/pear/Net_Socket), which is licensed under BSD-2-Clause. The 1.2.2 release that Roundcube's lock
   file names is under the PHP License 2.02.

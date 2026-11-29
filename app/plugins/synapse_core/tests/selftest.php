@@ -294,6 +294,35 @@ foreach (['tasks', 'schema'] as $b) {
     $ok_a10 = $ok_a10 && strpos((string) file_get_contents(__DIR__ . "/../bin/$b.php"), "if (strpos(PHP_SAPI, 'cgi') === 0 && empty(\$_SERVER['REQUEST_METHOD'])) {") !== false;
 }
 $check($ok_a10, 'restore: the unpacked backup is owner-only before the data goes in; cron with php-cgi says what to use instead of ending silently');
+// B3: the RTF body of a winmail.dat is offered as message.rtf (Roundcube's RTF to HTML converter is not shipped)
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_tnef_decoder.php';
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_message_part.php';
+require_once __DIR__ . '/../lib/synapse_tnef.php';
+$tnef = static function ($rtf, $file = null) {
+    $attr = static function ($lvl, $id, $data) { return chr($lvl) . pack('V', $id) . pack('V', strlen($data)) . $data . pack('v', 0); };
+    $out = pack('V', 0x223E9F78) . pack('v', 1) . $attr(1, 0x89006, pack('V', 0x10000));
+    if ($rtf !== null) {
+        $blob = pack('V', strlen($rtf) + 12) . pack('V', strlen($rtf)) . pack('V', 0x414C454D) . pack('V', 0) . $rtf;
+        $props = pack('V', 1) . pack('v', 0x0102) . pack('v', 0x1009) . pack('V', 1) . pack('V', strlen($blob)) . str_pad($blob, strlen($blob) + (4 - strlen($blob) % 4) % 4, "\0");
+        $out .= $attr(1, 0x69003, $props);
+    }
+    if ($file !== null) {
+        $out .= $attr(2, 0x69002, str_repeat("\0", 14)) . $attr(2, 0x18010, $file[0] . "\0") . $attr(2, 0x6800F, $file[1]);
+    }
+
+    return $out;
+};
+$rtf_text = '{\\rtf1\\ansi Hello from the \\b RTF\\b0 body.\\par}';
+$tp = new rcube_message_part();
+[$tp->ctype_primary, $tp->ctype_secondary, $tp->mime_id] = ['application', 'ms-tnef', '2'];
+$hp = new rcube_message_part();
+$rtf_part = synapse_tnef::part('2', (string) synapse_tnef::rtf_body($tnef($rtf_text, ['notes.txt', 'file inside'])));
+$check(synapse_tnef::rtf_body($tnef($rtf_text, ['notes.txt', 'file inside'])) === $rtf_text && synapse_tnef::rtf_body($tnef(null, ['notes.txt', 'x'])) === null
+    && synapse_tnef::rtf_body('not tnef') === null && synapse_tnef::tnef_ids(['1' => $hp, '2' => $tp]) === ['2']
+    && synapse_tnef::tnef_ids(['2' => $tp, 'winmail.2.html' => $hp]) === [] && synapse_tnef::tnef_ids(['2' => $tp, 'winmail.2.rtf' => $hp]) === []
+    && $rtf_part->mime_id === 'winmail.2.rtf' && $rtf_part->mimetype === 'application/rtf' && $rtf_part->filename === 'message.rtf' && $rtf_part->body === $rtf_text
+    && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('message_load', ['synapse_tnef', 'message_load']);") !== false,
+    'winmail.dat: an RTF body Roundcube cannot show is offered as message.rtf; parts with an HTML body are left alone');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

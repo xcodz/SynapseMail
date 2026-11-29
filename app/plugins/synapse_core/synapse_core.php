@@ -115,6 +115,9 @@ class synapse_core extends rcube_plugin
         (new synapse_sendas($this))->init();
         (new synapse_inbox($this))->init();
         (new synapse_background($this))->init();
+        // the RTF body of an Outlook winmail.dat as a download (Roundcube's RTF converter is not shipped, B3)
+        require_once __DIR__ . '/lib/synapse_tnef.php';
+        $this->add_hook('message_load', ['synapse_tnef', 'message_load']);
 
         if (empty($rcmail->output)) {
             return;
