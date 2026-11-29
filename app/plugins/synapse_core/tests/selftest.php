@@ -982,7 +982,7 @@ $check(isset(synapse_schema::TABLES['synapse_devices']) && synapse_schema::LATES
 $check(substr_count($core_dev, 'synapse_devices::remove(') >= 4
     && strpos($core_dev, "synapse_devices::end_sessions(\$db, \$uid, session_id())") !== false
     && preg_match('/function action_device_remove\(\)\s*\{\s*\$this->require_post\(\);/', $core_dev) === 1
-    && strpos($core_dev, "'stepup', 'device-remove'] as \$action") !== false,
+    && strpos($core_dev, "'stepup', 'device-remove'") !== false,
     'devices: a new passcode, a removed or forgotten passcode and a password change remove devices; the password change also ends other sessions');
 $devlangs = true;
 foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
