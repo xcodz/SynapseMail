@@ -229,6 +229,7 @@ class synapse_core extends rcube_plugin
             $this->rl_login_taken = null;
         }
         $this->rl_clear('uip', mb_strtolower((string) $rcmail->get_user_name()) . '|' . rcube_utils::remote_addr());
+        self::event('signin', 'signed in with the password (' . synapse_devices::label($_SERVER['HTTP_USER_AGENT'] ?? '') . ')');
 
         if (rcube_utils::get_input_string('_remember', rcube_utils::INPUT_POST) === '1') {
             $_SESSION['synapse_remember'] = time() + self::REMEMBER_SECONDS;
@@ -519,6 +520,7 @@ class synapse_core extends rcube_plugin
         if ($interval !== 'login') {
             $this->set_device_cookie((int) $interval * 86400);
         }
+        self::event('passcode', $code !== '' ? 'passcode set' : 'passcode settings changed');
         $this->json(['ok' => true]);
     }
 
@@ -531,6 +533,7 @@ class synapse_core extends rcube_plugin
         }
         $this->save_prefs(['synapse_pin' => null, 'synapse_pin_prompt' => ['skips' => 0, 'next' => time() + self::PROMPT_EVERY_SECONDS, 'off' => false]]);
         synapse_devices::remove(rcmail::get_instance()->get_dbh(), rcmail::get_instance()->user->ID);
+        self::event('passcode', 'passcode removed');
         $this->json(['ok' => true]);
     }
 
@@ -910,6 +913,7 @@ class synapse_core extends rcube_plugin
             $_SESSION['synapse_otp_state'] = null;
         }
 
+        self::event('otp', 'authenticator 2FA turned on');
         $this->json(['ok' => true, 'codes' => $codes, 'next' => $gate ? $this->gate_step_done() : null]);
     }
 
@@ -928,6 +932,7 @@ class synapse_core extends rcube_plugin
             $this->json(['ok' => false, 'message' => $this->gettext('otp_invalid')]);
         }
         $this->rl_settle($ip, true);
+        self::event('otp', 'new recovery codes made');
         $this->json(['ok' => true, 'codes' => $codes]);
     }
 
@@ -948,6 +953,7 @@ class synapse_core extends rcube_plugin
         }
         $this->save_prefs(['synapse_otp_fails' => 0]);
         $this->rl_settle($ip, true);
+        self::event('otp', 'authenticator 2FA turned off');
         $this->json(['ok' => true]);
     }
 
@@ -1163,6 +1169,9 @@ class synapse_core extends rcube_plugin
         if ($this->rl_login_taken) {
             $this->rl_settle($this->rl_login_taken, in_array($args['code'], [rcmail::ERROR_INVALID_REQUEST, rcmail::ERROR_COOKIES_DISABLED], true));
             $this->rl_login_taken = null;
+        }
+        if (!in_array($args['code'] ?? null, [rcmail::ERROR_INVALID_REQUEST, rcmail::ERROR_COOKIES_DISABLED], true)) {
+            self::event('signin_failed', 'sign-in failed for ' . mb_substr((string) ($args['user'] ?? ''), 0, 120), 0);
         }
 
         return $args;
@@ -1386,9 +1395,30 @@ class synapse_core extends rcube_plugin
     }
 
     /** One line in logs/synapse_security.log (never passwords or codes) */
-    public static function security_log($message)
+    /** A line in logs/synapse_security.log and a security event (CORE-012); $kind: see synapse_events::KINDS */
+    public static function security_log($message, $kind = null)
     {
         rcube::write_log('synapse_security', self::log_safe($message . ' from ' . rcube_utils::remote_ip()));
+        self::event($kind ?? synapse_events::kind_of($message), $message);
+    }
+
+    /**
+     * A security event without a log line: stored in the bounded event table and passed to the plugin hook
+     * synapse_security_event. Never stops the request it describes.
+     */
+    public static function event($kind, $detail, $user_id = null)
+    {
+        $rc = rcube::get_instance();
+        $uid = $user_id ?? (isset($rc->user) && $rc->user && $rc->user->ID ? (int) $rc->user->ID : 0);
+        $ip = (string) rcube_utils::remote_ip();
+        try {
+            $kind = synapse_events::record($rc->get_dbh(), $kind, self::log_safe((string) $detail), $uid, $ip);
+        } catch (\Throwable $e) {
+            return;
+        }
+        if (isset($rc->plugins)) {
+            $rc->plugins->exec_hook('synapse_security_event', ['kind' => $kind, 'detail' => (string) $detail, 'user_id' => $uid, 'ip' => $ip, 'time' => time()]);
+        }
     }
 
     /**

@@ -25,10 +25,11 @@
  */
 require_once __DIR__ . '/synapse_factors.php';
 require_once __DIR__ . '/synapse_cache.php';
+require_once __DIR__ . '/synapse_events.php';
 
 class synapse_schema
 {
-    public const LATEST = 4;
+    public const LATEST = 5;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -59,6 +60,9 @@ class synapse_schema
             . ' `kind` varchar(16) NOT NULL, `data` text NOT NULL, `updated_at` integer NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `kind`))',
         // 4: cached lookups with an expiry, out of synapse_settings (CORE-013)
         'synapse_cache' => 'CREATE TABLE IF NOT EXISTS %s (`k` varchar(128) NOT NULL PRIMARY KEY, `v` text NOT NULL, `expires_at` integer NOT NULL DEFAULT 0)',
+        // 5: bounded security events (CORE-012)
+        'synapse_events' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `time` integer NOT NULL DEFAULT 0,'
+            . ' `user_id` integer NOT NULL DEFAULT 0, `kind` varchar(32) NOT NULL DEFAULT \'general\', `detail` text NOT NULL, `ip` varchar(64) NOT NULL DEFAULT \'\')',
     ];
 
     /**
@@ -78,6 +82,9 @@ class synapse_schema
             }],
             4 => ['synapse_cache', static function ($db) {
                 synapse_cache::migrate_from_settings($db);
+            }],
+            5 => ['synapse_events', static function ($db) {
+                self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name('synapse_events_user', true) . ' ON ' . $db->table_name('synapse_events', true) . ' (`user_id`, `id`)');
             }],
         ];
     }

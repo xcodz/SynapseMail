@@ -773,7 +773,7 @@ $sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` te
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_events', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row
@@ -1115,5 +1115,33 @@ $check($after6->query('SELECT COUNT(*) FROM synapse_factors')->fetchColumn() == 
 $after6 = null;
 array_map('unlink', glob("$rdir6/*"));
 rmdir($rdir6);
+
+// CORE-012: bounded security events; every log line is an event; the hook carries each event
+$edir = sys_get_temp_dir() . '/smev-' . bin2hex(random_bytes(4));
+mkdir($edir);
+$edb = new synapse_selftest_db("$edir/e.db");
+$edb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+synapse_schema::migrate($edb);
+$k1 = synapse_events::record($edb, 'otp', 'authenticator 2FA turned on', 7, '192.0.2.1');
+$k2 = synapse_events::record($edb, 'nonsense', 'x', 7);
+for ($i = 0; $i < 30; $i++) {
+    synapse_events::record($edb, 'signin', "signed in $i", 8);
+}
+$edb->query('UPDATE synapse_events SET time = ? WHERE detail = ?', time() - 100 * 86400, 'x');
+$pruned = synapse_events::prune($edb, 90, 20);
+$left = (int) $edb->fetch_assoc($edb->query('SELECT COUNT(*) AS n FROM synapse_events'))['n'];
+$mine = synapse_events::latest($edb, 8, 5);
+$check($k1 === 'otp' && $k2 === 'general' && $left === 20 && $pruned === 12 && count($mine) === 5 && $mine[0]['detail'] === 'signed in 29',
+    'events: stored with a known kind, pruned by age and to the newest rows, listed per user newest first');
+$check(synapse_events::kind_of('sendas: x added by y') === 'sendas' && synapse_events::kind_of('password changed for y') === 'password'
+    && synapse_events::kind_of('user a opened the inbox of b') === 'inbox' && synapse_events::kind_of('something else') === 'general',
+    'events: existing security log lines get their kind');
+array_map('unlink', glob("$edir/*"));
+rmdir($edir);
+$core_ev = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(strpos($core_ev, "exec_hook('synapse_security_event'") !== false && strpos($core_ev, "self::event(\$kind ?? synapse_events::kind_of(\$message), \$message);") !== false
+    && strpos($core_ev, "self::event('signin',") !== false && strpos($core_ev, "self::event('signin_failed',") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../admin/admin.php'), "synapse_core::event('admin',") !== false,
+    'events: sign-ins, failed sign-ins, factor changes and admin actions are recorded and passed to the hook');
 
 exit($fail ? 1 : 0);

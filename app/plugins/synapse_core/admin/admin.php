@@ -1008,6 +1008,7 @@ function audit($what)
     }
     // one entry per line: names, hosts and messages cannot break the line or forge another entry
     rcube::write_log('synapse_security', synapse_core::log_safe('admin ' . ($A['user'] ?? '?') . " $what (from $ip)"));
+    synapse_core::event('admin', 'admin ' . ($A['user'] ?? '?') . " $what", 0);
 }
 
 function rcube_https()
