@@ -22,6 +22,7 @@ require_once __DIR__ . '/lib/synapse_atomic.php';
 require_once __DIR__ . '/lib/synapse_look.php';
 require_once __DIR__ . '/lib/synapse_schema.php';
 require_once __DIR__ . '/lib/synapse_keys.php';
+require_once __DIR__ . '/lib/synapse_devices.php';
 
 class synapse_core extends rcube_plugin
 {
@@ -48,7 +49,7 @@ class synapse_core extends rcube_plugin
     public const PIN_FORGOT_LOCK_SECONDS = 86400;
     public const PROMPT_EVERY_SECONDS = 3 * 86400;
     public const PROMPT_MAX_SKIPS = 3;
-    public const DEVICE_COOKIE = 'synapse_pin_dev';
+    public const DEVICE_COOKIE = synapse_devices::COOKIE;
 
     // sign-in throttling, on top of core's per-account 3 failures/minute (which only covers known accounts)
     public const RL_WINDOW = 900;
@@ -99,7 +100,7 @@ class synapse_core extends rcube_plugin
         $this->init_session_lifetime($rcmail);
 
         foreach (['gate', 'pin-status', 'pin-verify', 'pin-forgot', 'pin-save', 'pin-remove', 'pin-prompt', 'security', 'appearance',
-            'otp-verify', 'otp-enroll', 'otp-recovery', 'otp-disable', 'stepup'] as $action) {
+            'otp-verify', 'otp-enroll', 'otp-recovery', 'otp-disable', 'stepup', 'device-remove'] as $action) {
             $this->register_action('plugin.synapse-' . $action, [$this, 'action_' . str_replace('-', '_', $action)]);
         }
         require_once __DIR__ . '/lib/synapse_sendas.php';
@@ -414,6 +415,7 @@ class synapse_core extends rcube_plugin
         $until = time() + self::PIN_FORGOT_LOCK_SECONDS;
         $this->save_prefs(['synapse_pin' => null, 'synapse_pin_fails' => 0, 'synapse_pin_lock' => $until,
             'synapse_pin_prompt' => ['skips' => 0, 'next' => $until, 'off' => false]]);
+        synapse_devices::remove($rcmail->get_dbh(), $rcmail->user->ID); // no device skips the next passcode
         $rcmail->kill_session();
         $this->json(['ok' => true, 'signedout' => true, 'locked_until' => $until]);
     }
@@ -432,6 +434,7 @@ class synapse_core extends rcube_plugin
             'interval' => $pin['interval'] ?? 'login',
             'set_at' => $pin['set_at'] ?? null,
             'remembered_until' => $_SESSION['synapse_remember'] ?? null,
+            'devices' => synapse_devices::rows($rcmail->get_dbh(), $rcmail->user->ID),
             'remember_days' => self::REMEMBER_SECONDS / 86400,
             'stepup_until' => synapse_gate::stepup_valid($_SESSION['synapse_stepup_until'] ?? 0, time()) ? (int) $_SESSION['synapse_stepup_until'] : 0,
             'otp' => [
@@ -507,6 +510,10 @@ class synapse_core extends rcube_plugin
         }
 
         $this->save_prefs(['synapse_pin' => $new + ['hint' => $hint, 'interval' => $interval, 'set_at' => time()], 'synapse_pin_fails' => 0]);
+        if ($code !== '') {
+            // a new passcode: no device skips it with the old one's trust
+            synapse_devices::remove(rcmail::get_instance()->get_dbh(), rcmail::get_instance()->user->ID);
+        }
         $_SESSION['synapse_pin_ok_at'] = time();
         if ($interval !== 'login') {
             $this->set_device_cookie((int) $interval * 86400);
@@ -522,7 +529,24 @@ class synapse_core extends rcube_plugin
             $this->json(['ok' => false, 'message' => $this->gettext('pin_current')]);
         }
         $this->save_prefs(['synapse_pin' => null, 'synapse_pin_prompt' => ['skips' => 0, 'next' => time() + self::PROMPT_EVERY_SECONDS, 'off' => false]]);
+        synapse_devices::remove(rcmail::get_instance()->get_dbh(), rcmail::get_instance()->user->ID);
         $this->json(['ok' => true]);
+    }
+
+    /** Settings: remove one trusted device (_id), or all but this browser (_others=1) */
+    public function action_device_remove()
+    {
+        $this->require_post();
+        $rcmail = rcmail::get_instance();
+        $db = $rcmail->get_dbh();
+        $uid = $rcmail->user->ID;
+        if (rcube_utils::get_input_string('_others', rcube_utils::INPUT_POST) === '1') {
+            $n = synapse_devices::remove($db, $uid, null, synapse_devices::current($db, $uid));
+        } else {
+            $n = synapse_devices::remove($db, $uid, rcube_utils::get_input_string('_id', rcube_utils::INPUT_POST));
+        }
+        self::security_log("devices: {$n} removed by " . $rcmail->get_user_name());
+        $this->json(['ok' => true, 'removed' => $n, 'devices' => synapse_devices::rows($db, $uid)]);
     }
 
     /** Settings: the current passcode (_current), counted like gate attempts so it cannot be guessed here instead */
@@ -756,28 +780,18 @@ class synapse_core extends rcube_plugin
         return (int) ($changes['synapse_pin_lock'] ?? 0);
     }
 
-    private function device_sig($uid, $ts)
-    {
-        return hash_hmac('sha256', $uid . '|' . $ts, synapse_secret::purpose_key('device'));
-    }
-
+    /** This browser passed the passcode: a trusted device (listed in Settings > Security) for $ttl seconds */
     private function set_device_cookie($ttl)
     {
-        $uid = rcmail::get_instance()->user->ID;
-        $ts = time();
-        rcube_utils::setcookie(self::DEVICE_COOKIE, $uid . '.' . $ts . '.' . $this->device_sig($uid, $ts), $ts + $ttl);
+        $rcmail = rcmail::get_instance();
+        synapse_devices::trust($rcmail->get_dbh(), $rcmail->user->ID, $ttl, synapse_devices::label($_SERVER['HTTP_USER_AGENT'] ?? ''));
     }
 
     private function device_verified_within($seconds)
     {
-        $parts = explode('.', (string) ($_COOKIE[self::DEVICE_COOKIE] ?? ''));
-        if (count($parts) != 3) {
-            return false;
-        }
-        [$uid, $ts, $sig] = $parts;
+        $rcmail = rcmail::get_instance();
 
-        return $uid == rcmail::get_instance()->user->ID && (int) $ts > time() - $seconds
-            && hash_equals($this->device_sig($uid, $ts), $sig);
+        return synapse_devices::verified_within($rcmail->get_dbh(), $rcmail->user->ID, $seconds);
     }
 
     /* ---------------- authenticator (TOTP) 2FA ---------------- */
@@ -1085,7 +1099,12 @@ class synapse_core extends rcube_plugin
         $rcmail = rcmail::get_instance();
         $rcmail->session->regenerate_id(false);
         $rcmail->session->set_auth_cookie();
-        self::security_log('password changed for ' . $rcmail->get_user_name());
+        // whoever knew the old password keeps nothing: other sessions end, other devices ask for the passcode again
+        $db = $rcmail->get_dbh();
+        $uid = $rcmail->user->ID;
+        $devices = synapse_devices::remove($db, $uid, null, synapse_devices::current($db, $uid));
+        $sessions = synapse_devices::end_sessions($db, $uid, session_id());
+        self::security_log('password changed for ' . $rcmail->get_user_name() . " ({$sessions} other sessions ended, {$devices} devices removed)");
 
         return $args;
     }

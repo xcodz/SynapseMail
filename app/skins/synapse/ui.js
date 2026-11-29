@@ -1688,10 +1688,34 @@ var UI = (function () {
         + '<section class="sec-card"><div class="sec-card-head"><i data-lucide="monitor-smartphone"></i><div><span>' + esc(t('thisdevice')) + '</span><b>' + esc(t(remembered ? 'remembered_caps' : 'notremembered_caps')) + '</b></div></div>'
         + '<p>' + esc(remembered ? t('remembered_text', { days: st.remember_days, date: fmtDate(st.remembered_until) })
           : t('notremembered_text', { days: st.remember_days })) + '</p></section>'
+        + devicesCard()
         + '</div>';
       app.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { wizard(b.dataset.go); }); });
+      app.querySelectorAll('[data-device], [data-device-others]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('device-remove', b.dataset.deviceOthers ? { _others: '1' } : { _id: b.dataset.device }, token).then(function (res) {
+            if (!res.ok) { b.disabled = false; return; }
+            st.devices = res.devices || [];
+            toast(t('device_removed'));
+            overview();
+          }).catch(function () { b.disabled = false; });
+        });
+      });
       app.querySelectorAll('[data-otp]').forEach(function (b) { b.addEventListener('click', function () { otpFlow(b.dataset.otp); }); });
       icons();
+    }
+    // trusted devices (CORE-010): browsers that skip the passcode for a while; each can be removed
+    function devicesCard() {
+      var list = st.devices || [], others = list.filter(function (d) { return !d.current; }).length;
+      return '<section class="sec-card"><div class="sec-card-head"><i data-lucide="monitor-smartphone"></i><div><span>' + esc(t('trusteddevices_caps')) + '</span><b>' + list.length + '</b></div></div>'
+        + '<p>' + esc(t(list.length ? 'devices_intro' : 'devices_none')) + '</p>'
+        + (list.length ? '<ul class="sec-devices">' + list.map(function (d) {
+          return '<li><div><b>' + esc(d.label) + (d.current ? ' · ' + esc(t('device_current')) : '') + '</b><small>' + esc(t('device_lastused', { date: fmtDate(d.last_seen) })) + '</small></div>'
+            + '<button class="ghost-btn danger" type="button" data-device="' + esc(d.id) + '">' + esc(t('device_remove')) + '</button></li>';
+        }).join('') + '</ul>' : '')
+        + (others > 1 ? '<div class="sec-actions"><button class="ghost-btn danger" type="button" data-device-others="1">' + esc(t('device_removeothers')) + '</button></div>' : '')
+        + '</section>';
     }
     // confirm it's you (mailbox password, or an authenticator code when 2FA is on) before a first passcode or
     // an authenticator is set up; the server keeps the confirmation for a few minutes

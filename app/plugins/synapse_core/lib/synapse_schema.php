@@ -25,7 +25,7 @@
  */
 class synapse_schema
 {
-    public const LATEST = 1;
+    public const LATEST = 2;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -46,6 +46,11 @@ class synapse_schema
         'synapse_admins' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `username` VARCHAR(64) NOT NULL UNIQUE,'
             . ' `password_hash` VARCHAR(255) NOT NULL, `totp_secret` TEXT NOT NULL, `totp_last_step` INTEGER NOT NULL DEFAULT 0,'
             . ' `recovery_codes` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `last_login` INTEGER)',
+        // 2: trusted devices (CORE-010); id = keyed hash of the cookie token
+        'synapse_devices' => 'CREATE TABLE IF NOT EXISTS %s (`id` varchar(64) NOT NULL PRIMARY KEY,'
+            . ' `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE, `label` varchar(128) NOT NULL DEFAULT \'\','
+            . ' `created_at` integer NOT NULL DEFAULT 0, `verified_at` integer NOT NULL DEFAULT 0, `last_seen` integer NOT NULL DEFAULT 0,'
+            . ' `expires_at` integer NOT NULL DEFAULT 0)',
     ];
 
     /**
@@ -57,6 +62,9 @@ class synapse_schema
         return [
             // 1: the tables every 3.5 install already has (made lazily until 3.5.7), now under a version
             1 => ['synapse_settings', 'synapse_ratelimit', 'synapse_inbox', 'synapse_sendas', 'synapse_admins'],
+            2 => ['synapse_devices', static function ($db) {
+                self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name('synapse_devices_user', true) . ' ON ' . $db->table_name('synapse_devices', true) . ' (`user_id`)');
+            }],
         ];
     }
 

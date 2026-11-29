@@ -339,7 +339,7 @@ $check(synapse_gate::password_matches('mail pass', 'mail pass') && !synapse_gate
 $body = static function ($name) use ($core_src) {
     return preg_match('/function ' . $name . '\(.*?(?=\n    (public|private|protected) (static )?function |\n}\s*$)/s', $core_src, $m) ? $m[0] : '';
 };
-$check(preg_match("/'stepup'\] as \\\$action/", $core_src) === 1 && !preg_match("/GATE_ACTIONS = \[[^\]]*stepup/s", $core_src), 'step-up: action registered, and not allowed while the gate is up');
+$check(preg_match("/'stepup'[^\]]*\] as \\\$action/", $core_src) === 1 && !preg_match("/GATE_ACTIONS = \[[^\]]*stepup/s", $core_src), 'step-up: action registered, and not allowed while the gate is up');
 $check(strpos($body('action_stepup'), 'rl_take') !== false && strpos($body('action_stepup'), 'rl_settle') !== false && strpos($body('action_stepup'), "\$_SESSION['password']") !== false, 'step-up: checks the session password and is rate limited');
 $check(preg_match('/if \(!\$current\) \{\s*\$this->require_stepup\(\);/', $body('action_pin_save')) === 1, 'step-up: a first passcode needs it (a change needs the current passcode)');
 $check(preg_match("/=== 'start'\) \{\s*if \(!\\\$gate\) \{\s*\\\$this->require_stepup\(\);/", $body('action_otp_enroll')) === 1, 'step-up: authenticator enrolment from Settings needs it');
@@ -742,7 +742,7 @@ $sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY)');
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_devices', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row
@@ -753,7 +753,7 @@ $ldb->query(sprintf(synapse_schema::TABLES['synapse_inbox'], '`synapse_inbox`'))
 $ldb->query("INSERT INTO synapse_settings (k, v) VALUES ('admin_key', 'kept')");
 $ldb->query("INSERT INTO synapse_inbox (identity_id, user_id, host) VALUES (7, 1, 'imap.example.org')");
 $rl = synapse_schema::migrate($ldb, "$sdir/legacy.db", $sdir);
-$check($rl['ok'] && $rl['to'] === synapse_schema::LATEST && count($tables("$sdir/legacy.db")) === 5
+$check($rl['ok'] && $rl['to'] === synapse_schema::LATEST && count($tables("$sdir/legacy.db")) === count(synapse_schema::TABLES)
     && $ldb->fetch_assoc($ldb->query("SELECT v FROM synapse_settings WHERE k = 'admin_key'"))['v'] === 'kept'
     && $ldb->fetch_assoc($ldb->query('SELECT host FROM synapse_inbox WHERE identity_id = 7'))['host'] === 'imap.example.org',
     'schema: an install from before 3.6 keeps its rows and gets the missing tables');
@@ -939,5 +939,29 @@ foreach (['admin/admin.php', 'admin/views.php', 'installer/installer.php'] as $f
     }
 }
 $check($ns_ok, 'admin and installer: every SynapseMail and Roundcube class is imported into their namespace');
+
+// CORE-010a: trusted devices in a table (listed, removable), revoked by a passcode or password change
+$core_dev = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$dev_src = (string) file_get_contents(__DIR__ . '/../lib/synapse_devices.php');
+$ui_dev = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js');
+$check(isset(synapse_schema::TABLES['synapse_devices']) && synapse_schema::LATEST >= 2
+    && strpos($dev_src, "hash_hmac('sha256', (string) \$token, synapse_secret::purpose_key('device'))") !== false
+    && strpos($core_dev, 'device_sig') === false && strpos($core_dev, 'synapse_devices::trust(') !== false && strpos($core_dev, 'synapse_devices::verified_within(') !== false,
+    'devices: the cookie holds a random token, the table only its keyed hash; the 3.5 signed cookie is gone');
+$check(substr_count($core_dev, 'synapse_devices::remove(') >= 4
+    && strpos($core_dev, "synapse_devices::end_sessions(\$db, \$uid, session_id())") !== false
+    && preg_match('/function action_device_remove\(\)\s*\{\s*\$this->require_post\(\);/', $core_dev) === 1
+    && strpos($core_dev, "'stepup', 'device-remove'] as \$action") !== false,
+    'devices: a new passcode, a removed or forgotten passcode and a password change remove devices; the password change also ends other sessions');
+$devlangs = true;
+foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
+    $labels = [];
+    include __DIR__ . "/../localization/$l.inc";
+    foreach (['trusteddevices_caps', 'devices_intro', 'devices_none', 'device_current', 'device_lastused', 'device_remove', 'device_removeothers', 'device_removed'] as $k) {
+        $devlangs = $devlangs && !empty($labels[$k]);
+    }
+}
+$check($devlangs && strpos($ui_dev, 'function devicesCard()') !== false && strpos($ui_dev, "api('device-remove'") !== false,
+    'devices: Settings > Security lists and removes them, in English, Arabic and Persian');
 
 exit($fail ? 1 : 0);

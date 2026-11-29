@@ -584,28 +584,15 @@ function session_counts($db)
 
 function sessions($db)
 {
-    $res = $db->query('SELECT `sess_id`, `vars` FROM ' . $db->table_name('session', true) . ' WHERE `expires_at` > ' . $db->now());
-    $out = [];
-    while ($r = $db->fetch_assoc($res)) {
-        if (preg_match('/(?:^|;|\})user_id\|i:(\d+);/', (string) base64_decode($r['vars']), $m)) {
-            $out[$r['sess_id']] = (int) $m[1];
-        }
-    }
-
-    return $out;
+    return \synapse_devices::sessions($db);
 }
 
+/** Ends every session of a user and removes the user's trusted devices */
 function end_sessions($db, $uid)
 {
-    $n = 0;
-    foreach (sessions($db) as $sid => $owner) {
-        if ($owner === $uid) {
-            $db->query('DELETE FROM ' . $db->table_name('session', true) . ' WHERE `sess_id` = ?', $sid);
-            $n++;
-        }
-    }
+    \synapse_devices::remove($db, $uid);
 
-    return $n;
+    return \synapse_devices::end_sessions($db, $uid);
 }
 
 /* ---------------- updates (signed releases) ---------------- */

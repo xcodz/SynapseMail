@@ -804,6 +804,10 @@ body.action-preview .reader-body, body.action-show .reader-body { background: li
 .sec-card p { color: var(--text-2); margin: 0 0 14px; line-height: 1.65; }
 .sec-card .data-block { margin-bottom: 14px; font: 400 10px/1.9 IBM Plex Mono, monospace; padding: 12px 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--green) 4%, transparent); color: var(--text-2); overflow-wrap: anywhere; }
 .sec-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.sec-devices { list-style: none; margin: 0 0 14px; padding: 0; }
+.sec-devices li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.sec-devices li b { display: block; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.sec-devices li small { color: var(--dim); }
 .sec-actions .spacer { flex: 1; }
 .ghost-btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, transparent); }
 .ghost-btn.danger:hover { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); border-color: var(--red); }
