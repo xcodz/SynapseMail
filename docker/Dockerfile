@@ -23,6 +23,7 @@ RUN set -eux; \
     php /usr/local/bin/verify-release.php /app "${SYNAPSEMAIL_VERSION}"
 
 FROM ${PHP_IMAGE}
+ARG PHP_IMAGE
 ARG SYNAPSEMAIL_VERSION
 LABEL org.opencontainers.image.title="SynapseMail" \
       org.opencontainers.image.description="SynapseMail webmail for an existing IMAP/SMTP mail server" \
@@ -32,7 +33,8 @@ LABEL org.opencontainers.image.title="SynapseMail" \
       org.opencontainers.image.licenses="GPL-3.0-or-later AND GPL-2.0-only AND LGPL-2.1-or-later AND LGPL-3.0-only AND MIT AND ISC AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1 AND CC-BY-SA-3.0 AND PHP-2.02" \
       org.opencontainers.image.version="${SYNAPSEMAIL_VERSION}"
 
-# PHP extensions the installer checks for (intl) and uses when present (zip, gd); keep only their runtime libraries
+# PHP extensions the installer checks for (intl) and uses when present (zip, gd); keep only their runtime libraries.
+# Then record what the image contains for its source notice (docker/SOURCE.md): base image, PHP source, OS packages.
 RUN set -eux; \
     saved="$(apt-mark showmanual)"; \
     apt-get update; \
@@ -45,7 +47,10 @@ RUN set -eux; \
       | sort -u | { xargs -r dpkg-query --search 2>/dev/null || true; } | grep -v "^diversion " | cut -d: -f1 | sort -u | xargs -r apt-mark manual; \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false; \
     rm -rf /var/lib/apt/lists/*; \
-    php -m 2>&1 | grep -qi "warning" && exit 1; for e in intl zip gd; do php -m | grep -qx $e; done
+    php -m 2>&1 | grep -qi "warning" && exit 1; for e in intl zip gd; do php -m | grep -qx $e; done; \
+    mkdir -p /usr/local/share/synapsemail; \
+    { echo "base-image ${PHP_IMAGE}"; echo "php ${PHP_VERSION} ${PHP_URL}"; } > /usr/local/share/synapsemail/BASE-IMAGE; \
+    dpkg-query -W -f='${Package}\t${Version}\t${source:Package}\t${source:Version}\t${Architecture}\n' | sort > /usr/local/share/synapsemail/os-packages.tsv
 
 RUN set -eux; \
     cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"; \
@@ -68,6 +73,7 @@ RUN set -eux; \
     chmod -R u=rwX,go=rX /var/www/synapsemail /usr/local/share/synapsemail; \
     rm -rf /var/www/html; \
     echo "${SYNAPSEMAIL_VERSION}" > /usr/local/share/synapsemail/VERSION
+COPY SOURCE.md /usr/local/share/synapsemail/SOURCE.md
 COPY --chmod=755 entrypoint.sh /usr/local/bin/synapsemail-entrypoint
 COPY --chmod=755 setup-key.sh /usr/local/bin/setup-key
 

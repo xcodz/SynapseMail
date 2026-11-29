@@ -20,29 +20,22 @@ plugins. See `app/README-ROUNDCUBE.md` and https://roundcube.net/license/.
 
 ## Source code
 
-The complete source code of each release is in https://github.com/xcodz/SynapseMail at the release tag.
-Minified files in the package come from these sources:
+The complete source code of each release is in https://github.com/xcodz/SynapseMail at the release tag. Each release
+also has a corresponding-source file next to the release zip with the SynapseMail source and the source archives of
+the bundled third-party code. `licenses/SOURCE.md` in the package lists every minified or compiled file, its source
+and how it is built.
 
-- `app/plugins/synapse_editor/lexical.bundle.js`: built from `editor/` (SynapseMail code, Lexical and Preact
-  Signals) with the command in `editor/package.json`.
-- Roundcube's minified files: the sources ship next to them (for example `app.js` and `app.min.js`) or in the
-  Roundcube repository at the matching version.
-- Bundled third-party files: see the source repositories in `THIRD-PARTY-LICENSES.md`.
-
-The official Docker image is built from `docker/Dockerfile` on the official `php:8.3-apache` image (Debian). Its
-PHP, Apache and Debian packages are under their own licences; their sources are published by the PHP project, the
-Apache Software Foundation and Debian (https://sources.debian.org/).
+The official Docker image is built from `docker/Dockerfile` on the official `php:8.3-apache` image (Debian), pinned
+by digest. `docker/SOURCE.md` explains how to get the source of its operating system packages; the image carries
+the same file at `/usr/local/share/synapsemail/SOURCE.md` and the list of its packages next to it.
 
 ## Third-party notices
 
-Third-party components keep their own copyright notices and licences. They are listed in
-`THIRD-PARTY-LICENSES.md`, and their licence texts ship next to them:
-
-- Lexical: `app/plugins/synapse_editor/LEXICAL-LICENSE.txt` (MIT, Meta Platforms, Inc. and affiliates)
-- Preact Signals: `app/plugins/synapse_editor/PREACT-SIGNALS-LICENSE.txt` (MIT, Preact Team)
-- Lucide, anime.js, qrcode-generator and the Inter, IBM Plex Mono and Barlow Condensed fonts:
-  `app/skins/synapse/vendor/licenses/`
-- Roundcube's libraries: `app/vendor/*/` and the files named in `THIRD-PARTY-LICENSES.md`
+Third-party components keep their own copyright notices and licences. `THIRD-PARTY-LICENSES.md` lists every bundled
+component with the place of its licence text: either the `licenses/` folder of the package (with an index in
+`licenses/README.md`) or the licence file the component ships with (for example most PHP packages in `vendor/`).
+One component has no licence statement from its supplier: the TinyMCE language packs in
+`program/js/tinymce/langs/` (see `THIRD-PARTY-LICENSES.md`).
 
 ## Trademarks
 

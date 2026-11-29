@@ -19,6 +19,7 @@ THIRD-PARTY-LICENSES.md
 TRADEMARK.md
 config/config.inc.php
 db
+licenses
 plugins/synapse_core
 plugins/synapse_editor
 plugins/synapse_preview

@@ -6,9 +6,13 @@ how to propose changes and under which licence they are accepted.
 ## Licence of contributions
 
 SynapseMail is licensed under GPL-3.0-or-later, with the additional permission for plugins and skins in
-`LICENSE-ADDITIONAL-PERMISSION.md`. By submitting a contribution, you agree that it is licensed under the same terms
-("inbound equals outbound"). You keep the copyright in your contribution. There is no copyright assignment and no
-contributor licence agreement.
+`LICENSE-ADDITIONAL-PERMISSION.md`. By submitting a contribution, you license it under the GNU General Public
+License version 3 or (at your option) any later version, together with that additional permission, to everyone who
+receives SynapseMail ("inbound equals outbound"). You keep the copyright in your contribution. There is no copyright
+assignment and no contributor licence agreement.
+
+Because contributions are licensed this way and nobody receives broader rights, code contributed to SynapseMail
+can only be distributed under GPL-3.0-or-later (with the additional permission), also by the project itself.
 
 ### Developer Certificate of Origin
 

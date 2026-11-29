@@ -5,7 +5,13 @@ The full licence text is in the file `LICENSE`.
 
 ## Additional permission under GNU GPL version 3, section 7
 
-The copyright holders of the SynapseMail code give you the following additional permission:
+This permission is granted by the copyright holders of SynapseMail's own code: the holder named in the copyright
+notice of each SynapseMail file, and every contributor whose contribution is accepted into SynapseMail under
+`CONTRIBUTING.md`, for that contribution. Contributions are accepted only under GPL-3.0-or-later together with this
+permission, so the permission covers the SynapseMail code of each release, including code added after it was first
+published.
+
+They give you the following additional permission:
 
 Plugins and skins that merely make function calls to SynapseMail, and that for that purpose include it by
 reference, shall not be considered modifications of SynapseMail. This covers plugins and skins that use only the
@@ -27,6 +33,6 @@ remove this additional permission from that copy. Doing so affects only the copi
 
 ## Scope
 
-This permission applies only to code whose copyright holders have granted it, which is the SynapseMail code
-listed in `COPYRIGHT.md`. It does not change the licence of Roundcube or of any third-party component listed in
-`THIRD-PARTY-LICENSES.md`.
+This permission applies only to code whose copyright holders have granted it: the SynapseMail code listed in
+`COPYRIGHT.md` and contributions accepted under `CONTRIBUTING.md`. It does not change the licence of Roundcube or of
+any third-party component listed in `THIRD-PARTY-LICENSES.md`.

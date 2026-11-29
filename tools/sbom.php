@@ -42,7 +42,7 @@ $add('roundcube-webmail', $rc, 'GPL-3.0-or-later', 'application');
 $lock = json_decode((string) @file_get_contents("$root/app/composer.lock"), true);
 foreach ((array) ($lock['packages'] ?? []) as $p) {
     // composer.lock keeps deprecated or plain licence names; the SPDX ids below were checked against each package's files
-    $spdx = ['GPL-3.0+' => 'GPL-3.0-or-later', 'GPL-2.0' => 'GPL-2.0-only', 'LGPL-2.1' => 'LGPL-2.1-or-later', 'LGPL-3.0' => 'LGPL-3.0-only', 'PHP License' => 'PHP-2.02'];
+    $spdx = ['GPL-3.0+' => 'GPL-3.0-or-later', 'GPL-2.0' => 'GPL-2.0-only', 'LGPL-2.1' => 'LGPL-2.1-or-later', 'LGPL-3.0' => 'LGPL-3.0-only', 'PHP License' => 'PHP License 2.02 (no SPDX identifier)'];
     $add((string) $p['name'], ltrim((string) ($p['version'] ?? ''), 'v'), implode(' OR ', array_map(static function ($l) use ($spdx) { return $spdx[$l] ?? $l; }, (array) ($p['license'] ?? ['unknown']))), 'library', 'composer');
 }
 $npm = json_decode((string) @file_get_contents("$root/editor/package-lock.json"), true);

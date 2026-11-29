@@ -597,7 +597,9 @@ SynapseMail is **free and open-source software**.
   ✅ Use it for any purpose, including commercially. ✅ Change it and share your changes under the same licence.
 - 🟩 **Roundcube files** keep their licence: GPL-3.0-or-later, with exceptions for skins and plugins. See
   [app/README-ROUNDCUBE.md](app/README-ROUNDCUBE.md).
-- 🟨 **Third-party parts** keep their own licences: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+- 🟨 **Third-party parts** keep their own licences: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md), the
+  licence texts in [app/licenses/](app/licenses/README.md) and, for minified files, their
+  [source](app/licenses/SOURCE.md).
 - 📄 Copyright and credits: [COPYRIGHT.md](COPYRIGHT.md), [NOTICE.md](NOTICE.md), [CREDITS.md](CREDITS.md).
 - ™️ The names and logos are covered by the [trademark policy](TRADEMARK.md): forks are welcome under their own
   name.

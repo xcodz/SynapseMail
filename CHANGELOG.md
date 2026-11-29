@@ -10,8 +10,10 @@
   THIRD-PARTY-LICENSES.md, TRADEMARK.md, CONTRIBUTING.md and GOVERNANCE.md. Contributions are welcome under the
   Developer Certificate of Origin.
 - The About screen shows the licence, the no-warranty statement and a link to the source code.
-- Licence notices were added for the bundled editor libraries and the WHM plugin, and the software bill of
-  materials lists every bundled component.
+- Licence notices were added for the bundled editor libraries and the WHM plugin. A new `licenses/` folder holds the
+  licence texts and copyright notices of bundled components that did not ship them, and `licenses/SOURCE.md` says
+  where the source of each minified file is. Each release has a corresponding-source file next to the zip, and the
+  Docker image lists its operating system packages and how to get their source (`docker/SOURCE.md`).
 - No change to features, security or the database. Updating from 3.6.0 replaces files only.
 
 ## 3.6.0
