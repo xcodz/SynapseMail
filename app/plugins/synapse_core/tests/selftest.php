@@ -270,6 +270,10 @@ $check(is_array($a4) && strpos((string) $a4['error'], 'database is already updat
     && strpos($rcs, 'flock($lock, LOCK_EX | LOCK_NB)') !== false && strpos($adm_a3, "'rc_schema_before' => \$rc_before") !== false
     && strpos($adm_a3, "(int) synapse_core::roundcube_schema() > (int) \$job['rc_schema_before']") !== false,
     'update journal: no rollback once Roundcube\'s tables moved on; Roundcube\'s schema step waits for an update and runs once at a time');
+$upd_a5 = (string) file_get_contents(__DIR__ . '/../lib/synapse_update.php');
+$check(strpos($upd_a5, "ftruncate(\$jh, 0);\n            fflush(\$jh);\n            @unlink(\$root . self::JOURNAL);") !== false
+    && strpos($upd_a5, "\$now['ino'] !== fstat(\$jh)['ino']") !== false && strpos($upd_a5, 'clearstatcache(true, $file);') !== false,
+    'update journal: a finished update empties its journal before removing it, and recovery only acts on the file still at that path');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

@@ -348,6 +348,9 @@ class synapse_update
             'started' => time()] + $meta));
         fflush($jh);
         $journal_done = static function () use ($jh, $root) {
+            // emptied first: a recover() that opened the file before the unlink then finds nothing to do (A5)
+            ftruncate($jh, 0);
+            fflush($jh);
             @unlink($root . self::JOURNAL);
             flock($jh, LOCK_UN);
             fclose($jh);
@@ -456,11 +459,20 @@ class synapse_update
 
             return null;
         }
-        $job = json_decode((string) stream_get_contents($jh), true);
         $release = static function () use ($jh) {
             flock($jh, LOCK_UN);
             fclose($jh);
         };
+        // the lock may be on a journal that a finished update removed after this request opened it: only the file
+        // that is still at that path counts (A5)
+        clearstatcache(true, $file);
+        $now = @stat($file);
+        if (!$now || $now['ino'] !== fstat($jh)['ino'] || $now['dev'] !== fstat($jh)['dev']) {
+            $release();
+
+            return null;
+        }
+        $job = json_decode((string) stream_get_contents($jh), true);
         // empty: the journal was just created and not written yet (or is damaged); a failed try waits 5 minutes
         if (!is_array($job) || (int) ($job['failed'] ?? 0) > time() - 300) {
             $release();
