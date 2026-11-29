@@ -307,7 +307,7 @@ function view_overview($RC, $db)
     $issues = count(array_filter($health, static function ($c) { return in_array($c[0], ['fail', 'warn'], true); }));
     $best = null;
     foreach (mail_domains($db) as $d) {
-        $c = json_decode((string) synapse_core::setting('deliv:' . $d), true);
+        $c = json_decode((string) \synapse_cache::get(\rcube::get_instance()->get_dbh(), 'deliv:' . $d), true);
         if ($c && ($best === null || $c['score'] < $best[1])) {
             $best = [$d, $c['score']]; // the weakest domain is the one that needs attention
         }

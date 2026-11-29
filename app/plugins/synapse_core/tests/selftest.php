@@ -742,7 +742,7 @@ $sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` te
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_devices', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row
@@ -1004,5 +1004,29 @@ $check(strpos($core_f, "config->get('synapse_otp')") === false && strpos($core_f
     && strpos($core_f, "unset(\$args['old']['synapse_otp'], \$args['prefs']['synapse_otp']);") !== false
     && strpos((string) file_get_contents(__DIR__ . '/../../synapse_demo/synapse_demo.php'), 'synapse_factors::create(') !== false,
     'factors: core saves take SynapseMail state fresh from the database and never write the 2FA record back');
+
+// CORE-013 (L12): cached lookups in their own table with an expiry, out of synapse_settings
+$cdir = sys_get_temp_dir() . '/smcache-' . bin2hex(random_bytes(4));
+mkdir($cdir);
+$cdb = new synapse_selftest_db("$cdir/c.db");
+$cdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+synapse_schema::migrate($cdb);
+// as before 3.6: cache rows among the real settings, and the version just before the cache
+$cdb->query("UPDATE synapse_settings SET v = '3' WHERE k = 'schema_version'");
+$cdb->query('DROP TABLE synapse_cache');
+$cdb->query("INSERT INTO synapse_settings (k, v) VALUES ('mc:abc', '{\"time\":1}'), ('deliv:example.org', '{\"score\":90}'), ('2fa_policy', 'required')");
+$rm = synapse_schema::migrate($cdb, "$cdir/c.db");
+$left = $cdb->query("SELECT k FROM synapse_settings WHERE k NOT LIKE 'schema_%' ORDER BY k")->fetchAll(PDO::FETCH_COLUMN);
+$check($rm['ok'] && $rm['to'] >= 4 && $left === ['2fa_policy'] && synapse_cache::get($cdb, 'deliv:example.org') === '{"score":90}' && synapse_cache::get($cdb, 'mc:abc') === '{"time":1}',
+    'cache: migration 4 moves lookups out of the settings and keeps the real settings');
+synapse_cache::set($cdb, 'old', 'x', -10);
+synapse_cache::set($cdb, 'new', 'y', 60);
+$check(synapse_cache::get($cdb, 'old') === null && synapse_cache::get($cdb, 'new') === 'y' && synapse_cache::purge($cdb) >= 1
+    && $cdb->fetch_assoc($cdb->query("SELECT COUNT(*) AS n FROM synapse_cache WHERE k = 'old'"))['n'] == 0,
+    'cache: expired rows are not returned and are removed');
+array_map('unlink', glob("$cdir/*"));
+rmdir($cdir);
+$cache_users = (string) file_get_contents(__DIR__ . '/../admin/admin.php') . file_get_contents(__DIR__ . '/../admin/views.php') . file_get_contents(__DIR__ . '/../lib/synapse_mailconfig.php');
+$check(preg_match("/setting\\('(mc|deliv):/", $cache_users) === 0, 'cache: no code writes lookups into synapse_settings any more');
 
 exit($fail ? 1 : 0);

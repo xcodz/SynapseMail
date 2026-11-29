@@ -248,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'recheck':
             $domain = strtolower((string) ($_POST['domain'] ?? ''));
             if (in_array($domain, mail_domains($db), true)) {
-                $last = json_decode((string) synapse_core::setting('deliv:' . $domain), true);
+                $last = json_decode((string) \synapse_cache::get(\rcube::get_instance()->get_dbh(), 'deliv:' . $domain), true);
                 if ($last && time() - $last['time'] < 300) {
                     flash('warn', 'Checked less than 5 minutes ago. Try again in ' . (5 - intdiv(time() - $last['time'], 60)) . ' minutes.');
                 } else {
@@ -782,7 +782,7 @@ function mail_domains($db)
 /** Cached result (1 hour) or a fresh run */
 function deliverability($RC, $domain, $fresh = false)
 {
-    $cached = json_decode((string) synapse_core::setting('deliv:' . $domain), true);
+    $cached = json_decode((string) \synapse_cache::get(\rcube::get_instance()->get_dbh(), 'deliv:' . $domain), true);
     if (!$fresh && $cached && time() - $cached['time'] < 3600) {
         return $cached;
     }
@@ -797,7 +797,7 @@ function deliverability($RC, $domain, $fresh = false)
         $tls[$label] = [$host, $u['port'] ?? ($implicit ? $ssl_port : $tls_port), $proto, $implicit];
     }
     $result = synapse_deliverability::run($domain, sending_ip($RC, $tls['SMTP'][0]), $tls);
-    synapse_core::set_setting('deliv:' . $domain, json_encode($result));
+    \synapse_cache::set(\rcube::get_instance()->get_dbh(), 'deliv:' . $domain, json_encode($result), 30 * 86400);
 
     return $result;
 }

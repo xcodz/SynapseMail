@@ -97,7 +97,7 @@ class synapse_mailconfig
             return self::username(self::from_provider($p, 'provider'), $email);
         }
         if ($network) {
-            $cache = synapse_core::setting('mc:' . sha1($domain));
+            $cache = synapse_cache::get(rcube::get_instance()->get_dbh(), 'mc:' . sha1($domain));
             $cache = $cache ? json_decode($cache, true) : null;
             if (is_array($cache) && ($cache['time'] ?? 0) > time() - self::CACHE_SECONDS) {
                 return self::username($cache['result'], $email);
@@ -105,7 +105,7 @@ class synapse_mailconfig
             self::$deadline = time() + self::TIME_BUDGET;
             $result = self::lookup($domain, $email);
             if ($result['source'] !== 'guess') {
-                synapse_core::set_setting('mc:' . sha1($domain), json_encode(['time' => time(), 'result' => $result]));
+                synapse_cache::set(rcube::get_instance()->get_dbh(), 'mc:' . sha1($domain), json_encode(['time' => time(), 'result' => $result]), self::CACHE_SECONDS);
             }
 
             return self::username($result, $email);

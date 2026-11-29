@@ -24,10 +24,11 @@
  *   and from the command line (bin/schema.php, used by the Docker start).
  */
 require_once __DIR__ . '/synapse_factors.php';
+require_once __DIR__ . '/synapse_cache.php';
 
 class synapse_schema
 {
-    public const LATEST = 3;
+    public const LATEST = 4;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -56,6 +57,8 @@ class synapse_schema
         // 3: sign-in factors out of the preferences (CORE-010, N9); data is JSON
         'synapse_factors' => 'CREATE TABLE IF NOT EXISTS %s (`user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
             . ' `kind` varchar(16) NOT NULL, `data` text NOT NULL, `updated_at` integer NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `kind`))',
+        // 4: cached lookups with an expiry, out of synapse_settings (CORE-013)
+        'synapse_cache' => 'CREATE TABLE IF NOT EXISTS %s (`k` varchar(128) NOT NULL PRIMARY KEY, `v` text NOT NULL, `expires_at` integer NOT NULL DEFAULT 0)',
     ];
 
     /**
@@ -72,6 +75,9 @@ class synapse_schema
             }],
             3 => ['synapse_factors', static function ($db) {
                 synapse_factors::migrate_from_prefs($db);
+            }],
+            4 => ['synapse_cache', static function ($db) {
+                synapse_cache::migrate_from_settings($db);
             }],
         ];
     }
