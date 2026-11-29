@@ -123,7 +123,7 @@ rmdir($dir);
 // update manifest signatures
 $kp = sodium_crypto_sign_keypair();
 $pub = base64_encode(sodium_crypto_sign_publickey($kp));
-$man = json_encode(['product' => 'SynapseMail', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
+$man = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-release', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
 $sig = base64_encode(sodium_crypto_sign_detached($man, sodium_crypto_sign_secretkey($kp)));
 $check(synapse_update::verify($man, $sig, $pub)['version'] === '9.1', 'signed manifest accepted');
 $check(synapse_update::verify(str_replace('9.1', '9.2', $man), $sig, $pub) === null, 'altered manifest refused');
@@ -141,12 +141,12 @@ file_put_contents("$pkgdir/site/config/synapse.inc.php", 'SECRET');
 file_put_contents("$pkgdir/site/db/synapsemail.db", 'DATA');
 file_put_contents("$pkgdir/site/old.txt", 'old');
 file_put_contents("$pkgdir/site/.htaccess", "Old\n# php -- BEGIN cPanel-generated handler, do not edit\nAddHandler x\n# php -- END cPanel-generated handler, do not edit\n");
-$mkzip = static function ($name, array $files, $version = '9.9', array $extra = []) use ($pkgdir, $sk) {
+$mkzip = static function ($name, array $files, $version = '9.9', array $extra = [], $type = 'synapsemail-package') use ($pkgdir, $sk) {
     $list = [];
     foreach ($files as $p => $c) {
         $list[$p] = hash('sha256', $c);
     }
-    $man = json_encode(['product' => 'SynapseMail', 'version' => $version, 'files' => $list]);
+    $man = json_encode(['product' => 'SynapseMail', 'type' => $type, 'version' => $version, 'files' => $list]);
     $z = new ZipArchive();
     $z->open("$pkgdir/$name", ZipArchive::CREATE | ZipArchive::OVERWRITE);
     foreach ($files + $extra as $p => $c) {
@@ -165,7 +165,7 @@ $check($res['changed'] === 2 && $res['added'] === 1 && file_get_contents("$pkgdi
 $check(file_get_contents("$pkgdir/site/config/synapse.inc.php") === 'SECRET' && file_get_contents("$pkgdir/site/db/synapsemail.db") === 'DATA', 'update never touches config secrets or the database');
 $check(strpos(file_get_contents("$pkgdir/site/.htaccess"), "New\n") === 0 && strpos(file_get_contents("$pkgdir/site/.htaccess"), 'AddHandler x') !== false, 'update keeps the cPanel PHP handler in .htaccess');
 $rb = new ZipArchive();
-$check($rb->open("$pkgdir/rollback.zip") === true && $rb->getFromName('old.txt') === 'old' && trim($rb->getFromName('ROLLBACK-NEW-FILES.txt')) === 'plugins/x/new.php', 'rollback copy holds the replaced files');
+$check($rb->open("$pkgdir/rollback.zip") === true && $rb->getFromName('old.txt') === 'old' && in_array('plugins/x/new.php', explode("\n", trim($rb->getFromName('ROLLBACK-NEW-FILES.txt'))), true), 'rollback copy holds the replaced files');
 $rb->close();
 $refused = static function ($fn) { try { $fn(); return false; } catch (RuntimeException $e) { return true; } };
 $check($refused(static function () use ($mkzip, $pub) { synapse_update::open($mkzip('old.zip', ['a' => 'b'], '3.4'), '3.4', $pub); }), 'same or older version refused');
@@ -183,6 +183,37 @@ $unsigned->open("$pkgdir/unsigned.zip", ZipArchive::CREATE);
 $unsigned->addFromString('a.txt', 'x');
 $unsigned->close();
 $check($refused(static function () use ($pkgdir, $pub) { synapse_update::open("$pkgdir/unsigned.zip", '3.4', $pub); }), 'unsigned zip refused');
+// CORE-016: the next update removes files the new release no longer has (only unchanged, listed, outside data folders)
+$check(is_file("$pkgdir/site/" . synapse_update::PACKAGE_MANIFEST) && is_file("$pkgdir/site/" . synapse_update::PACKAGE_SIG),
+    'update writes its signed file list into the install');
+file_put_contents("$pkgdir/site/kept-edit.txt", 'edited by the admin');
+$second = ['old.txt' => 'newer', '.htaccess' => "New\n", 'kept-edit.txt' => 'original'];
+$pkg1 = synapse_update::open($mkzip('first.zip', $good + ['kept-edit.txt' => 'original', 'plugins/y/gone.php' => 'g']), '9.8', $pub);
+synapse_update::apply($pkg1, "$pkgdir/site", "$pkgdir/rb-first.zip", $pub);
+file_put_contents("$pkgdir/site/kept-edit.txt", 'edited by the admin');
+unset($second['kept-edit.txt']);
+$pkg2 = synapse_update::open($mkzip('second.zip', $second, '9.10'), '9.9', $pub);
+$r2 = synapse_update::apply($pkg2, "$pkgdir/site", "$pkgdir/rb-second.zip", $pub);
+$check($r2['removed'] === 2 && !is_file("$pkgdir/site/plugins/x/new.php") && !is_dir("$pkgdir/site/plugins/y") && is_file("$pkgdir/site/kept-edit.txt")
+    && file_get_contents("$pkgdir/site/config/synapse.inc.php") === 'SECRET' && file_get_contents("$pkgdir/site/db/synapsemail.db") === 'DATA',
+    'update removes dropped files and their empty folders; keeps changed files, config and the database');
+$restored = synapse_update::rollback("$pkgdir/site", "$pkgdir/rb-second.zip");
+$check($restored >= 3 && file_get_contents("$pkgdir/site/plugins/x/new.php") === '<?php' && file_get_contents("$pkgdir/site/old.txt") === 'new'
+    && json_decode(file_get_contents("$pkgdir/site/" . synapse_update::PACKAGE_MANIFEST), true)['version'] === '9.9',
+    'rollback puts back replaced and removed files and the previous file list');
+file_put_contents("$pkgdir/site/" . synapse_update::PACKAGE_SIG, base64_encode(str_repeat('x', 64)));
+$check(synapse_update::dropped("$pkgdir/site", [], $pub) === [], 'without a valid signature on the installed list nothing is removed');
+// CORE-009: each signed document says what it is; a list older than one seen before is refused; expiry
+$pkgman = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-package', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
+$untyped = json_encode(['product' => 'SynapseMail', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
+$check(synapse_update::verify($pkgman, base64_encode(sodium_crypto_sign_detached($pkgman, $sk)), $pub) === null
+    && synapse_update::verify($untyped, base64_encode(sodium_crypto_sign_detached($untyped, $sk)), $pub) === null
+    && $refused(static function () use ($mkzip, $pub) { synapse_update::open($mkzip('typed-wrong.zip', ['a' => 'b'], '9.9', [], 'synapsemail-release'), '3.4', $pub); }),
+    'a signed package list is not accepted as a release list, nor the other way round, nor one without a type');
+$m91 = synapse_update::verify($man, $sig, $pub);
+$check(!empty(synapse_update::judge($m91, '3.6', '9.2')['error']) && synapse_update::judge($m91, '3.6', '9.1')['newer'] === true
+    && synapse_update::stale(['expires' => '2020-01-01']) && !synapse_update::stale(['expires' => gmdate('Y-m-d', time() + 86400)]) && !synapse_update::stale([]),
+    'update check refuses a list older than one seen before; an expired list is reported');
 exec('rm -rf ' . escapeshellarg($pkgdir));
 
 // hosting panel detection from install paths

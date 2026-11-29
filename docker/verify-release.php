@@ -37,7 +37,8 @@ if (!sodium_crypto_sign_verify_detached($sig, $json, base64_decode(PUBLIC_KEY)))
     fail('the signature of SYNAPSEMAIL-RELEASE.json is not valid');
 }
 $m = json_decode($json, true);
-if (!is_array($m) || ($m['product'] ?? '') !== 'SynapseMail' || ($m['version'] ?? '') !== $version || !is_array($m['files'] ?? null)) {
+if (!is_array($m) || ($m['product'] ?? '') !== 'SynapseMail' || ($m['type'] ?? '') !== 'synapsemail-package' || ($m['version'] ?? '') !== $version
+    || !is_array($m['files'] ?? null)) {
     fail('the signed manifest is not SynapseMail ' . $version);
 }
 

@@ -353,7 +353,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $file = null;
             try {
                 if ($do === 'update_install') {
-                    $st = synapse_update::check(update_url($RC), synapse_core::VERSION);
+                    $st = update_check(update_url($RC));
                     if (empty($st['newer'])) {
                         throw new RuntimeException($st['error'] ?? 'No newer version on the update server.');
                     }
@@ -438,6 +438,7 @@ if (empty($A['id'])) {
 }
 
 $A['seen'] = time();
+finish_update($RC); // an update installed in the previous request ends here, under the new code
 
 // first sign-in after the upgrade that introduced the private address: show it until the admin confirms
 if ($PENDING && $KEY !== '') {
@@ -620,7 +621,10 @@ function upload_limit()
     return $post > 0 && ($up <= 0 || $post < $up) ? [$post, 'post_max_size ' . ini_get('post_max_size')] : [$up, 'upload_max_filesize ' . ini_get('upload_max_filesize')];
 }
 
-/** Install a release zip (signature, newer version and every file checked by synapse_update) */
+/**
+ * Install a release zip (signature, newer version and every file checked by synapse_update). The database steps run
+ * on the next request, under the new code (finish_update): this request still has the old classes loaded.
+ */
 function install_package($RC, $file, $how)
 {
     @set_time_limit(300);
@@ -629,25 +633,68 @@ function install_package($RC, $file, $how)
     $rollback = INSTALL_PATH . 'db/rollback-v' . $from . '-' . gmdate('Ymd-His') . '.zip';
     $res = synapse_update::apply($pkg, INSTALL_PATH, $rollback);
     $pkg['zip']->close();
-    // database schema of the bundled Roundcube (no-op when nothing changed)
-    try {
-        \rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true]);
-    } catch (\Throwable $e) {
-        rcube::write_log('errors', synapse_core::log_safe('SynapseMail update: database schema update failed: ' . $e->getMessage()));
-    }
     $old = glob(INSTALL_PATH . 'db/rollback-v*.zip') ?: [];
     usort($old, static function ($a, $b) { return filemtime($b) <=> filemtime($a); });
     foreach (array_slice($old, 3) as $f) {
         @unlink($f); // keep the newest three rollback copies
     }
-    $history = json_decode((string) synapse_core::setting('update_history'), true) ?: [];
-    array_unshift($history, ['from' => $from, 'to' => $pkg['version'], 'time' => time(), 'how' => $how, 'changed' => $res['changed'], 'added' => $res['added'],
-        'rollback' => $res['rollback'] ? basename($res['rollback']) : null]);
-    synapse_core::set_setting('update_history', json_encode(array_slice($history, 0, 10)));
-    synapse_core::set_setting('update', '');
-    audit("installed SynapseMail {$pkg['version']} $how ({$res['changed']} files changed, {$res['added']} added)");
-    flash('ok', "SynapseMail {$pkg['version']} is installed: {$res['changed']} files changed, {$res['added']} added."
-        . ($res['rollback'] ? ' The replaced files are saved in db/' . basename($res['rollback']) . '.' : ''));
+    synapse_core::set_setting('update_finish', json_encode(['from' => $from, 'to' => $pkg['version'], 'how' => $how, 'time' => time(),
+        'changed' => $res['changed'], 'added' => $res['added'], 'removed' => $res['removed'], 'rollback' => $res['rollback'] ? basename($res['rollback']) : null]));
+    audit("installed the files of SynapseMail {$pkg['version']} $how ({$res['changed']} changed, {$res['added']} added, {$res['removed']} removed)");
+}
+
+/**
+ * Second half of an update (CORE-008), on the first panel request under the new code: Roundcube's schema update and
+ * SynapseMail's migrations (already run by ensure_schema at the start of this request). Success is reported only
+ * when both worked; otherwise the previous files are put back from the rollback copy and the error is shown.
+ */
+function finish_update($RC)
+{
+    $job = json_decode((string) synapse_core::setting('update_finish'), true);
+    if (!is_array($job) || empty($job['to'])) {
+        return;
+    }
+    synapse_core::set_setting('update_finish', '');
+    $error = null;
+    if (synapse_core::VERSION !== $job['to']) {
+        $error = 'the new files are not in use (this page still runs ' . synapse_core::VERSION . ')';
+    } else {
+        try {
+            if (!\rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true])) {
+                $error = 'the Roundcube database update did not finish (see logs/errors.log)';
+            }
+        } catch (\Throwable $e) {
+            $error = 'the Roundcube database update failed: ' . $e->getMessage();
+        }
+        $schema = json_decode((string) synapse_core::setting('schema_error'), true);
+        if ($error === null && ((int) synapse_core::setting('schema_version') < \synapse_schema::LATEST || $schema)) {
+            $error = 'the SynapseMail database update failed: ' . ($schema['error'] ?? 'unknown error');
+        }
+    }
+    if ($error === null) {
+        $history = json_decode((string) synapse_core::setting('update_history'), true) ?: [];
+        array_unshift($history, ['from' => $job['from'], 'to' => $job['to'], 'time' => $job['time'], 'how' => $job['how'], 'changed' => $job['changed'],
+            'added' => $job['added'], 'removed' => $job['removed'] ?? 0, 'rollback' => $job['rollback']]);
+        synapse_core::set_setting('update_history', json_encode(array_slice($history, 0, 10)));
+        synapse_core::set_setting('update', '');
+        audit("SynapseMail {$job['to']} is installed and its database is up to date");
+        flash('ok', "SynapseMail {$job['to']} is installed: {$job['changed']} files changed, {$job['added']} added, " . ($job['removed'] ?? 0) . ' removed.'
+            . ($job['rollback'] ? ' The replaced files are saved in db/' . $job['rollback'] . '.' : ''));
+
+        return;
+    }
+    $restored = 0;
+    if (!empty($job['rollback'])) {
+        try {
+            $restored = synapse_update::rollback(INSTALL_PATH, INSTALL_PATH . 'db/' . basename($job['rollback']));
+        } catch (RuntimeException $e) {
+            $error .= '; the rollback failed too: ' . $e->getMessage();
+        }
+    }
+    audit("update to {$job['to']} stopped: {$error}; {$restored} files put back");
+    rcube::write_log('errors', synapse_core::log_safe("SynapseMail update to {$job['to']} stopped: {$error}"));
+    flash('fail', "The update to {$job['to']} did not finish: {$error}. The previous files were put back ({$restored}), so {$job['from']} keeps running."
+        . ' New database tables, if any, stay; the database copy from before is in db/ (before-migrate-*.db).');
 }
 
 /** Authenticator code of the signed-in admin (each code once) */
@@ -667,7 +714,7 @@ function update_status($RC, $fresh = false)
     $url = update_url($RC);
     $last = json_decode((string) synapse_core::setting('update'), true);
     if ($fresh || !$last || time() - $last['time'] > 86400 || ($last['url'] ?? null) !== $url) {
-        $last = synapse_update::check($url, synapse_core::VERSION) + ['time' => time(), 'url' => $url];
+        $last = update_check($url) + ['time' => time(), 'url' => $url];
         synapse_core::set_setting('update', json_encode($last));
     }
     $when = ' · checked ' . gmdate('Y-m-d H:i', $last['time']) . ' UTC';
@@ -675,11 +722,26 @@ function update_status($RC, $fresh = false)
         return ['pending', 'Updates', $last['error'] . $when, 'N/A'];
     }
     $m = $last['latest'];
+    if (!empty($last['stale'])) {
+        return ['warn', 'Updates', 'The update server\'s signed release list expired on ' . ($m['expires'] ?? '?') . ': a newer release may be held back. Check github.com/xcodz/SynapseMail/releases.' . $when, 'CHECK'];
+    }
     if (!$last['newer'] || version_compare($m['version'], synapse_core::VERSION, '<=')) {
         return ['pass', 'Updates', 'Up to date (latest signed release ' . $m['version'] . ')' . $when, 'OK'];
     }
 
     return ['warn', 'Update available: SynapseMail ' . $m['version'], 'Signed release from ' . ($m['released'] ?? 'the update server') . '. Install it under Updates.', 'NEW'];
+}
+
+/** Update check that refuses a release list older than one seen before (CORE-009), and remembers the newest */
+function update_check($url)
+{
+    $seen = (string) synapse_core::setting('update_seen') ?: null;
+    $st = synapse_update::check($url, synapse_core::VERSION, $seen);
+    if (!empty($st['latest']['version']) && ($seen === null || version_compare($st['latest']['version'], $seen, '>'))) {
+        synapse_core::set_setting('update_seen', $st['latest']['version']);
+    }
+
+    return $st;
 }
 
 /* ---------------- health ---------------- */

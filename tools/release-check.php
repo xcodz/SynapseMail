@@ -427,7 +427,8 @@ case 'sign-files':
             $files[$rel] = hash_file('sha256', "$dir/$rel");
         }
     }
-    $m = json_encode(['product' => 'SynapseMail', 'version' => $v, 'released' => $date, 'notes' => $notes, 'files' => $files],
+    // "type" keeps a signature on this list from being taken for another kind of signed document (CORE-009)
+    $m = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-package', 'version' => $v, 'released' => $date, 'notes' => $notes, 'files' => $files],
         JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
     file_put_contents("$dir/SYNAPSEMAIL-RELEASE.json", $m);
     file_put_contents("$dir/SYNAPSEMAIL-RELEASE.sig", base64_encode(sodium_crypto_sign_detached($m, $key)) . "\n");
@@ -437,8 +438,9 @@ case 'sign-files':
 case 'sign-repo':
     [$out, $v, $date, $zipfile, $url, $notes, $keyfile] = array_pad($a, 7, '');
     $key = secret_key($keyfile);
-    $m = json_encode(['product' => 'SynapseMail', 'edition' => 'portable', 'version' => $v, 'released' => $date,
-        'url' => $url, 'sha256' => hash_file('sha256', $zipfile), 'size' => filesize($zipfile), 'notes' => $notes], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n";
+    // "expires": after this date installs warn that the update server may be holding back a newer release (CORE-009)
+    $m = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-release', 'edition' => 'portable', 'version' => $v, 'released' => $date,
+        'expires' => gmdate('Y-m-d', (strtotime($date) ?: time()) + 180 * 86400), 'url' => $url, 'sha256' => hash_file('sha256', $zipfile), 'size' => filesize($zipfile), 'notes' => $notes], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n";
     file_put_contents("$out/release.json", $m);
     file_put_contents("$out/release.json.sig", base64_encode(sodium_crypto_sign_detached($m, $key)) . "\n");
     break;

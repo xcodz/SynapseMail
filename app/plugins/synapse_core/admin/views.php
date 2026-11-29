@@ -561,7 +561,7 @@ function view_updates($RC, $A)
     $rows = '';
     foreach ($history as $u) {
         $rows .= '<tr><td class="adm-num">' . h(gmdate('M j, Y H:i', (int) $u['time'])) . '</td><td>' . h($u['from']) . ' → <b>' . h($u['to']) . '</b></td><td>' . h($u['how']) . '</td>'
-            . '<td class="adm-num">' . (int) $u['changed'] . ' changed, ' . (int) $u['added'] . ' new</td><td class="adm-mono">' . h($u['rollback'] ? 'db/' . $u['rollback'] : '') . '</td></tr>';
+            . '<td class="adm-num">' . (int) $u['changed'] . ' changed, ' . (int) $u['added'] . ' new' . (!empty($u['removed']) ? ', ' . (int) $u['removed'] . ' removed' : '') . '</td><td class="adm-mono">' . h($u['rollback'] ? 'db/' . $u['rollback'] : '') . '</td></tr>';
     }
     $past = section('History', 'To go back, extract the rollback zip over the SynapseMail folder in File Manager and delete the files listed in its ROLLBACK-NEW-FILES.txt. The newest three are kept.',
         $rows ? '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th scope="col" class="adm-num">Date (UTC)</th><th scope="col">Version</th><th scope="col">Source</th><th scope="col" class="adm-num">Files</th><th scope="col">Rollback copy</th></tr></thead><tbody>' . $rows . '</tbody></table></div>'
