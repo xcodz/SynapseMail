@@ -1217,4 +1217,13 @@ $check(strpos($tasks_src, "if (PHP_SAPI !== 'cli') {") !== false && strpos($task
     && count(array_intersect(['schema', 'cache', 'events', 'devices', 'sessions', 'update_check'], array_map(static function ($m) { return $m; }, preg_match_all("/^    '([a-z_]+)' => \[\d+,/m", $tasks_src, $tm) ? $tm[1] : []))) === 6,
     'tasks: command line only, one run at a time, time budgets, heartbeat; schema, purges and the update check');
 
+// docs and requirements match the code (4.0 review, section 3); Roundcube's schema is updated after a manual update
+$core_d = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$inst_d = (string) file_get_contents(__DIR__ . '/../installer/installer.php');
+$check(strpos($core_d, "self::ensure_schema();\n        self::ensure_roundcube_schema();") !== false && strpos($core_d, "self::set_setting('roundcube_version', RCMAIL_VERSION);") !== false
+    && strpos($inst_d, "'sodium' => 'Signed updates from the admin panel'") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../../../public_html/.htaccess'), 'static.php/skins/synapse/assets/synapse-cyber-logo.svg') !== false
+    && is_file(__DIR__ . '/../../../skins/synapse/assets/synapse-cyber-logo.svg'),
+    'manual updates also update Roundcube\'s database; the installer checks sodium; the favicon address exists');
+
 exit($fail ? 1 : 0);

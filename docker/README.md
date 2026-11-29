@@ -130,7 +130,7 @@ container updates the database schema when a new version needs it. The image fil
 | `config/` | `synapse.inc.php` (settings and keys), `installed.lock`, `ADMIN-URL.txt`; the other files come from the image on every start |
 | `db/` | `synapsemail.db` (users, settings, admin account, 2FA) |
 | `logs/` | SynapseMail logs (also in **Admin › Logs**) |
-| `temp/` | sessions and temporary files |
+| `temp/` | temporary files (sessions are in the database) |
 
 Back up with **Admin › Backup** (an encrypted file of the database and settings), or copy the volume while the
 container is stopped:

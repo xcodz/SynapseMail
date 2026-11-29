@@ -591,7 +591,7 @@ function env_checks($root, $https, $panel = 'plain')
     foreach (['pdo_sqlite' => 'SQLite database', 'intl' => 'Internationalization', 'mbstring' => 'Multibyte strings', 'openssl' => 'Encryption (TLS)', 'dom' => 'HTML processing', 'xml' => 'XML', 'json' => 'JSON', 'session' => 'Sessions', 'ctype' => 'Character types', 'filter' => 'Input filtering'] as $ext => $label) {
         $add(extension_loaded($ext) ? 'pass' : 'fail', $label, 'PHP extension ' . $ext, 'ext', $ext);
     }
-    foreach (['fileinfo' => 'File type detection', 'zip' => 'Download attachments as zip', 'gd' => 'Image thumbnails'] as $ext => $label) {
+    foreach (['sodium' => 'Signed updates from the admin panel', 'fileinfo' => 'File type detection', 'zip' => 'Updates from the admin panel, attachments as zip', 'gd' => 'Image thumbnails'] as $ext => $label) {
         $add(extension_loaded($ext) ? 'pass' : 'warn', $label, 'Optional PHP extension ' . $ext, 'ext', $ext);
     }
     foreach (['config', 'db', 'temp', 'logs'] as $dir) {

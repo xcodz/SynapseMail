@@ -2,7 +2,7 @@
 
 <IfModule mod_rewrite.c>
 RewriteEngine On
-RewriteRule ^favicon\.ico$ static.php/skins/synapse/images/favicon.ico
+RewriteRule ^favicon\.ico$ static.php/skins/synapse/assets/synapse-cyber-logo.svg
 # SynapseMail admin panel at a secret address: admin/<key> (admin.php checks the key)
 RewriteRule ^admin(?:/([a-z0-9-]*))?/?$ admin.php?k=$1 [L,QSA]
 </IfModule>

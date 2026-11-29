@@ -1,4 +1,4 @@
-SynapseMail v2.19: cPanel install
+SynapseMail 3.6: cPanel install
 =================================
 
 New install
@@ -33,7 +33,8 @@ Run the installer again
   config/synapse.inc.php in File Manager to run it again (mailbox data on the mail server is
   never touched; SynapseMail settings in db/ are kept).
 
-Requirements: PHP 8.1+ with pdo_sqlite, intl, mbstring, openssl (standard on cPanel).
+Requirements: PHP 8.1+ with pdo_sqlite, intl, mbstring, openssl, dom, xml, json, session, ctype and filter
+(standard on cPanel); sodium and zip for updates from the admin panel; fileinfo and gd recommended.
 No database server is needed (SQLite file in db/, protected from the web).
 
 Security (Settings > Security > Passcode & sign-in)
@@ -96,7 +97,8 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
     are kept. Uploads are limited by PHP's upload_max_filesize.
   - Logs: security events, errors, password changes and sign-ins (newest first).
   - Admin account: change the admin password, create new recovery codes.
-  - Updates: checks the signed release manifest once a day (default server
+  - Updates: checks the signed release manifest when an admin opens Overview and the last check is older
+    than a day, or daily through the scheduled tasks (default server
     https://repo.synapsecyber.io/synapsemail/release.json, can be changed on the Updates page).
     "Install" downloads the new version; "Upload and install" takes the release zip. Both need your
     authenticator code. The zip must be signed by SynapseCyber: the signature, the version and every file
@@ -138,8 +140,9 @@ Sign-in protection
 
 Privacy and security headers
   No external requests: icons, animation and fonts are bundled (skins/synapse/vendor).
-  Every page is sent with a Content-Security-Policy that only allows this site's own scripts,
-  connections, frames and forms, plus nosniff, same-origin referrer and a restrictive permissions policy.
+  Every page is sent with a Content-Security-Policy: scripts, connections, frames and forms only from this
+  site (Roundcube needs inline scripts, so 'unsafe-inline' and 'unsafe-eval' are allowed for scripts),
+  remote images only over https, plus nosniff, a same-origin referrer and a restrictive permissions policy.
   HSTS is not set by SynapseMail (it would apply to your whole website); enable it in your hosting
   panel if your entire domain is HTTPS-only.
 

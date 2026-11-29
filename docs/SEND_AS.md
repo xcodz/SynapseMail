@@ -56,7 +56,7 @@ which one, with **Back to all inboxes**, and new mail and replies come from that
 their own copy of sent mail, so SynapseMail does not add a second one there.
 
 - Only **IMAP over TLS on port 993** is used, the certificate is checked and private networks are blocked.
-- Settings, contacts and filters always belong to your own account.
+- Settings and contacts always belong to your own account.
 - In All inboxes, an inbox that cannot be reached is left out of the list and a message says which one.
   Search there covers your own mailbox; open one address from the menu to search its mail.
 - If the password of that inbox changes, SynapseMail returns to your own inbox and tells you. Enter the new password
@@ -89,7 +89,7 @@ Your Microsoft 365 admin can turn it on again for a mailbox. OAuth sign-in is pl
 - **No private networks:** server names that point to private, local, link-local, CGNAT or cloud metadata
   addresses are refused (also inside IPv6), only mail ports are allowed, and SynapseMail connects to the checked IP
   address (no DNS rebinding). Administrators of company networks can allow local servers in the admin panel.
-- **Limits per user:** 20 settings lookups, 10 server tests and 5 code mails in 15 minutes; 5 wrong codes start the
+- **Limits per user:** 30 settings lookups, 15 failed server tests and 5 code mails in 15 minutes; 5 wrong codes start the
   wizard again.
 - An address of another domain can only use **its own server**. "Send through this mail server" is only for the
   user's domain and the domains the admin lists, so SynapseMail never sends mail that fails DMARC.

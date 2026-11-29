@@ -99,6 +99,7 @@ class synapse_core extends rcube_plugin
         $this->security_headers();
         self::recover_update();
         self::ensure_schema();
+        self::ensure_roundcube_schema();
         self::ensure_keys();
         $this->init_session_lifetime($rcmail);
 
@@ -1317,6 +1318,38 @@ class synapse_core extends rcube_plugin
         }
 
         return $res;
+    }
+
+    /**
+     * Roundcube's own database update after a manual update (extracting the zip over the install): runs once when the
+     * bundled Roundcube version changes, like the admin panel's update and the Docker start do. A failure is logged and
+     * tried again after 5 minutes.
+     */
+    public static function ensure_roundcube_schema()
+    {
+        static $done = false;
+        if ($done || !defined('RCMAIL_VERSION') || self::setting('roundcube_version') === RCMAIL_VERSION) {
+            return null;
+        }
+        $done = true;
+        $err = json_decode((string) self::setting('roundcube_schema_error'), true);
+        if (is_array($err) && (int) ($err['time'] ?? 0) > time() - 300) {
+            return false;
+        }
+        try {
+            $ok = (bool) \rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true]);
+        } catch (\Throwable $e) {
+            $ok = false;
+        }
+        if ($ok) {
+            self::set_setting('roundcube_version', RCMAIL_VERSION);
+            self::set_setting('roundcube_schema_error', '');
+        } else {
+            self::set_setting('roundcube_schema_error', json_encode(['time' => time(), 'version' => RCMAIL_VERSION]));
+            rcube::write_log('errors', 'SynapseMail: the Roundcube database update for ' . RCMAIL_VERSION . ' did not finish');
+        }
+
+        return $ok;
     }
 
     /** @var array|null synapse_settings rows of this request (loaded on first use) */

@@ -272,7 +272,7 @@ popular mail providers (App Passwords supported). 📖 [Send As guide](docs/SEND
 
 ## 📱 Made for phones too
 
-SynapseMail has **separate layouts for desktop, tablet and phone**, not a desktop page made smaller.
+SynapseMail has **one responsive layout built for desktop, tablet and phone**, not a desktop page made smaller.
 
 - 👆 Big touch targets and simple navigation on small screens
 - 📨 Read, write, search and manage folders on the phone
@@ -366,7 +366,7 @@ HTTPS, backups and updates: [Docker guide](docker/README.md).
 
 | Needed | Details |
 |---|---|
-| 🐘 PHP | 8.1 or newer, with `pdo_sqlite`, `intl`, `mbstring`, `openssl`, `dom` and `xml` |
+| 🐘 PHP | 8.1 or newer, with `pdo_sqlite`, `intl`, `mbstring`, `openssl`, `dom`, `xml`, `json`, `session`, `ctype` and `filter` (standard on cPanel); `sodium` and `zip` for updates from the admin panel, `fileinfo` and `gd` recommended |
 | 📮 Mail server | any IMAP + SMTP server |
 | 🗄️ Database | not needed: SynapseMail uses SQLite (one file) |
 | 🔒 HTTPS | strongly recommended (free with Let's Encrypt or AutoSSL) |

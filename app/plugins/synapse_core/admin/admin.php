@@ -676,6 +676,8 @@ function finish_update($RC)
         try {
             if (!\rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true])) {
                 $error = 'the Roundcube database update did not finish (see logs/errors.log)';
+            } else {
+                synapse_core::set_setting('roundcube_version', RCMAIL_VERSION);
             }
         } catch (\Throwable $e) {
             $error = 'the Roundcube database update failed: ' . $e->getMessage();
