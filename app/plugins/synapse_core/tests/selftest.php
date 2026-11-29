@@ -1156,4 +1156,22 @@ $check(synapse_capabilities::host('ssl://mail.example.com:993') === 'mail.exampl
     && synapse_capabilities::needed_by('zip') === ['updates'] && synapse_capabilities::needed_by('gd') === [],
     'capabilities: the mail server host is read from the setting; each capability names the features that need it');
 
+// CORE-011: the user's own sessions and "sign out everywhere else"
+$core11 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$dev11 = (string) file_get_contents(__DIR__ . '/../lib/synapse_devices.php');
+$ui11 = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js');
+$lang11 = true;
+foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
+    $labels = [];
+    include __DIR__ . "/../localization/$l.inc";
+    foreach (['sessions_caps', 'sessions_intro', 'session_current', 'session_unknown', 'session_lastactive', 'session_end', 'session_endothers', 'session_ended'] as $k) {
+        $lang11 = $lang11 && !empty($labels[$k]);
+    }
+}
+$check($lang11 && preg_match('/function action_session_end\(\)\s*\{\s*\$this->require_post\(\);/', $core11) === 1
+    && strpos($core11, "'device-remove', 'session-end'] as \$action") !== false
+    && strpos($dev11, "(string) \$sid !== (string) \$current_sid && hash_equals(self::session_ref(\$sid), (string) \$ref)") !== false
+    && strpos($dev11, "synapse_secret::purpose_key('session-ref')") !== false && strpos($ui11, 'function sessionsCard()') !== false,
+    'sessions: listed by a keyed short id (never the session id), ended one by one or all others, never this one; three languages');
+
 exit($fail ? 1 : 0);

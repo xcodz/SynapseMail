@@ -1689,8 +1689,20 @@ var UI = (function () {
         + '<p>' + esc(remembered ? t('remembered_text', { days: st.remember_days, date: fmtDate(st.remembered_until) })
           : t('notremembered_text', { days: st.remember_days })) + '</p></section>'
         + devicesCard()
+        + sessionsCard()
         + '</div>';
       app.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { wizard(b.dataset.go); }); });
+      app.querySelectorAll('[data-session], [data-session-others]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('session-end', b.dataset.sessionOthers ? { _others: '1' } : { _id: b.dataset.session }, token).then(function (res) {
+            if (!res.ok) { b.disabled = false; return; }
+            st.sessions = res.sessions || [];
+            toast(t('session_ended'));
+            overview();
+          }).catch(function () { b.disabled = false; });
+        });
+      });
       app.querySelectorAll('[data-device], [data-device-others]').forEach(function (b) {
         b.addEventListener('click', function () {
           b.disabled = true;
@@ -1715,6 +1727,19 @@ var UI = (function () {
             + '<button class="ghost-btn danger" type="button" data-device="' + esc(d.id) + '">' + esc(t('device_remove')) + '</button></li>';
         }).join('') + '</ul>' : '')
         + (others > 1 ? '<div class="sec-actions"><button class="ghost-btn danger" type="button" data-device-others="1">' + esc(t('device_removeothers')) + '</button></div>' : '')
+        + '</section>';
+    }
+    // signed-in sessions (CORE-011): this one, and any other browser that is signed in; each can be signed out
+    function sessionsCard() {
+      var list = st.sessions || [], others = list.filter(function (x) { return !x.current; }).length;
+      return '<section class="sec-card"><div class="sec-card-head"><i data-lucide="monitor-smartphone"></i><div><span>' + esc(t('sessions_caps')) + '</span><b>' + list.length + '</b></div></div>'
+        + '<p>' + esc(t('sessions_intro')) + '</p>'
+        + (list.length ? '<ul class="sec-devices">' + list.map(function (x) {
+          return '<li><div><b>' + esc(x.label || t('session_unknown')) + (x.current ? ' · ' + esc(t('session_current')) : '') + '</b><small>'
+            + esc(t('session_lastactive', { date: x.seen ? fmtDate(x.seen) : '?' })) + (x.ip ? ' · ' + esc(x.ip) : '') + '</small></div>'
+            + (x.current ? '' : '<button class="ghost-btn danger" type="button" data-session="' + esc(x.id) + '">' + esc(t('session_end')) + '</button>') + '</li>';
+        }).join('') + '</ul>' : '')
+        + (others > 0 ? '<div class="sec-actions"><button class="ghost-btn danger" type="button" data-session-others="1">' + esc(t('session_endothers')) + '</button></div>' : '')
         + '</section>';
     }
     // confirm it's you (mailbox password, or an authenticator code when 2FA is on) before a first passcode or

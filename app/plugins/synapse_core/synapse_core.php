@@ -101,7 +101,7 @@ class synapse_core extends rcube_plugin
         $this->init_session_lifetime($rcmail);
 
         foreach (['gate', 'pin-status', 'pin-verify', 'pin-forgot', 'pin-save', 'pin-remove', 'pin-prompt', 'security', 'appearance',
-            'otp-verify', 'otp-enroll', 'otp-recovery', 'otp-disable', 'stepup', 'device-remove'] as $action) {
+            'otp-verify', 'otp-enroll', 'otp-recovery', 'otp-disable', 'stepup', 'device-remove', 'session-end'] as $action) {
             $this->register_action('plugin.synapse-' . $action, [$this, 'action_' . str_replace('-', '_', $action)]);
         }
         require_once __DIR__ . '/lib/synapse_sendas.php';
@@ -229,7 +229,9 @@ class synapse_core extends rcube_plugin
             $this->rl_login_taken = null;
         }
         $this->rl_clear('uip', mb_strtolower((string) $rcmail->get_user_name()) . '|' . rcube_utils::remote_addr());
-        self::event('signin', 'signed in with the password (' . synapse_devices::label($_SERVER['HTTP_USER_AGENT'] ?? '') . ')');
+        $_SESSION['synapse_label'] = synapse_devices::label($_SERVER['HTTP_USER_AGENT'] ?? '');
+        $_SESSION['synapse_seen'] = time();
+        self::event('signin', 'signed in with the password (' . $_SESSION['synapse_label'] . ')');
 
         if (rcube_utils::get_input_string('_remember', rcube_utils::INPUT_POST) === '1') {
             $_SESSION['synapse_remember'] = time() + self::REMEMBER_SECONDS;
@@ -279,6 +281,10 @@ class synapse_core extends rcube_plugin
         // any other action under _task=login would skip core's auth cookie check and this gate
         if ($args['task'] === 'login') {
             $args['task'] = 'mail';
+        }
+        // last activity for Settings > Security > sessions (written at most once a minute)
+        if ((int) ($_SESSION['synapse_seen'] ?? 0) < time() - 60) {
+            $_SESSION['synapse_seen'] = time();
         }
         // a session from before the cipher change (3.6) or with a damaged password: sign in again, cleanly, instead
         // of failing at the mail server
@@ -437,6 +443,7 @@ class synapse_core extends rcube_plugin
             'set_at' => $pin['set_at'] ?? null,
             'remembered_until' => $_SESSION['synapse_remember'] ?? null,
             'devices' => synapse_devices::rows($rcmail->get_dbh(), $rcmail->user->ID),
+            'sessions' => synapse_devices::user_sessions($rcmail->get_dbh(), $rcmail->user->ID, session_id()),
             'remember_days' => self::REMEMBER_SECONDS / 86400,
             'stepup_until' => synapse_gate::stepup_valid($_SESSION['synapse_stepup_until'] ?? 0, time()) ? (int) $_SESSION['synapse_stepup_until'] : 0,
             'otp' => [
@@ -535,6 +542,20 @@ class synapse_core extends rcube_plugin
         synapse_devices::remove(rcmail::get_instance()->get_dbh(), rcmail::get_instance()->user->ID);
         self::event('passcode', 'passcode removed');
         $this->json(['ok' => true]);
+    }
+
+    /** Settings: sign out one other session (_id), or every session but this one (_others=1) (CORE-011) */
+    public function action_session_end()
+    {
+        $this->require_post();
+        $rcmail = rcmail::get_instance();
+        $db = $rcmail->get_dbh();
+        $uid = $rcmail->user->ID;
+        $n = rcube_utils::get_input_string('_others', rcube_utils::INPUT_POST) === '1'
+            ? synapse_devices::end_sessions($db, $uid, session_id())
+            : synapse_devices::end_session($db, $uid, rcube_utils::get_input_string('_id', rcube_utils::INPUT_POST), session_id());
+        self::security_log("sessions: {$n} signed out by " . $rcmail->get_user_name(), 'device');
+        $this->json(['ok' => true, 'ended' => $n, 'sessions' => synapse_devices::user_sessions($db, $uid, session_id())]);
     }
 
     /** Settings: remove one trusted device (_id), or all but this browser (_others=1) */

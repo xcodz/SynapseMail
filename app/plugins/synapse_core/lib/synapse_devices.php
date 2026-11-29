@@ -142,6 +142,51 @@ class synapse_devices
         return $n;
     }
 
+    /**
+     * The user's live sessions for Settings (CORE-011): short id (keyed hash, never the session id), browser label,
+     * address, last activity, and whether it is this browser's session
+     */
+    public static function user_sessions($db, $uid, $current_sid)
+    {
+        $res = $db->query('SELECT `sess_id`, `ip`, `vars` FROM ' . $db->table_name('session', true) . ' WHERE `expires_at` > ' . $db->now());
+        $out = [];
+        while ($res && ($r = $db->fetch_assoc($res))) {
+            $vars = (string) base64_decode($r['vars']);
+            if (!preg_match('/(?:^|;|\})user_id\|i:(\d+);/', $vars, $m) || (int) $m[1] !== (int) $uid) {
+                continue;
+            }
+            $label = preg_match('/synapse_label\|s:\d+:"([^"]{0,120})";/', $vars, $l) ? $l[1] : '';
+            $seen = preg_match('/synapse_seen\|i:(\d+);/', $vars, $s) ? (int) $s[1] : 0;
+            $out[] = ['id' => self::session_ref($r['sess_id']), 'label' => $label, 'ip' => (string) $r['ip'], 'seen' => $seen,
+                'current' => (string) $r['sess_id'] === (string) $current_sid];
+        }
+        usort($out, static function ($a, $b) { return [$b['current'], $b['seen']] <=> [$a['current'], $a['seen']]; });
+
+        return $out;
+    }
+
+    /** Ends one of the user's other sessions by its short id; never this browser's own session */
+    public static function end_session($db, $uid, $ref, $current_sid)
+    {
+        if (!preg_match('/^[0-9a-f]{12}$/', (string) $ref)) {
+            return 0;
+        }
+        foreach (self::sessions($db) as $sid => $owner) {
+            if ($owner === (int) $uid && (string) $sid !== (string) $current_sid && hash_equals(self::session_ref($sid), (string) $ref)) {
+                $db->query('DELETE FROM ' . $db->table_name('session', true) . ' WHERE `sess_id` = ?', $sid);
+
+                return 1;
+            }
+        }
+
+        return 0;
+    }
+
+    private static function session_ref($sid)
+    {
+        return substr(hash_hmac('sha256', (string) $sid, synapse_secret::purpose_key('session-ref')), 0, 12);
+    }
+
     /** "Firefox on Windows": enough to tell one's own devices apart, nothing more */
     public static function label($ua)
     {
