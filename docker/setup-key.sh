@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes the installer's ownership code into /data/setup.key:
 #   docker exec synapsemail setup-key SM-XXXX-XXXX-XXXX
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
 code=$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')
 if ! printf '%s' "$code" | grep -Eqx 'SM-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}' || [ "$code" = SM-XXXX-XXXX-XXXX ]; then

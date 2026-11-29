@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # SynapseMail release build.
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds one commit (default HEAD) into dist/:
 #   dist/SynapseMail_v<V>.zip                      the portable (full tree) package
@@ -70,7 +70,10 @@ sed "1s/.*/SynapseMail v$V: install/" "$APP/INSTALL-SYNAPSEMAIL.txt" >"$OUT/INST
 cp "$SNAP/README.md" "$OUT/README.md"
 cp "$SNAP/SECURITY.md" "$OUT/SECURITY.md"
 cp "$SNAP/CHANGELOG.md" "$OUT/CHANGELOG-SYNAPSEMAIL.md"
-cp "$SNAP/LICENSE-SYNAPSEMAIL.txt" "$OUT/LICENSE-SYNAPSEMAIL.txt"
+# licence and notice files at the package root (GPL-3.0-or-later: the licence text travels with every copy)
+for doc in LICENSE LICENSE-ADDITIONAL-PERMISSION.md COPYRIGHT.md NOTICE.md CREDITS.md THIRD-PARTY-LICENSES.md TRADEMARK.md; do
+  cp "$SNAP/$doc" "$OUT/$doc"
+done
 
 # 3. and 4. file lists and reject classes, before anything is signed
 "$PHP" "$RL_CHECK" package "$OUT" "$APP/SYNAPSEMAIL-FILES.txt" "$SNAP/tools/roundcube-files.txt" || die "package check failed"

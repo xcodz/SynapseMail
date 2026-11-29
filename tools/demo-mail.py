@@ -1,5 +1,5 @@
 # SynapseMail demo mailbox generator.
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: python3 tools/demo-mail.py app/plugins/synapse_demo/mail   (needs Pillow)
 # Writes the demo mailbox (.eml files) for plugins/synapse_demo/mail/<folder>/.
 # Dates are placeholders (@@<minutes ago>) that the demo storage turns into real dates relative to "now".

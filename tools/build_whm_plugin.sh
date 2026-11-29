@@ -11,7 +11,7 @@
 # signing; the archive is deterministic (sorted, the commit's time, root-owned, fixed modes, no gzip time).
 # Env: COMMIT, DEV, LEAK_PATTERNS, SIGNING_KEY, TEST_SIGNING_KEY, DIST (see tools/release-lib.sh).
 # A DEV build goes to dist/whm-plugin-only-dev/ and is never signed.
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/release-lib.sh

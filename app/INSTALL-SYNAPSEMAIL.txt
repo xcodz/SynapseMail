@@ -147,8 +147,9 @@ Privacy and security headers
   HSTS is not set by SynapseMail (it would apply to your whole website); enable it in your hosting
   panel if your entire domain is HTTPS-only.
 
-License: SynapseMail is licensed under CC BY-NC-ND 4.0 (see LICENSE-SYNAPSEMAIL.txt).
-Free to use and share with attribution; no modification or resale.
+License: SynapseMail is free software under the GNU General Public License v3.0 or later (see LICENSE and
+LICENSE-ADDITIONAL-PERMISSION.md). It comes with ABSOLUTELY NO WARRANTY. Third-party parts keep their own
+licences (THIRD-PARTY-LICENSES.md). Notices: NOTICE.md, COPYRIGHT.md. Names and logos: TRADEMARK.md.
 
 Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (milad.io).
 Core: Roundcube Webmail 1.7.7 (GPL-3.0).

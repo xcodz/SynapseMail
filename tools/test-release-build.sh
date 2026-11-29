@@ -5,7 +5,7 @@
 # patterns and a throwaway HOME, so the real release key and pattern files are never read.
 #   tools/test-release-build.sh        (PHP=/path/to/php to pick the interpreter)
 # Uncommitted changes of this checkout are applied to the clone, so the tests cover the files as they are now.
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD

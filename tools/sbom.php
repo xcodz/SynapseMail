@@ -2,13 +2,15 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // Software bill of materials (CycloneDX 1.5 JSON) for a release (CORE-015c), from the sources the release is built
@@ -39,10 +41,13 @@ $rc = preg_match('/Roundcube Webmail ([0-9.]+)/', (string) @file_get_contents("$
 $add('roundcube-webmail', $rc, 'GPL-3.0-or-later', 'application');
 $lock = json_decode((string) @file_get_contents("$root/app/composer.lock"), true);
 foreach ((array) ($lock['packages'] ?? []) as $p) {
-    $add((string) $p['name'], ltrim((string) ($p['version'] ?? ''), 'v'), implode(' OR ', (array) ($p['license'] ?? ['unknown'])), 'library', 'composer');
+    // composer.lock keeps deprecated or plain licence names; the SPDX ids below were checked against each package's files
+    $spdx = ['GPL-3.0+' => 'GPL-3.0-or-later', 'GPL-2.0' => 'GPL-2.0-only', 'LGPL-2.1' => 'LGPL-2.1-or-later', 'LGPL-3.0' => 'LGPL-3.0-only', 'PHP License' => 'PHP-2.02'];
+    $add((string) $p['name'], ltrim((string) ($p['version'] ?? ''), 'v'), implode(' OR ', array_map(static function ($l) use ($spdx) { return $spdx[$l] ?? $l; }, (array) ($p['license'] ?? ['unknown']))), 'library', 'composer');
 }
 $npm = json_decode((string) @file_get_contents("$root/editor/package-lock.json"), true);
 $add('lexical', $npm['packages']['node_modules/lexical']['version'] ?? '', 'MIT', 'library', 'npm');
+$add('@preact/signals-core', $npm['packages']['node_modules/@preact/signals-core']['version'] ?? '', 'MIT', 'library', 'npm');
 $head = static function ($file, $re) use ($root) {
     return preg_match($re, (string) @file_get_contents("$root/$file", false, null, 0, 2000), $m) ? $m[1] : '';
 };
@@ -55,6 +60,24 @@ $fontsource = $head('app/skins/synapse/vendor/fonts.css', '/Fontsource ([0-9.]+)
 foreach (['Inter', 'IBM Plex Mono', 'Barlow Condensed'] as $font) {
     $add($font, $fontsource !== '' ? 'fontsource-' . $fontsource : '', 'OFL-1.1', 'file', 'font');
 }
+// shipped with Roundcube (core, bundled plugins, Elastic skin); versions from their banners, else the Roundcube release
+$ver = static function ($file, $re) use ($root, $rc) {
+    return preg_match($re, (string) @file_get_contents("$root/app/$file"), $m) ? implode('.', array_slice($m, 1)) : 'roundcube-' . $rc;
+};
+$add('jquery', $ver('program/js/jquery.min.js', '/jQuery - v([0-9.]+)/'), 'MIT');
+$add('tinymce', $ver('program/js/tinymce/tinymce.min.js', '/majorVersion:"(\\d+)",minorVersion:"([0-9.]+)"/'), 'LGPL-2.1-only');
+$add('jquery-ui', $ver('plugins/jqueryui/js/jquery-ui.min.js', '/jQuery UI - v([0-9.]+)/'), 'MIT');
+$add('jquery-minicolors', $ver('plugins/jqueryui/js/jquery.minicolors.min.js', '/MiniColors v([0-9.]+)/'), 'MIT');
+$add('jquery-tagedit', $ver('plugins/jqueryui/js/jquery.tagedit.js', '/Tagedit v([0-9.]+)/'), 'MIT');
+$add('codemirror', $ver('plugins/managesieve/codemirror/lib/codemirror.js', '/CodeMirror.version = "([0-9.]+)"/'), 'MIT');
+$add('openpgp', $ver('plugins/enigma/openpgp.min.js', '/OpenPGP.js - v([0-9.]+)/'), 'LGPL-3.0-or-later');
+$add('roundcube-markdown-editor-bundle', 'roundcube-' . $rc, 'MIT AND BSD-2-Clause');
+$add('roundcube-skin-elastic', $rc, 'CC-BY-SA-3.0');
+$add('bootstrap', $ver('skins/elastic/deps/bootstrap.min.css', '/Bootstrap v([0-9.]+)/'), 'MIT');
+$add('less', $ver('skins/elastic/deps/less.min.js', '/LessJS - v([0-9.]+)/'), 'Apache-2.0');
+$add('Font Awesome Free fonts', '5.9.0', 'OFL-1.1', 'file', 'font');
+$add('Roboto', 'v29', 'Apache-2.0', 'file', 'font');
+$add('composer-autoloader', 'roundcube-' . $rc, 'MIT');
 usort($components, static function ($a, $b) { return strcmp($a['bom-ref'], $b['bom-ref']); });
 
 // a name-based (version 5 style) UUID from the release version: 8-4-4-4-12, with the version and variant bits set
@@ -68,7 +91,7 @@ $bom = [
     'version' => 1,
     'metadata' => [
         'component' => ['type' => 'application', 'name' => 'SynapseMail', 'version' => $version, 'bom-ref' => 'synapsemail@' . $version,
-            'licenses' => [['license' => ['id' => 'CC-BY-NC-ND-4.0']]], 'supplier' => ['name' => 'SynapseCyber.io']],
+            'licenses' => [['license' => ['id' => 'GPL-3.0-or-later']]], 'supplier' => ['name' => 'SynapseCyber.io']],
     ],
     'components' => $components,
 ];

@@ -2,12 +2,14 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // Checks an unpacked SynapseMail release before it goes into the image, like the in-panel updater does:

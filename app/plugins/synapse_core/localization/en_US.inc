@@ -2,13 +2,15 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // SynapseMail skin and core localization: English (US)
@@ -459,7 +461,8 @@ $labels['builtonroundcube'] = 'BUILT ON ROUNDCUBE';
 $labels['about_core'] = 'The mail engine at the core of SynapseMail is <b>Roundcube Webmail</b>, the proven open-source IMAP client. Roundcube handles mailbox protocols, message parsing, address books and preferences; SynapseMail adds its own interface, editor and security layer on top.';
 $labels['roundcubegithub'] = 'ROUNDCUBE ON GITHUB';
 $labels['license_caps'] = 'LICENSE';
-$labels['license_text'] = 'SynapseMail is free to use and share with attribution. Modifying it, distributing modified versions, or selling it is not permitted. Roundcube Webmail keeps its own GPL-3.0 license.';
+$labels['license_text'] = 'SynapseMail is free software: you may use it for any purpose, study it, change it and share it, changed or not, under the GNU General Public License version 3 or any later version. It comes with ABSOLUTELY NO WARRANTY. Roundcube Webmail and the bundled third-party components keep their own licenses.';
+$labels['sourcecode_caps'] = 'SOURCE CODE';
 $labels['readlicense'] = 'READ THE LICENSE';
 $labels['credits_caps'] = 'CREDITS';
 $labels['developer_caps'] = 'DEVELOPER';

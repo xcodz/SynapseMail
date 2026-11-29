@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # SynapseMail CI check: PHP syntax of every tracked SynapseMail PHP file, then the self test.
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 #
 # .github/workflows/ci.yml runs this on every push. Locally it runs the same way:
 #   tools/ci-check.sh                 with the php on PATH

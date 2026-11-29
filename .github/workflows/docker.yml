@@ -1,6 +1,6 @@
 # Builds the SynapseMail container image from the signed release zip and publishes it to ghcr.io/xcodz/synapsemail.
 # Runs when a release is published (the release must have SynapseMail_v<version>.zip) or by hand for a version.
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 name: Docker image
 
 on:

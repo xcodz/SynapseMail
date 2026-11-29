@@ -1,5 +1,19 @@
 # SynapseMail changelog
 
+## 3.6.1
+- **SynapseMail is now open source.** From this release, SynapseMail's own code is licensed under the GNU General
+  Public License v3.0 or later (GPL-3.0-or-later), with an additional permission for plugins and skins. You may use
+  it for any purpose, including commercially, change it and share your changes. This step was planned for 4.0 and has
+  been brought forward; no other 4.0 work is part of this release.
+- Releases up to 3.6.0 stay under CC BY-NC-ND 4.0, the licence they were published with.
+- New project files: LICENSE (GPL text), LICENSE-ADDITIONAL-PERMISSION.md, COPYRIGHT.md, NOTICE.md, CREDITS.md,
+  THIRD-PARTY-LICENSES.md, TRADEMARK.md, CONTRIBUTING.md and GOVERNANCE.md. Contributions are welcome under the
+  Developer Certificate of Origin.
+- The About screen shows the licence, the no-warranty statement and a link to the source code.
+- Licence notices were added for the bundled editor libraries and the WHM plugin, and the software bill of
+  materials lists every bundled component.
+- No change to features, security or the database. Updating from 3.6.0 replaces files only.
+
 ## 3.6.0
 - **Security and reliability update.** Fixes for the compose window, cookies, the installer, the admin panel address
   and the demo mode. Update every copy.

@@ -3,8 +3,8 @@
 #ACLS:all
 #
 # SynapseMail WHM plugin: WHM page (Plugins >> SynapseMail Webmail).
-# Copyright (c) 2026 SynapseCyber.io. All rights reserved. Developed by Milad Ahmadipour (https://milad.io).
-# Licensed under CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/).
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io).
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Shows the status of the Webmail redirect and runs smwhmplugin for the buttons. Only WHM users with the
 # "all" ACL (root) can open it. Changes are POST only, from a fixed list, with a same-origin check on top of

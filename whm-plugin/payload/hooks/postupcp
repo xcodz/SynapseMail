@@ -2,7 +2,7 @@
 #
 # cPanel Standardized Hook (category System, event upcp, stage post) for the SynapseMail WHM plugin.
 # Registered by smwhmplugin; removed by "smwhmplugin -uninstall". It cannot block or change the update.
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 #
 cat >/dev/null 2>&1 || true   # the hook data on stdin is not needed
 if [ -x /usr/local/synapsemail-whm/smwhmplugin ]; then

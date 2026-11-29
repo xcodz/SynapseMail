@@ -1,6 +1,6 @@
 #!/bin/bash
 # SynapseMail container start: prepares /data, the reverse proxy settings and the database schema, then runs Apache.
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
 APP=/var/www/synapsemail

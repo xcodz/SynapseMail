@@ -1,5 +1,5 @@
 # SynapseMail update server (https://repo.synapsecyber.io/synapsemail/), version {{VERSION}}
-# Copyright (c) 2026 SynapseCyber.io. CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 Options -Indexes
 DirectoryIndex index.html
 AddType application/json .json

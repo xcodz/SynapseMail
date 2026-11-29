@@ -4,8 +4,8 @@ if [ -z "${BASH_VERSION:-}" ]; then echo "smwhmplugin needs bash." >&2; exit 1; 
 # smwhmplugin: SynapseMail WHM plugin. Sends the cPanel Webmail login (ports 2095/2096, webmail.<domain>,
 # /webmail) to your SynapseMail address, and can roll everything back.
 #
-# Copyright (c) 2026 SynapseCyber.io. All rights reserved. Developed by Milad Ahmadipour (https://milad.io).
-# Licensed under CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/).
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io).
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # How it works: a copy of the server's current login theme (WHM >> Theme Manager >> Login) with one guarded block
 # at the top of templates/login.tmpl. The block only renders when app_name is "webmaild", so cPanel (2083) and

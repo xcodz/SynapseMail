@@ -2,13 +2,15 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // DRAFT translation (Arabic), machine-assisted: needs review by a native speaker before release.
@@ -460,7 +462,8 @@ $labels['builtonroundcube'] = 'مبني على ROUNDCUBE';
 $labels['about_core'] = 'محرك البريد في قلب SynapseMail هو <b>Roundcube Webmail</b>، عميل IMAP مفتوح المصدر والمجرَّب. يتولى Roundcube بروتوكولات صندوق البريد وتحليل الرسائل ودفاتر العناوين والتفضيلات، ويضيف SynapseMail فوقه واجهته ومحرره وطبقة الأمان الخاصة به.';
 $labels['roundcubegithub'] = 'ROUNDCUBE على GITHUB';
 $labels['license_caps'] = 'الترخيص';
-$labels['license_text'] = 'استخدام SynapseMail ومشاركته مجانيان مع الإسناد. لا يُسمح بتعديله أو توزيع نسخ معدّلة منه أو بيعه. يحتفظ Roundcube Webmail بترخيصه الخاص GPL-3.0.';
+$labels['license_text'] = 'SynapseMail برنامج حر: يمكنك استخدامه لأي غرض ودراسته وتعديله ومشاركته، معدّلًا أو غير معدّل، بموجب رخصة جنو العمومية العامة (GNU GPL) الإصدار 3 أو أي إصدار لاحق. يُقدَّم دون أي ضمان. يحتفظ Roundcube Webmail والمكونات الخارجية المضمّنة بتراخيصها الخاصة.';
+$labels['sourcecode_caps'] = 'الشيفرة المصدرية';
 $labels['readlicense'] = 'قراءة الترخيص';
 $labels['credits_caps'] = 'الشكر والتقدير';
 $labels['developer_caps'] = 'المطوّر';

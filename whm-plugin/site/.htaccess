@@ -1,5 +1,5 @@
 # SynapseMail WHM plugin (https://repo.synapsecyber.io/synapsemail/whm-plugin-only/)
-# Copyright (c) 2026 SynapseCyber.io. CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 Options -Indexes
 DirectoryIndex index.html
 # install.sh is shown as text in a browser and downloaded as-is by curl

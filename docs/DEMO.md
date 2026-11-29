@@ -1,6 +1,6 @@
 # SynapseMail public demo
 
-Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · CC BY-NC-ND 4.0
+Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · GPL-3.0-or-later
 
 The demo shows the real SynapseMail interface with sample data. It has **no mail server**: nothing is sent and no
 connection to IMAP or SMTP is ever made.

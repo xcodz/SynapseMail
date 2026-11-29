@@ -8,7 +8,7 @@ if [ -z "${BASH_VERSION:-}" ]; then echo "Please run this with bash: bash <(curl
 #
 # Downloads the plugin package, checks its SHA-256 against SHA256SUMS and the Ed25519 signature of SHA256SUMS
 # against the SynapseCyber release key pinned below, then runs the installer from the package.
-# Copyright (c) 2026 SynapseCyber.io. All rights reserved. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 
 sm_install() {
   set -Eeuo pipefail

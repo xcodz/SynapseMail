@@ -1,6 +1,6 @@
 # SynapseMail troubleshooting
 
-Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · CC BY-NC-ND 4.0
+Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · GPL-3.0-or-later
 
 Steps for your hosting panel (cPanel, Plesk, DirectAdmin, HestiaCP, CloudPanel, aaPanel, ISPConfig or a plain
 Linux server) are in [HOSTING-PANELS.md](HOSTING-PANELS.md). The web installer shows the same steps next to each

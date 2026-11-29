@@ -2,13 +2,15 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // CLI self-check for the 2FA and secret helpers: php plugins/synapse_core/tests/selftest.php
@@ -726,7 +728,7 @@ $check($texts_ok, 'designs: Lumen shows the HUD\'s upper-case texts in sentence 
 foreach (['blush', 'lagoon', 'dusk'] as $bg) {
     $svg = (string) @file_get_contents("$skin/assets/lumen/$bg.svg");
     $outside = preg_replace('~xmlns(:\w+)?="http://www\.w3\.org/[^"]*"~', '', $svg);
-    $check(strpos($svg, '<svg') === 0 && strpos($svg, 'CC BY-NC-ND 4.0') !== false && !preg_match('/<script|@import|https?:|\bon\w+=/i', $outside), "designs: Lumen background $bg is a plain local SVG (no scripts, no outside links)");
+    $check(strpos($svg, '<svg') === 0 && strpos($svg, 'GPL-3.0-or-later') !== false && !preg_match('/<script|@import|https?:|\bon\w+=/i', $outside), "designs: Lumen background $bg is a plain local SVG (no scripts, no outside links)");
 }
 $langs_ok = true;
 foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {

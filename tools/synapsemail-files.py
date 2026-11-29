@@ -23,7 +23,8 @@ for line in out:
         if m:
             changed.append(m.group(1))
 # documents kept at the repo root and copied into the package by tools/build_release.sh
-for doc in ('SECURITY.md', 'CHANGELOG-SYNAPSEMAIL.md', 'LICENSE-SYNAPSEMAIL.txt'):
+for doc in ('SECURITY.md', 'CHANGELOG-SYNAPSEMAIL.md', 'LICENSE', 'LICENSE-ADDITIONAL-PERMISSION.md', 'COPYRIGHT.md',
+            'NOTICE.md', 'CREDITS.md', 'THIRD-PARTY-LICENSES.md', 'TRADEMARK.md'):
     if doc not in added:
         added.append(doc)
 if 'README.md' in removed:

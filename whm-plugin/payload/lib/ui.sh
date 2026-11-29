@@ -2,8 +2,8 @@
 # shellcheck disable=SC2034  # colors, glyphs and SM_CHILD are used by smwhmplugin
 #
 # SynapseMail WHM plugin: terminal UI.
-# Copyright (c) 2026 SynapseCyber.io. All rights reserved. Developed by Milad Ahmadipour (https://milad.io).
-# Licensed under CC BY-NC-ND 4.0 (https://creativecommons.org/licenses/by-nc-nd/4.0/).
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io).
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # One centered panel (title, gradient progress bar, step list, footer) redrawn on every tick and on resize.
 # Pure bash 4+ with stty/tput. Falls back to plain lines when stdout is not a terminal, TERM=dumb,

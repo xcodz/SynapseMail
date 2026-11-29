@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Shared steps of tools/build_release.sh and tools/build_whm_plugin.sh (sourced, not run).
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Packages are built from a clean snapshot of one commit (git archive), never from the working folder.
 #   COMMIT=<rev>          commit to build (default HEAD)

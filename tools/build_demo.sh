@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # SynapseMail public demo build.
-# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Builds dist/SynapseMail_demo_v<V>.zip from the release package plus plugins/synapse_demo:
 # no mail server, sample mailbox, demo / demo + 2FA 123456 + passcode 1234, read-only admin panel at

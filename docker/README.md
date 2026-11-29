@@ -162,8 +162,9 @@ match.
 
 ## License
 
-SynapseMail is source-available, not open source. Its own parts, including these Docker files, are under
-[Creative Commons BY-NC-ND 4.0](../LICENSE-SYNAPSEMAIL.txt): use and share them for free, with credit, but do not
-sell them or share changed versions. The image also contains Roundcube (GPL-3.0-or-later, with exceptions for
-skins and plugins), the third-party parts listed in `LICENSE-SYNAPSEMAIL.txt`, and the PHP and Apache software of
-the base image, each under its own license.
+SynapseMail is free and open-source software. Its own parts, including these Docker files, are under the
+[GNU General Public License v3.0 or later](../LICENSE). The image also contains Roundcube (GPL-3.0-or-later, with
+exceptions for skins and plugins), the third-party parts listed in [THIRD-PARTY-LICENSES.md](../THIRD-PARTY-LICENSES.md),
+and the PHP, Apache and Debian software of the official `php:8.3-apache` base image, each under its own licence
+(see `/usr/share/doc/*/copyright` in the image). Their sources are published by the PHP project, the Apache
+Software Foundation and Debian (https://sources.debian.org/).

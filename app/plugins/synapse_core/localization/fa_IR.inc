@@ -2,13 +2,15 @@
 
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // DRAFT translation (Persian), machine-assisted: needs review by a native speaker before release.
@@ -460,7 +462,8 @@ $labels['builtonroundcube'] = 'ساخته‌شده بر پایهٔ ROUNDCUBE';
 $labels['about_core'] = 'موتور ایمیل در هستهٔ SynapseMail، <b>Roundcube Webmail</b> است؛ کلاینت IMAP متن‌باز و آزموده. Roundcube پروتکل‌های صندوق پستی، پردازش پیام، دفترچه‌های نشانی و ترجیحات را بر عهده دارد و SynapseMail رابط کاربری، ویرایشگر و لایهٔ امنیتی خود را روی آن می‌افزاید.';
 $labels['roundcubegithub'] = 'ROUNDCUBE در GITHUB';
 $labels['license_caps'] = 'مجوز';
-$labels['license_text'] = 'استفاده و اشتراک‌گذاری SynapseMail با ذکر منبع رایگان است. تغییر آن، توزیع نسخه‌های تغییریافته یا فروش آن مجاز نیست. Roundcube Webmail مجوز GPL-3.0 خود را حفظ می‌کند.';
+$labels['license_text'] = 'SynapseMail نرم‌افزار آزاد است: می‌توانید آن را برای هر هدفی به کار ببرید، بررسی کنید، تغییر دهید و نسخهٔ اصلی یا تغییریافته را به اشتراک بگذارید، طبق مجوز عمومی همگانی گنو (GNU GPL) نسخهٔ ۳ یا هر نسخهٔ بعدی. این نرم‌افزار بدون هیچ ضمانتی ارائه می‌شود. Roundcube Webmail و اجزای شخص ثالثِ همراه آن مجوزهای خود را حفظ می‌کنند.';
+$labels['sourcecode_caps'] = 'کد منبع';
 $labels['readlicense'] = 'خواندن مجوز';
 $labels['credits_caps'] = 'سازندگان';
 $labels['developer_caps'] = 'توسعه‌دهنده';

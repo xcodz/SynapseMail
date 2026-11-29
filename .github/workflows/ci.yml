@@ -1,6 +1,6 @@
 # Checks every push and pull request: PHP syntax of the SynapseMail files and the self test (tools/ci-check.sh),
 # on the oldest supported PHP and the newest releases. Read-only, no secrets.
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 name: CI
 
 on:

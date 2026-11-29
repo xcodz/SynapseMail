@@ -1,4 +1,4 @@
-# SynapseMail with Docker Compose. Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# SynapseMail with Docker Compose. Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 #   docker compose up -d
 # then open http://localhost:8080/ on this server (or your HTTPS address, see docker/README.md) and follow the installer.
 services:

@@ -1,6 +1,6 @@
 # 📤 Send As
 
-Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · CC BY-NC-ND 4.0
+Copyright (c) 2026 SynapseCyber.io · Developed by Milad Ahmadipour · GPL-3.0-or-later
 
 Send As lets you write email from **all your addresses** in SynapseMail. Each
 address has its own **name**, **signature** and **mail server (SMTP)**. One address is your **default**.

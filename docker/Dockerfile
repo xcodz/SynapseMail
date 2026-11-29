@@ -2,7 +2,7 @@
 #   docker build --build-arg SYNAPSEMAIL_VERSION=3.6.0 -t synapsemail docker/   (3.6.0 or newer: older zips have no typed manifest)
 # The zip is checked against the SynapseCyber release key (SYNAPSEMAIL-RELEASE.sig) and its entry list against the
 # signed list before it is unpacked, then every file against the signed list before it goes into the image. Data lives in /data (config, database, logs, temp).
-# Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
+# Copyright (c) 2026 SynapseCyber.io. SPDX-License-Identifier: GPL-3.0-or-later
 
 # by digest, so a build always starts from the same reviewed image (update the digest to take PHP security fixes)
 ARG PHP_IMAGE=php:8.3-apache@sha256:28e8ffe3a7265b554113c252d42f1367edcc7f2d4d925f87c31b8529e1e58fcd
@@ -29,7 +29,7 @@ LABEL org.opencontainers.image.title="SynapseMail" \
       org.opencontainers.image.source="https://github.com/xcodz/SynapseMail" \
       org.opencontainers.image.url="https://github.com/xcodz/SynapseMail" \
       org.opencontainers.image.vendor="SynapseCyber.io" \
-      org.opencontainers.image.licenses="CC-BY-NC-ND-4.0 AND GPL-3.0-or-later AND MIT AND ISC AND OFL-1.1" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later AND GPL-2.0-only AND LGPL-2.1-or-later AND LGPL-3.0-only AND MIT AND ISC AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1 AND CC-BY-SA-3.0 AND PHP-2.02" \
       org.opencontainers.image.version="${SYNAPSEMAIL_VERSION}"
 
 # PHP extensions the installer checks for (intl) and uses when present (zip, gd); keep only their runtime libraries

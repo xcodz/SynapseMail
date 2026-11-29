@@ -4,9 +4,11 @@
 
 # SynapseMail
 
-### 🔐 Secure, self-hosted webmail: 2FA, a passcode lock, every address in one place, and signed one-click updates
+### 🔐 Security-first, self-hosted webmail
 
-**Built on Roundcube 1.7.7 · Works with cPanel, Plesk, DirectAdmin and any IMAP/SMTP mail server**
+**An open-source webmail platform built on Roundcube 1.7.7, for hosting providers, businesses and self-hosted
+servers.** 2FA, a passcode lock, every address in one place, and signed one-click updates. Runs on shared PHP hosting
+(cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you already have.
 
 ![Version](https://img.shields.io/badge/version-3.6.0-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
@@ -16,10 +18,10 @@
 ![Inboxes](https://img.shields.io/badge/other%20inboxes-IMAP%20over%20TLS-1f68bc)
 ![Updates](https://img.shields.io/badge/updates-signed%20Ed25519-2ea44f)
 ![Mobile](https://img.shields.io/badge/mobile-ready-ff8c42)
-![RTL](https://img.shields.io/badge/RTL-Persian%20%7C%20Arabic-9b59b6)
+![Languages](https://img.shields.io/badge/languages-English%20%7C%20Persian%20%7C%20Arabic-9b59b6)
 ![WHM plugin](https://img.shields.io/badge/WHM-plugin-ff6c2c)
 ![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ed)
-![License](https://img.shields.io/badge/license-CC%20BY--NC--ND%204.0-lightgrey)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
 [✨ New in 3.6](#new) · [🚀 Install](#install) · [🐳 Docker](#docker) · [🖥️ WHM](#whm) · [📸 Screenshots](#screenshots) · [🛡️ Security](#security) · [📤 Send As](#send-as) · [📱 Mobile](#mobile) · [🧭 Roadmap](#roadmap) · [❓ FAQ](#faq)
 
@@ -41,6 +43,16 @@ Sample data only. No mail server is connected and nothing is sent.
 ---
 
 <a id="new"></a>
+
+## 🔓 New in 3.6.1: SynapseMail is open source
+
+From 3.6.1, SynapseMail is free and open-source software under the **GNU General Public License v3.0 or later**.
+Use it for any purpose, including commercially, study it, change it and share your changes. Hosting providers and
+businesses can offer and support it, and contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)).
+
+This change was planned for 4.0 and has been brought forward. 3.6.1 changes only the licence and the documentation;
+the features are those of 3.6.0. Earlier releases stay under the licence they were published with. See
+[License](#license).
 
 ## 🔐 New in 3.6: stronger keys, your devices and sessions, safer updates
 
@@ -121,7 +133,7 @@ Sample data only. No mail server is connected and nothing is sent.
   SynapseCyber signature or any file does not match.
 - 🔄 **Simple Docker updates.** Pull the new image and start it again: your settings, users and admin account are kept,
   and the database is updated on start.
-- 📥 **All inboxes in one list.** Your inbox shows the mail of all your Send As addresses together, each message
+- 📥 **All inboxes in one list.** Your inbox can show the mail of your Send As addresses together, each message
   labeled with the address it came to. The mail stays **on that address's own server**: nothing is copied into your
   main mailbox. Replies come from the right address, and the menu above the folders still opens one inbox at a time.
 - ⬆️ **Updates from the admin panel.** Check and install a new version with one click, or upload the release zip.
@@ -140,9 +152,10 @@ Sample data only. No mail server is connected and nothing is sent.
 
 SynapseMail is a **webmail**: the website where people read and send their email. It connects to the **mail
 server you already have**, for example your cPanel or Plesk hosting. You do not need a new mail server and you do
-not need a database server.
+not need a database server: the installer and the Docker image use SQLite.
 
-SynapseMail starts from [Roundcube](https://roundcube.net), the trusted open-source webmail, and adds what
+SynapseMail is a webmail distribution built on [Roundcube](https://roundcube.net), the trusted open-source webmail.
+Roundcube does the mail work (IMAP, SMTP, message parsing, address books). SynapseMail adds what
 many teams need today: **stronger sign-in security, a modern interface that works well on phones, a smart web
 installer and a private admin panel.**
 
@@ -270,10 +283,10 @@ With **Send As** you write from **all of them in SynapseMail**. No more switchin
 - 🔢 **Proven with a code**: your mail server sends a 6-digit code to the new address. Only the real owner can read
   it and add the address, so nobody can send email in somebody else's name.
 - 📮 **The right server for every address**: each address sends through **its own SMTP server**, so SPF, DKIM and
-  DMARC pass and your email lands in the **inbox, not in spam**.
+  DMARC can pass, which helps your email reach the **inbox instead of spam**.
 - ✍️ **A name and a signature for each address**, and one **default address**.
 - ↩️ **Smart replies**: a reply comes from the address the message was sent to (or always from your default).
-- 📥 **Read their inboxes too**: your inbox shows the mail of all your addresses together, or open one of them from
+- 📥 **Read their inboxes too**: your inbox can show the mail of the addresses you turn on, together, or open one of them from
   the menu above the folders. SynapseMail reads each message **on that address's own server** (IMAP over TLS):
   nothing is copied into your main mailbox, and replies come from the right address automatically.
 - 🔐 **Built like a security product**: passwords are encrypted with your install key, they are **only sent over
@@ -459,8 +472,9 @@ signed in still open cPanel's Webmail, and IMAP, POP3 and SMTP are not changed (
 ## ❓ FAQ
 
 **Is SynapseMail a Roundcube skin or theme?**
-No. It includes a new design, but it also adds security features (passcode, 2FA, lockouts, device trust), a web
-installer, an admin panel and a new editor. It ships as a complete package based on Roundcube 1.7.7.
+No. It is a webmail distribution built on Roundcube 1.7.7: Roundcube's core, unchanged, plus SynapseMail's own
+interface, security features (passcode, 2FA, lockouts, device trust), web installer, admin panel, signed updates and
+editor, released and supported as one product.
 
 **Does it work with cPanel webmail?**
 Yes. Install it in a folder of your cPanel account. It connects to the cPanel mail server and can change mailbox
@@ -474,18 +488,19 @@ same server still need only the password. See the [Honest security model](#secur
 Yes. It has its own phone and tablet layouts, including the passcode and 2FA screens.
 
 **Does it support right-to-left languages?**
-Yes. Persian and Arabic are included, and one email can mix LTR and RTL paragraphs.
+Partly. Persian and Arabic translations are included (still drafts), and the editor lets one email mix LTR and RTL
+paragraphs. A fully mirrored right-to-left layout is planned.
 
 **Is it free?**
-Yes, free to use and share. It is source-available under CC BY-NC-ND 4.0: you cannot sell it or publish
-changed versions. See [License](#license).
+Yes. SynapseMail is free and open-source software under GPL-3.0-or-later: you may use it for any purpose, including
+commercially, change it and share your changes. See [License](#license).
 
 **Can I send from my other email addresses?**
 Yes. Settings › Send As adds any address with its own SMTP server. The wizard finds the settings, a code proves
 the address, and each address has its own name and signature. See the [Send As guide](docs/SEND_AS.md).
 
 **Do I need MySQL?**
-No. SynapseMail uses SQLite, so there is nothing extra to set up.
+No. The installer and the Docker image use SQLite, so there is nothing extra to set up.
 
 **Is there a Docker image?**
 Yes: `ghcr.io/xcodz/synapsemail` for amd64 and arm64, built from the signed release zip. See [Docker](#docker).
@@ -573,16 +588,21 @@ Self-test: `php app/plugins/synapse_core/tests/selftest.php`
 
 ## 📜 License
 
-SynapseMail is **source-available, not open source**.
+SynapseMail is **free and open-source software**.
 
-- 🟦 **SynapseMail parts** (`skins/synapse`, `plugins/synapse_*`, the installer and admin pages,
-  `config/config.inc.php`, `editor/`, `docker/`, `whm-plugin/`, `tools/`):
-  [Creative Commons BY-NC-ND 4.0](LICENSE-SYNAPSEMAIL.txt).
-  ✅ Use and share it for free, with credit. ❌ Do not sell it or share changed versions.
-- 🟩 **Roundcube files** keep their license: GPL-3.0-or-later, with exceptions for skins and plugins. See
+- 🟦 **SynapseMail's own code** (`skins/synapse`, `plugins/synapse_*`, the installer and admin pages,
+  `config/config.inc.php`, `editor/`, `docker/`, `whm-plugin/`, `tools/`, the documentation):
+  [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`), with an
+  [additional permission for plugins and skins](LICENSE-ADDITIONAL-PERMISSION.md).
+  ✅ Use it for any purpose, including commercially. ✅ Change it and share your changes under the same licence.
+- 🟩 **Roundcube files** keep their licence: GPL-3.0-or-later, with exceptions for skins and plugins. See
   [app/README-ROUNDCUBE.md](app/README-ROUNDCUBE.md).
-- 🟨 **Third-party parts:** Lexical (MIT, inside the editor bundle), Lucide icons (ISC), anime.js (MIT),
-  qrcode-generator (MIT), fonts (SIL OFL). Details in [LICENSE-SYNAPSEMAIL.txt](LICENSE-SYNAPSEMAIL.txt).
+- 🟨 **Third-party parts** keep their own licences: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+- 📄 Copyright and credits: [COPYRIGHT.md](COPYRIGHT.md), [NOTICE.md](NOTICE.md), [CREDITS.md](CREDITS.md).
+- ™️ The names and logos are covered by the [trademark policy](TRADEMARK.md): forks are welcome under their own
+  name.
+- 🕰️ Releases up to 3.6.0 were published under CC BY-NC-ND 4.0, and copies of them keep that licence. The GPL
+  applies from 3.6.1.
 
 ---
 
@@ -590,7 +610,8 @@ SynapseMail is **source-available, not open source**.
 
 - 🐞 Found a bug or have an idea? [Open an issue](../../issues).
 - 🔒 Security problem? Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
-- 🚫 Because of the NoDerivatives license, we cannot accept pull requests with code changes.
+- 🛠️ Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) (sign-off under the Developer Certificate
+  of Origin) and [GOVERNANCE.md](GOVERNANCE.md).
 - ⭐ **Star the repository** to follow new releases and help others find SynapseMail.
 
 ---

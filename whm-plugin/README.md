@@ -105,7 +105,7 @@ rules with a throwaway key.
 
 ## License
 
-The WHM plugin is part of SynapseMail and is source-available, not open source: it is under
-[Creative Commons BY-NC-ND 4.0](../LICENSE-SYNAPSEMAIL.txt). Use and share it for free, with credit, but do not sell
-it or share changed versions. The SynapseMail it installs comes with its own license notices
-(`LICENSE-SYNAPSEMAIL.txt`, and Roundcube's GPL-3.0-or-later with exceptions for skins and plugins).
+The WHM plugin is part of SynapseMail and is free software under the
+[GNU General Public License v3.0 or later](../LICENSE); the package carries the licence as `LICENSE`. Its icons are
+path data from Lucide (ISC, with Feather parts under MIT; see `LICENSE-LUCIDE.txt`). The plugin does not install
+SynapseMail: it sends cPanel Webmail sign-ins to a SynapseMail you installed, which carries its own licence notices.

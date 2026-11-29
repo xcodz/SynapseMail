@@ -1,12 +1,14 @@
 /*!
  * SynapseMail
- * Copyright (c) 2026 SynapseCyber.io. All rights reserved.
+ * Copyright (c) 2026 SynapseCyber.io.
  * Developed by Milad Ahmadipour (https://milad.io).
  *
- * Licensed under the Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
- * International License (CC BY-NC-ND 4.0). You may use and share it free of charge
- * with attribution. You may not modify it, distribute modified versions, or sell it.
- * https://creativecommons.org/licenses/by-nc-nd/4.0/
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 /* SynapseMail: Roundcube glue. Only maps Roundcube markup onto the template's styles.css/login.css
    (same tokens, sizes and fonts); no new visual language. */
@@ -897,6 +899,7 @@ html.iframe body.action-preview .reader-body { height: 100%; }
 .about-license-card strong { display: block; color: var(--text); font: 600 13px Barlow Condensed, sans-serif; letter-spacing: .1em; text-transform: uppercase; }
 .about-license-card p { margin: 4px 0 6px; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .about-license-card a { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font: 600 9px IBM Plex Mono, monospace; letter-spacing: .12em; text-decoration: none; }
+.about-license-card a + a { margin-left: 14px; }
 .about-license-card a svg, .dev-info em svg { width: 11px; height: 11px; }
 .about-copy { margin: 10px 0 0 !important; color: var(--dim); font: 500 9px IBM Plex Mono, monospace; letter-spacing: .08em; }
 .dev-card { display: inline-flex; align-items: center; gap: 12px; padding: 7px 14px 7px 7px; border: 1px solid var(--line); background: linear-gradient(100deg, color-mix(in srgb, var(--green) 9%, transparent), transparent 70%); text-decoration: none; clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); transition: border-color .2s ease, background .2s ease; }
