@@ -1,5 +1,33 @@
 # SynapseMail changelog
 
+## 3.6.2
+- **Reliability fixes.**
+  - Rotating the encryption keys in Admin › Security keeps trusted devices trusted and codes already sent for Send As
+    valid. Pages that were open during a rotation can still read the re-encrypted values.
+  - An update that stopped half way and could not be undone no longer holds back database updates: it is cleared when
+    every file of the new version is in place, and Admin › Updates can clear it after a confirmation with your
+    authenticator code. Overview lists it.
+  - An update is not undone once Roundcube's own tables were updated for it, and Roundcube's database step after a
+    manual update waits for a running update and runs once at a time. A rare timing case at the end of an update is
+    fixed.
+  - While the database update to version 3 has not run, Admin › Overview counts the users who cannot sign in yet
+    (users with two-factor sign-in from 3.5).
+  - "Sign out everywhere else" asks for your password or an authenticator code first. With sessions kept outside the
+    database, the sessions card keeps saying that the list is unavailable.
+  - MySQL and PostgreSQL: no more duplicate-key lines in the error log. Scheduled tasks started by `php-cgi` say which
+    PHP to use instead of ending silently. A restore unpacks the backup into an owner-only file.
+- **Licences.** So that every shipped component is compatible with GPL-3.0-or-later, three optional Roundcube parts are
+  no longer shipped: the RTF converter `rtf-html-php` (GPL-2.0-only) and the `database_attachments` and
+  `redundant_attachments` plugins, which SynapseMail never enabled. If you turned one of these plugins on as an extra
+  plugin, upload it again to `plugins/` from Roundcube 1.7.7. `Net_Socket` now comes from its BSD-2-Clause upstream.
+- The RTF body of an Outlook winmail.dat attachment is offered as a download (`message.rtf`) instead of being shown;
+  the files inside the attachment are still listed.
+- The software bill of materials is made from the release zip and gives a version for every component. The Docker
+  image's component lists are published per architecture.
+- The map coordinates in the corner of every page are removed.
+- No database change. Updating from 3.6.x replaces files, and the first page that opens adds a key for trusted-device
+  hashes to `config/synapse.inc.php`.
+
 ## 3.6.1
 - **SynapseMail is now open source.** From this release, SynapseMail's own code is licensed under the GNU General
   Public License v3.0 or later (GPL-3.0-or-later), with an additional permission for plugins and skins. You may use

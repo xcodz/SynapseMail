@@ -12,7 +12,7 @@ sign-ins, and an admin panel for managing security, encrypted backups, and signe
 webmail engine. Runs on shared PHP hosting (cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you
 already have.
 
-![Version](https://img.shields.io/badge/version-3.6.1-7fb8cc)
+![Version](https://img.shields.io/badge/version-3.6.2-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
 ![Roundcube](https://img.shields.io/badge/Roundcube-1.7.7-37beff)
 ![2FA](https://img.shields.io/badge/2FA-TOTP-2ea44f)

@@ -3,7 +3,7 @@
 SynapseMail's own code is GPL-3.0-or-later (`LICENSE`). Everything listed here belongs to its authors and keeps its
 own licence. Paths are relative to the package root (`app/` in the source repository). The licence texts are in
 `licenses/` (index: `licenses/README.md`) or next to the component, as named in the last column. Licence identifiers follow
-SPDX (https://spdx.org/licenses/). This list was checked for SynapseMail 3.6.1 and Roundcube Webmail 1.7.7.
+SPDX (https://spdx.org/licenses/). This list was checked for SynapseMail 3.6.2 and Roundcube Webmail 1.7.7.
 
 ## Bundled by SynapseMail
 
