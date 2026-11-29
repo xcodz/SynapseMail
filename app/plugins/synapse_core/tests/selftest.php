@@ -1337,4 +1337,23 @@ $check(strpos($core_k2, 'synapse_keys::locked(static function () use ($kid) {') 
     && strpos((string) file_get_contents(__DIR__ . '/../bin/schema.php'), 'synapse_core::ensure_keys();') !== false,
     'keys: the first re-encryption runs once under a lock, also from the command line');
 
+// E1 (review): failed sign-ins have their own cap; refused attempts are no events; the hook gets the safe text
+$edir2 = sys_get_temp_dir() . '/smev2-' . bin2hex(random_bytes(4));
+mkdir($edir2);
+$edb2 = new synapse_selftest_db("$edir2/e.db");
+$edb2->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+synapse_schema::migrate($edb2);
+synapse_events::record($edb2, 'otp', 'real event', 7);
+for ($i = 0; $i < 40; $i++) {
+    $edb2->query("INSERT INTO synapse_events (time, user_id, kind, detail, ip) VALUES (?, 0, 'signin_failed', 'x', '')", time());
+}
+synapse_events::prune($edb2, 90, 30, 10);
+$kinds = $edb2->query('SELECT kind, COUNT(*) AS n FROM synapse_events GROUP BY kind ORDER BY kind')->fetchAll(PDO::FETCH_KEY_PAIR);
+$core_e1 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check($kinds === ['otp' => 1, 'signin_failed' => 10] && strpos($core_e1, 'rcmail::ERROR_COOKIES_DISABLED, rcmail::ERROR_RATE_LIMIT], true)) {') !== false
+    && strpos($core_e1, "'detail' => \$detail, 'user_id' => \$uid") !== false,
+    'events: failed sign-ins are capped on their own and cannot push other events out; refused attempts are not recorded');
+array_map('unlink', glob("$edir2/*"));
+rmdir($edir2);
+
 exit($fail ? 1 : 0);

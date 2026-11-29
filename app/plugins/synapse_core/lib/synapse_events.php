@@ -22,6 +22,8 @@ class synapse_events
     public const MAX_AGE = 90;      // days
     public const MAX_ROWS = 20000;
     public const PRUNE_EVERY = 100; // roughly one insert in this many prunes
+    // failed sign-ins come from anyone: their own, smaller cap, so they never push other events out (review E1)
+    public const MAX_FAILED_SIGNINS = 2000;
 
     /** Kinds of events; anything else is stored as 'general' */
     public const KINDS = ['signin', 'signin_failed', 'password', 'passcode', 'otp', 'device', 'stepup', 'sendas', 'inbox', 'keys', 'admin', 'general'];
@@ -32,7 +34,8 @@ class synapse_events
         $t = $db->table_name('synapse_events', true);
         $db->query("INSERT INTO {$t} (`time`, `user_id`, `kind`, `detail`, `ip`) VALUES (?, ?, ?, ?, ?)",
             time(), (int) $user_id, $kind, mb_substr((string) $detail, 0, 500), substr((string) $ip, 0, 64));
-        if (random_int(1, self::PRUNE_EVERY) === 1) {
+        // failed sign-ins are pruned more often, as they are what an outsider can produce in bulk
+        if (random_int(1, $kind === 'signin_failed' ? 10 : self::PRUNE_EVERY) === 1) {
             self::prune($db);
         }
 
@@ -40,10 +43,15 @@ class synapse_events
     }
 
     /** Removes events older than MAX_AGE days and all but the newest MAX_ROWS; returns how many */
-    public static function prune($db, $max_age = self::MAX_AGE, $max_rows = self::MAX_ROWS)
+    public static function prune($db, $max_age = self::MAX_AGE, $max_rows = self::MAX_ROWS, $max_failed = self::MAX_FAILED_SIGNINS)
     {
         $t = $db->table_name('synapse_events', true);
         $n = 0;
+        $res = $db->query("SELECT `id` FROM {$t} WHERE `kind` = 'signin_failed' ORDER BY `id` DESC LIMIT 1 OFFSET " . (int) $max_failed);
+        if ($res && ($row = $db->fetch_assoc($res))) {
+            $res = $db->query("DELETE FROM {$t} WHERE `kind` = 'signin_failed' AND `id` <= ?", (int) $row['id']);
+            $n += $res ? (int) $db->affected_rows($res) : 0;
+        }
         $res = $db->query("DELETE FROM {$t} WHERE `time` < ?", time() - (int) $max_age * 86400);
         $n += $res ? (int) $db->affected_rows($res) : 0;
         $res = $db->query("SELECT `id` FROM {$t} ORDER BY `id` DESC LIMIT 1 OFFSET " . (int) $max_rows);

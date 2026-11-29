@@ -1240,7 +1240,8 @@ class synapse_core extends rcube_plugin
             $this->rl_settle($this->rl_login_taken, in_array($args['code'], [rcmail::ERROR_INVALID_REQUEST, rcmail::ERROR_COOKIES_DISABLED], true));
             $this->rl_login_taken = null;
         }
-        if (!in_array($args['code'] ?? null, [rcmail::ERROR_INVALID_REQUEST, rcmail::ERROR_COOKIES_DISABLED], true)) {
+        // a refused (rate-limited) attempt is not an event: a script cannot fill the table that way (review E1)
+        if (!in_array($args['code'] ?? null, [rcmail::ERROR_INVALID_REQUEST, rcmail::ERROR_COOKIES_DISABLED, rcmail::ERROR_RATE_LIMIT], true)) {
             self::event('signin_failed', 'sign-in failed for ' . mb_substr((string) ($args['user'] ?? ''), 0, 120), 0);
         }
 
@@ -1557,12 +1558,13 @@ class synapse_core extends rcube_plugin
         $uid = $user_id ?? (isset($rc->user) && $rc->user && $rc->user->ID ? (int) $rc->user->ID : 0);
         $ip = (string) rcube_utils::remote_ip();
         try {
-            $kind = synapse_events::record($rc->get_dbh(), $kind, self::log_safe((string) $detail), $uid, $ip);
+            $detail = self::log_safe((string) $detail);
+            $kind = synapse_events::record($rc->get_dbh(), $kind, $detail, $uid, $ip);
         } catch (\Throwable $e) {
             return;
         }
         if (isset($rc->plugins)) {
-            $rc->plugins->exec_hook('synapse_security_event', ['kind' => $kind, 'detail' => (string) $detail, 'user_id' => $uid, 'ip' => $ip, 'time' => time()]);
+            $rc->plugins->exec_hook('synapse_security_event', ['kind' => $kind, 'detail' => $detail, 'user_id' => $uid, 'ip' => $ip, 'time' => time()]);
         }
     }
 
