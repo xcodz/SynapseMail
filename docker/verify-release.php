@@ -69,8 +69,16 @@ if (!is_array($m) || ($m['product'] ?? '') !== 'SynapseMail' || ($m['type'] ?? '
 
 if ($before) {
     $n = 0;
+    $seen = [];
     foreach (file((string) $efile, FILE_IGNORE_NEW_LINES) ?: [] as $entry) {
-        if ($entry === '' || substr($entry, -1) === '/' || $entry === 'SYNAPSEMAIL-RELEASE.json' || $entry === 'SYNAPSEMAIL-RELEASE.sig') {
+        if ($entry === '' || substr($entry, -1) === '/') {
+            continue;
+        }
+        if (isset($seen[$entry])) {
+            fail("the zip holds $entry twice");
+        }
+        $seen[$entry] = true;
+        if ($entry === 'SYNAPSEMAIL-RELEASE.json' || $entry === 'SYNAPSEMAIL-RELEASE.sig') {
             continue;
         }
         if ($entry[0] === '/' || strpos($entry, '\\') !== false || preg_match('#(^|/)\.\.?(/|$)#', $entry)) {

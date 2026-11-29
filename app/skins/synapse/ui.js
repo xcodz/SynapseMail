@@ -1698,7 +1698,7 @@ var UI = (function () {
           api('session-end', b.dataset.sessionOthers ? { _others: '1' } : { _id: b.dataset.session }, token).then(function (res) {
             if (!res.ok) { b.disabled = false; return; }
             st.sessions = res.sessions || [];
-            toast(t('session_ended'));
+            if (res.ended) toast(t('session_ended'));
             overview();
           }).catch(function () { b.disabled = false; });
         });
@@ -1731,6 +1731,10 @@ var UI = (function () {
     }
     // signed-in sessions (CORE-011): this one, and any other browser that is signed in; each can be signed out
     function sessionsCard() {
+      if (st.sessions === null) {
+        return '<section class="sec-card"><div class="sec-card-head"><i data-lucide="monitor-smartphone"></i><div><span>' + esc(t('sessions_caps')) + '</span><b>-</b></div></div>'
+          + '<p>' + esc(t('sessions_unavailable')) + '</p></section>';
+      }
       var list = st.sessions || [], others = list.filter(function (x) { return !x.current; }).length;
       return '<section class="sec-card"><div class="sec-card-head"><i data-lucide="monitor-smartphone"></i><div><span>' + esc(t('sessions_caps')) + '</span><b>' + list.length + '</b></div></div>'
         + '<p>' + esc(t('sessions_intro')) + '</p>'

@@ -111,6 +111,14 @@ class synapse_backup
 
             $pdo = new PDO('sqlite:' . $db_file, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
             $pdo->exec('PRAGMA busy_timeout = 10000');
+            $seen_before = null;
+            try {
+                $q = $pdo->prepare('SELECT "v" FROM main."synapse_settings" WHERE "k" = ?');
+                $q->execute(['update_seen']);
+                $seen_before = ($v = $q->fetchColumn()) !== false && $v !== '' ? (string) $v : null;
+            } catch (PDOException $e) {
+                $seen_before = null;
+            }
             $pdo->exec('PRAGMA foreign_keys = OFF');
             $pdo->exec("ATTACH DATABASE " . $pdo->quote($src) . " AS r");
             $live = self::tables($pdo);
@@ -149,7 +157,17 @@ class synapse_backup
             // restored keys on the next request), and the cached update check. The schema version comes back with
             // the data, so the next request runs the migrations the backup is missing.
             if (in_array('synapse_settings', $live, true)) {
-                $pdo->exec("DELETE FROM main.\"synapse_settings\" WHERE \"k\" IN ('update_finish', 'schema_error', 'keys_kid', 'update')");
+                $pdo->exec("DELETE FROM main.\"synapse_settings\" WHERE \"k\" IN ('update_finish', 'update_interrupted', 'schema_error', 'keys_kid', 'update')");
+                // the newest release this server has seen stays (an older backup must not lower it)
+                if ($seen_before !== null) {
+                    $st = $pdo->prepare('SELECT "v" FROM main."synapse_settings" WHERE "k" = ?');
+                    $st->execute(['update_seen']);
+                    $restored_seen = (string) $st->fetchColumn();
+                    if ($restored_seen === '' || version_compare($seen_before, $restored_seen, '>')) {
+                        $pdo->prepare('DELETE FROM main."synapse_settings" WHERE "k" = ?')->execute(['update_seen']);
+                        $pdo->prepare('INSERT INTO main."synapse_settings" ("k", "v") VALUES (?, ?)')->execute(['update_seen', $seen_before]);
+                    }
+                }
             }
             $pdo->commit();
             $pdo->exec('DETACH DATABASE r');
@@ -182,10 +200,11 @@ class synapse_backup
             throw new RuntimeException('Data restored, but the encryption keys could not be written to config/synapse.inc.php.');
         }
 
-        // the newest three copies from before a restore are kept
+        // the newest three copies from before a restore are kept, and the oldest one too (the data before the first
+        // restore, which repeated restores must not push out)
         $old = glob($dir . '/before-restore-*.db') ?: [];
         rsort($old);
-        foreach (array_slice($old, self::KEEP_BEFORE_RESTORE) as $f) {
+        foreach (array_slice($old, self::KEEP_BEFORE_RESTORE, -1) as $f) {
             @unlink($f);
         }
 

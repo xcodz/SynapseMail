@@ -33,8 +33,19 @@ class synapse_cache
     public static function set($db, $key, $value, $ttl)
     {
         $t = $db->table_name('synapse_cache', true);
-        $db->query("DELETE FROM {$t} WHERE `k` = ?", (string) $key);
-        $db->query("INSERT INTO {$t} (`k`, `v`, `expires_at`) VALUES (?, ?, ?)", (string) $key, (string) $value, time() + (int) $ttl);
+        // one statement that writes or replaces, so two first writes in parallel do not collide on the key
+        switch ($db->db_provider ?? 'sqlite') {
+            case 'mysql':
+                $db->query("INSERT INTO {$t} (`k`, `v`, `expires_at`) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE `v` = VALUES(`v`), `expires_at` = VALUES(`expires_at`)",
+                    (string) $key, (string) $value, time() + (int) $ttl);
+                break;
+            case 'postgres':
+                $db->query("INSERT INTO {$t} (`k`, `v`, `expires_at`) VALUES (?, ?, ?) ON CONFLICT (`k`) DO UPDATE SET `v` = EXCLUDED.`v`, `expires_at` = EXCLUDED.`expires_at`",
+                    (string) $key, (string) $value, time() + (int) $ttl);
+                break;
+            default:
+                $db->query("INSERT OR REPLACE INTO {$t} (`k`, `v`, `expires_at`) VALUES (?, ?, ?)", (string) $key, (string) $value, time() + (int) $ttl);
+        }
         if (random_int(1, self::PURGE_EVERY) === 1) {
             self::purge($db);
         }

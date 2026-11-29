@@ -90,6 +90,7 @@ class synapse_update
         }
         $m = json_decode((string) $json, true);
         if (!is_array($m) || ($m['product'] ?? '') !== 'SynapseMail' || ($m['type'] ?? '') !== self::TYPE_RELEASE
+            || strtotime((string) ($m['expires'] ?? '')) === false
             || !preg_match('/^\d+\.\d+(\.\d+)?$/', (string) ($m['version'] ?? ''))
             || !preg_match('#^https://#', (string) ($m['url'] ?? '')) || !preg_match('/^[0-9a-f]{64}$/', (string) ($m['sha256'] ?? ''))) {
             return null;
@@ -422,7 +423,9 @@ class synapse_update
         foreach ($old['files'] as $path => $sha) {
             $path = (string) $path;
             if (isset($new_files[$path]) || !self::safe_path($path) || preg_match(self::KEEP, $path) || preg_match(self::NEVER_REMOVE, $path)
-                || in_array($path, [self::PACKAGE_MANIFEST, self::PACKAGE_SIG], true) || !is_file($root . $path) || is_link($root . $path)) {
+                || in_array($path, [self::PACKAGE_MANIFEST, self::PACKAGE_SIG], true) || !is_file($root . $path) || is_link($root . $path)
+                || strpos((string) realpath(dirname($root . $path)) . '/', (string) realpath($root) . '/') !== 0) {
+                // a link anywhere on the path (a folder that points elsewhere) never leads a removal out of the install
                 continue;
             }
             $data = (string) file_get_contents($root . $path);

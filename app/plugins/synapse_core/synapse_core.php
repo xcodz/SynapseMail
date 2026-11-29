@@ -457,7 +457,8 @@ class synapse_core extends rcube_plugin
             'set_at' => $pin['set_at'] ?? null,
             'remembered_until' => $_SESSION['synapse_remember'] ?? null,
             'devices' => synapse_devices::rows($rcmail->get_dbh(), $rcmail->user->ID),
-            'sessions' => synapse_devices::user_sessions($rcmail->get_dbh(), $rcmail->user->ID, session_id()),
+            // sessions can only be listed and ended when they are kept in the database (session_storage 'db')
+            'sessions' => $rcmail->config->get('session_storage', 'db') === 'db' ? synapse_devices::user_sessions($rcmail->get_dbh(), $rcmail->user->ID, session_id()) : null,
             'remember_days' => self::REMEMBER_SECONDS / 86400,
             'stepup_until' => synapse_gate::stepup_valid($_SESSION['synapse_stepup_until'] ?? 0, time()) ? (int) $_SESSION['synapse_stepup_until'] : 0,
             'otp' => [

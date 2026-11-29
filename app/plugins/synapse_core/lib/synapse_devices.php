@@ -131,6 +131,12 @@ class synapse_devices
     /** Ends the user's sessions, except $keep (this browser's session id); returns how many ended */
     public static function end_sessions($db, $uid, $keep = null)
     {
+        if (rcube::get_instance()->config->get('session_storage', 'db') !== 'db') {
+            // Redis or Memcache sessions are not in the table: say so instead of reporting 0 (review D1)
+            rcube::write_log('errors', 'SynapseMail: sessions are not kept in the database (session_storage), so other sessions of user ' . (int) $uid . ' could not be ended');
+
+            return 0;
+        }
         $n = 0;
         foreach (self::sessions($db) as $sid => $owner) {
             if ($owner === (int) $uid && (string) $sid !== (string) $keep) {

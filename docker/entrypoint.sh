@@ -40,6 +40,8 @@ fi
 mkdir -p "$D/plugins"
 chown root:root "$D/plugins"
 chmod 755 "$D/plugins"
+# everything inside too: plugin code the web server could change would be code it could run
+find "$D/plugins" -mindepth 1 ! -type l -exec chown root:root {} + -exec chmod go-w {} +
 for p in "$D"/plugins/*/; do
   [[ -d $p && ! -L ${p%/} ]] || continue
   name=$(basename "$p")

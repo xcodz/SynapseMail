@@ -123,7 +123,7 @@ rmdir($dir);
 // update manifest signatures
 $kp = sodium_crypto_sign_keypair();
 $pub = base64_encode(sodium_crypto_sign_publickey($kp));
-$man = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-release', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
+$man = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-release', 'version' => '9.1', 'expires' => '2099-01-01', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
 $sig = base64_encode(sodium_crypto_sign_detached($man, sodium_crypto_sign_secretkey($kp)));
 $check(synapse_update::verify($man, $sig, $pub)['version'] === '9.1', 'signed manifest accepted');
 $check(synapse_update::verify(str_replace('9.1', '9.2', $man), $sig, $pub) === null, 'altered manifest refused');
@@ -246,7 +246,9 @@ $check($u2['restored'] === 1 && $u2['failed'] === ['blocked/file.txt'] && file_g
 // CORE-009: each signed document says what it is; a list older than one seen before is refused; expiry
 $pkgman = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-package', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
 $untyped = json_encode(['product' => 'SynapseMail', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
-$check(synapse_update::verify($pkgman, base64_encode(sodium_crypto_sign_detached($pkgman, $sk)), $pub) === null
+$noexp = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-release', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
+$check(synapse_update::verify($noexp, base64_encode(sodium_crypto_sign_detached($noexp, $sk)), $pub) === null
+    && synapse_update::verify($pkgman, base64_encode(sodium_crypto_sign_detached($pkgman, $sk)), $pub) === null
     && synapse_update::verify($untyped, base64_encode(sodium_crypto_sign_detached($untyped, $sk)), $pub) === null
     && $refused(static function () use ($mkzip, $pub) { synapse_update::open($mkzip('typed-wrong.zip', ['a' => 'b'], '9.9', [], 'synapsemail-release'), '3.4', $pub); }),
     'a signed package list is not accepted as a release list, nor the other way round, nor one without a type');
@@ -1143,15 +1145,16 @@ synapse_schema::migrate($live6);
 $live6->query("INSERT INTO users (user_id, username, preferences) VALUES (1, 'u1', 'a:0:{}')");
 synapse_factors::create($live6, 1, ['secret' => 'sm2:k1:x']);
 $live6 = null;
-foreach (['20260101', '20260102', '20260103'] as $d) {
+foreach (['20260101', '20260102', '20260103', '20260104'] as $d) {
     touch("$rdir6/before-restore-$d-000000.db");
 }
 file_put_contents("$rdir6/live.cfg", "<?php\n\$config['des_key'] = 'BBBBBBBBBBBBBBBBBBBBBBBB';\n");
 synapse_backup::restore(synapse_backup::open($f6, $k6), "$rdir6/live.db", "$rdir6/live.cfg");
 $after6 = new PDO("sqlite:$rdir6/live.db");
 $set6 = $after6->query('SELECT k FROM synapse_settings ORDER BY k')->fetchAll(PDO::FETCH_COLUMN);
-$check($after6->query('SELECT COUNT(*) FROM synapse_factors')->fetchColumn() == 0 && $set6 === ['2fa_policy'] && count(glob("$rdir6/before-restore-*.db")) === 3,
-    'restore: tables the backup lacks are emptied; the old install state does not come back; three copies are kept');
+$check($after6->query('SELECT COUNT(*) FROM synapse_factors')->fetchColumn() == 0 && $set6 === ['2fa_policy'] && count(glob("$rdir6/before-restore-*.db")) === 4
+    && is_file("$rdir6/before-restore-20260101-000000.db") && !is_file("$rdir6/before-restore-20260102-000000.db"),
+    'restore: tables the backup lacks are emptied; the old install state does not come back; the newest three copies and the oldest are kept');
 $after6 = null;
 array_map('unlink', glob("$rdir6/*"));
 rmdir($rdir6);

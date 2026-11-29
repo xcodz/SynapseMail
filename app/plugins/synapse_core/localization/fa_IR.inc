@@ -514,6 +514,7 @@ $labels['session_lastactive'] = 'فعال: $date';
 $labels['session_end'] = 'خروج';
 $labels['session_endothers'] = 'خروج از همهٔ مرورگرهای دیگر';
 $labels['session_ended'] = 'خارج شد.';
+$labels['sessions_unavailable'] = 'در این سرور نشست‌ها بیرون از پایگاه داده نگهداری می‌شوند، پس نمی‌توان آن‌ها را اینجا فهرست کرد.';
 $labels['back_caps'] = 'بازگشت';
 $labels['cancel_caps'] = 'لغو';
 $labels['continue_caps'] = 'ادامه';

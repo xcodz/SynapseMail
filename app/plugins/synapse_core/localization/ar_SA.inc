@@ -514,6 +514,7 @@ $labels['session_lastactive'] = 'نشط: $date';
 $labels['session_end'] = 'تسجيل الخروج';
 $labels['session_endothers'] = 'تسجيل الخروج من كل المتصفحات الأخرى';
 $labels['session_ended'] = 'تم تسجيل الخروج.';
+$labels['sessions_unavailable'] = 'تُحفظ الجلسات على هذا الخادم خارج قاعدة البيانات، لذا لا يمكن عرضها هنا.';
 $labels['back_caps'] = 'رجوع';
 $labels['cancel_caps'] = 'إلغاء';
 $labels['continue_caps'] = 'متابعة';

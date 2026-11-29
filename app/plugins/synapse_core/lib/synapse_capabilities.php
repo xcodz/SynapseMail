@@ -123,7 +123,11 @@ class synapse_capabilities
     /** Host name of a Roundcube server setting such as "ssl://mail.example.com:993" */
     public static function host($setting)
     {
+        // %h, %d, %s and the like are filled in as Roundcube does for the sign-in
         $s = (string) $setting;
+        if (strpos($s, '%') !== false && class_exists('rcube_utils')) {
+            $s = (string) rcube_utils::parse_host($s);
+        }
         $u = parse_url(strpos($s, '://') !== false ? $s : 'tcp://' . $s);
 
         return isset($u['host']) && preg_match('/^[A-Za-z0-9.-]{1,253}$|^\[?[0-9a-fA-F:.]+\]?$/', $u['host']) ? trim($u['host'], '[]') : '';

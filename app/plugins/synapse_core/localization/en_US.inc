@@ -513,6 +513,7 @@ $labels['session_lastactive'] = 'Active $date';
 $labels['session_end'] = 'Sign out';
 $labels['session_endothers'] = 'Sign out everywhere else';
 $labels['session_ended'] = 'Signed out.';
+$labels['sessions_unavailable'] = 'Sessions are kept outside the database on this server, so they cannot be listed here.';
 $labels['back_caps'] = 'BACK';
 $labels['cancel_caps'] = 'CANCEL';
 $labels['continue_caps'] = 'CONTINUE';

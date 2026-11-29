@@ -29,7 +29,11 @@ const TOTAL_BUDGET = 50; // seconds for one run
 
 $rc = rcube::get_instance();
 $lock = @fopen(rtrim($rc->config->get('temp_dir') ?: INSTALL_PATH . 'temp', '/') . '/synapse-tasks.lock', 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+if (!$lock) {
+    fwrite(STDERR, "synapse-tasks: cannot open the lock file in temp/ (check that temp/ is writable)\n");
+    exit(1);
+}
+if (!flock($lock, LOCK_EX | LOCK_NB)) {
     echo "synapse-tasks: another run is still busy\n";
     exit(0);
 }
