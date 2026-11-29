@@ -917,4 +917,27 @@ $check(strpos($secret_users, "get_crypto_key('des_key')") === false && strpos($s
     && strpos($inst_src, "synapse_secret::seal(\$S['admin']['totp'], 'admin:' . \$id, \$ring)") !== false,
     'keys: des_key is only Roundcube\'s (AES-256-GCM, 32 characters for new installs); SynapseMail code uses the key ring');
 
+// CORE-005: a reinstall keeps the stored secrets with the previous keys, or starts over only when confirmed
+$inst_now = (string) file_get_contents(__DIR__ . '/../installer/installer.php');
+$check(strpos($inst_now, "\$KEEP_FILE = \$ROOT . 'config/synapse.inc.php.keep';") !== false
+    && strpos($inst_now, "['total'] > 0 && !\$keep['keys'] && empty(\$_POST['start_over'])") !== false
+    && strpos($inst_now, "\$out['keys'] = \$old && \$out['opened'] > 0 ? \$old : null;") !== false
+    && strpos($inst_now, "hash_equals(\$S['keep'], hash('sha256', (string) @file_get_contents(\$KEEP_FILE)))") !== false
+    && strpos($inst_now, "@unlink(\$KEEP_FILE); // its keys are in the new config now") !== false
+    && strpos($inst_now, "\$des_key = \$kept['des_key'];") !== false,
+    'reinstall: previous keys are reused only when they open stored secrets; otherwise a start over must be confirmed');
+// classes used inside the admin and installer namespaces must be imported or written with a leading backslash
+$ns_ok = true;
+foreach (['admin/admin.php', 'admin/views.php', 'installer/installer.php'] as $f) {
+    $src = (string) file_get_contents(__DIR__ . '/../' . $f);
+    preg_match_all('/^use ([a-z_]+);/m', $src, $uses);
+    preg_match_all('/(?<![\\\\\w$>:])(synapse_[a-z_]+|rcube_[a-z_]+|rcmail_[a-z_]+)::/', $src, $calls);
+    $missing = array_diff(array_unique($calls[1]), $uses[1]);
+    if ($missing) {
+        $ns_ok = false;
+        echo "     $f: " . implode(', ', $missing) . "\n";
+    }
+}
+$check($ns_ok, 'admin and installer: every SynapseMail and Roundcube class is imported into their namespace');
+
 exit($fail ? 1 : 0);

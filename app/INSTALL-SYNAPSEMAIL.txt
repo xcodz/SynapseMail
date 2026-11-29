@@ -109,9 +109,11 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
     By hand still works: extract the new zip over this folder.
   Protection: 15-minute idle timeout (8 hours maximum), CSRF tokens, 5 failed sign-ins per admin name or
   10 per IP block for 15 minutes; every admin action is written to logs/synapse_security.log.
-  Lost the admin password AND both the authenticator and recovery codes: delete config/installed.lock and
-  config/synapse.inc.php and run the installer again. This creates a new encryption key: everyone must
-  sign in again, and users with 2FA need it reset in Admin > Users before they can sign in.
+  Lost the admin password AND both the authenticator and recovery codes: delete config/installed.lock,
+  rename config/synapse.inc.php to config/synapse.inc.php.keep and run the installer again. The installer
+  reuses the keys in the .keep file, so stored 2FA secrets and mailbox passwords keep working, and removes
+  the file afterwards. Without it, the installer asks you to confirm a start over: users with 2FA then need
+  it reset in Admin > Users, and Send As and inbox passwords must be entered again.
 
 Sign-in protection
   Besides the core limit (3 failures per minute per known account), SynapseMail blocks sign-in for

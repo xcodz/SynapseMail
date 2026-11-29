@@ -21,6 +21,7 @@
 
 namespace SynapseMail\Installer;
 
+use synapse_backup;
 use synapse_platform;
 use synapse_probe;
 use synapse_secret;
@@ -35,11 +36,14 @@ $CFG_FILE = $ROOT . 'config/synapse.inc.php';
 $LOCK_FILE = $ROOT . 'config/installed.lock';
 $KEY_FILE = $ROOT . 'setup.key';
 $DB_FILE = $ROOT . 'db/synapsemail.db';
+// a reinstall keeps the stored secrets when the previous config is put back under this name (CORE-005)
+$KEEP_FILE = $ROOT . 'config/synapse.inc.php.keep';
 $CANARY = $ROOT . 'db/install-probe.txt';
 $CANARIES = [$CANARY, $ROOT . 'temp/install-probe.txt', $ROOT . 'logs/install-probe.txt'];
 
 require __DIR__ . '/../lib/synapse_totp.php';
 require __DIR__ . '/../lib/synapse_secret.php';
+require __DIR__ . '/../lib/synapse_backup.php';
 require __DIR__ . '/../lib/synapse_probe.php';
 require __DIR__ . '/../lib/synapse_platform.php';
 
@@ -155,7 +159,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Fix the failed checks first, then reload this page.';
                 } elseif (empty($_POST['web_protected'])) {
                     $error = 'The protection test of the data folders did not pass (see below).';
+                } elseif (($keep = keep_state($DB_FILE, $KEEP_FILE))['total'] > 0 && !$keep['keys'] && empty($_POST['start_over'])) {
+                    $error = 'This database holds stored secrets. Put the previous config back as config/synapse.inc.php.keep to keep them, or confirm that you start over without them.';
                 } else {
+                    // the keys found now are the ones the install uses (the file is read again then and must still match)
+                    $S['keep'] = $keep['keys'] ? hash('sha256', (string) @file_get_contents($KEEP_FILE)) : null;
                     advance($S, 'mail');
                 }
                 break;
@@ -226,12 +234,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     break;
                 }
                 try {
-                    $admin_url = install($ROOT, $S, $CFG_FILE, $LOCK_FILE, $DB_FILE);
+                    $kept = null;
+                    if (!empty($S['keep'])) {
+                        $kept = hash_equals($S['keep'], hash('sha256', (string) @file_get_contents($KEEP_FILE))) ? old_keys((string) file_get_contents($KEEP_FILE)) : null;
+                        if (!$kept) {
+                            throw new \RuntimeException('config/synapse.inc.php.keep changed after the environment step. Go back to Environment and check it again');
+                        }
+                    }
+                    $admin_url = install($ROOT, $S, $CFG_FILE, $LOCK_FILE, $DB_FILE, $kept);
                 } catch (\Throwable $e) {
                     $error = 'Installation failed: ' . $e->getMessage();
                     break;
                 }
                 @unlink($KEY_FILE);
+                @unlink($KEEP_FILE); // its keys are in the new config now
                 array_map('unlink', array_filter($CANARIES, 'is_file'));
                 $_SESSION = [];
                 session_destroy();
@@ -274,8 +290,20 @@ if ($step === 'own') {
         . '<pre class="setup-pre">' . h($snippet = synapse_platform::nginx_snippet(synapse_platform::base_url($_SERVER['SCRIPT_NAME'] ?? ''))) . '</pre>'
         . '<button type="button" class="setup-text-btn" data-copy-text="' . h($snippet) . '">Copy nginx rules</button>'
         . '<p>Then reload this page. More help: <a href="' . h(synapse_platform::DOCS) . '" target="_blank" rel="noopener noreferrer">troubleshooting guide</a>.</p></div></div>';
-    $body = '<p class="setup-lead">Checking this server.</p>' . panel_picker($panel) . '<div class="checks">' . $rows . '</div>'
-        . form('env', '<input type="hidden" name="web_protected" id="webProtected" value=""><button class="access-button" type="submit" id="envNext" disabled><span>CONTINUE</span><b aria-hidden="true"></b></button>');
+    $keep = keep_state($DB_FILE, $KEEP_FILE);
+    $keep_html = '';
+    $start_over = '';
+    if ($keep['total'] > 0 && $keep['keys']) {
+        $keep_html = '<div class="setup-note ok"><b>Previous keys found</b><p>config/synapse.inc.php.keep opens ' . $keep['opened'] . ' of ' . $keep['total']
+            . ' stored secrets (2FA, mailbox passwords). They are kept, and the file is removed after the install.</p></div>';
+    } elseif ($keep['total'] > 0) {
+        $keep_html = '<div class="setup-note"><b>Stored secrets found</b><p>This database holds ' . $keep['total'] . ' stored secrets (2FA, Send As and inbox passwords) that only the previous <code>config/synapse.inc.php</code> can open.'
+            . (is_file($KEEP_FILE) ? ' <code>config/synapse.inc.php.keep</code> is there, but its keys do not open them.' : '')
+            . '</p><p>To keep them, upload that previous file to <code>config/</code> as <code>synapse.inc.php.keep</code> and reload this page. Without it, users with 2FA need a reset in Admin &gt; Users, and Send As and inbox passwords must be entered again.</p></div>';
+        $start_over = '<label class="secure-check setup-check"><input type="checkbox" name="start_over" value="1"><span></span>START OVER WITHOUT THE ' . $keep['total'] . ' STORED SECRETS</label>';
+    }
+    $body = '<p class="setup-lead">Checking this server.</p>' . panel_picker($panel) . '<div class="checks">' . $rows . '</div>' . $keep_html
+        . form('env', '<input type="hidden" name="web_protected" id="webProtected" value="">' . $start_over . '<button class="access-button" type="submit" id="envNext" disabled><span>CONTINUE</span><b aria-hidden="true"></b></button>');
 } elseif ($step === 'mail') {
     $hosts = h(json_encode(candidate_hosts()));
     $body = '<p class="setup-lead">Finding the mail server (IMAP for reading, SMTP for sending). Connections with a certificate that matches the host name are preferred.</p>'
@@ -456,6 +484,68 @@ function parse_choice($value, $ports)
     return ['mode' => $p[0], 'host' => $p[1], 'port' => $ports[$p[0]], 'verify' => $p[2] === '1'];
 }
 
+/**
+ * des_key and key ring of a previous config/synapse.inc.php, read by pattern (the file is never run).
+ * Null when it has no usable des_key.
+ */
+function old_keys($text)
+{
+    if (!preg_match("/^\\\$config\\[(['\"])des_key\\1\\]\\s*=\\s*'([^'\\\\\\n]{16,128})';/m", $text, $m)) {
+        return null;
+    }
+    $ring = synapse_backup::backup_keys($text);
+
+    return ['des_key' => $m[2], 'keys' => $ring['synapse_keys'] ?? [], 'kid' => $ring['synapse_key_id'] ?? null];
+}
+
+/**
+ * Stored secrets in an existing database, and how many the keys of config/synapse.inc.php.keep open.
+ * keys: the kept keys when they open at least one secret (else null).
+ */
+function keep_state($db_file, $keep_file)
+{
+    $out = ['total' => 0, 'opened' => 0, 'keys' => null];
+    if (!is_file($db_file)) {
+        return $out;
+    }
+    $old = is_file($keep_file) ? old_keys((string) @file_get_contents($keep_file, false, null, 0, 65536)) : null;
+    $ring = $old ? synapse_secret::make_ring($old['keys'], (string) $old['kid'], $old['des_key']) : null;
+    try {
+        $pdo = new \PDO('sqlite:' . $db_file, null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+        $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(\PDO::FETCH_COLUMN);
+        $values = [];
+        foreach (['synapse_sendas' => 'sendas', 'synapse_inbox' => 'inbox'] as $t => $owner) {
+            if (in_array($t, $tables, true)) {
+                foreach ($pdo->query("SELECT user_id, password FROM {$t} WHERE password <> ''") as $r) {
+                    $values[] = [$r['password'], $owner . ':' . $r['user_id']];
+                }
+            }
+        }
+        if (in_array('synapse_admins', $tables, true)) {
+            foreach ($pdo->query("SELECT id, totp_secret FROM synapse_admins WHERE totp_secret <> ''") as $r) {
+                $values[] = [$r['totp_secret'], 'admin:' . $r['id']];
+            }
+        }
+        if (in_array('users', $tables, true)) {
+            foreach ($pdo->query("SELECT user_id, preferences FROM users WHERE preferences LIKE '%synapse_otp%'") as $r) {
+                $p = @unserialize((string) $r['preferences'], ['allowed_classes' => false]);
+                if (is_array($p) && !empty($p['synapse_otp']['secret'])) {
+                    $values[] = [(string) $p['synapse_otp']['secret'], 'otp:' . $r['user_id']];
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+        return $out;
+    }
+    $out['total'] = count($values);
+    foreach ($values as [$v, $owner]) {
+        $out['opened'] += $ring && synapse_secret::open($v, $owner, $ring) !== null ? 1 : 0;
+    }
+    $out['keys'] = $old && $out['opened'] > 0 ? $old : null;
+
+    return $out;
+}
+
 function local_host($host)
 {
     return in_array(strtolower(trim((string) $host, '[]')), ['localhost', '127.0.0.1', '::1'], true);
@@ -504,16 +594,24 @@ function env_checks($root, $https, $panel = 'plain')
     return $c;
 }
 
-function install($root, $S, $cfg_file, $lock_file, $db_file)
+function install($root, $S, $cfg_file, $lock_file, $db_file, ?array $kept = null)
 {
-    // des_key: Roundcube's session key only (32 characters for AES-256); stored secrets use the key ring
+    // des_key: Roundcube's session key only (32 characters for AES-256); stored secrets use the key ring.
+    // A reinstall with the previous keys (CORE-005) keeps both, so every stored secret still opens.
     $des_key = '';
     $chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     for ($i = 0; $i < 32; $i++) {
         $des_key .= $chars[random_int(0, strlen($chars) - 1)];
     }
     $keys = ['k1' => synapse_secret::new_key()];
-    $ring = synapse_secret::make_ring($keys, 'k1', $des_key);
+    $kid = 'k1';
+    if ($kept) {
+        $des_key = $kept['des_key'];
+        if ($kept['keys']) {
+            [$keys, $kid] = [$kept['keys'], $kept['kid']];
+        }
+    }
+    $ring = synapse_secret::make_ring($keys, $kid, $des_key);
 
     // database: create (fresh) or keep (upgrade), then SynapseMail tables
     $fresh = !is_file($db_file);
@@ -551,8 +649,8 @@ function install($root, $S, $cfg_file, $lock_file, $db_file)
     $php = "<?php\n// Written by the SynapseMail installer on " . gmdate('Y-m-d H:i') . " UTC. Keep this file private.\n"
         . "\$config['des_key'] = " . var_export($des_key, true) . ";\n"
         . "// key ring for stored secrets (2FA, mailbox passwords): keep it with your backups\n"
-        . "\$config['synapse_keys'] = ['k1' => " . var_export($keys['k1'], true) . "];\n"
-        . "\$config['synapse_key_id'] = 'k1';\n"
+        . "\$config['synapse_keys'] = [" . implode(', ', array_map(static function ($k, $v) { return var_export((string) $k, true) . ' => ' . var_export($v, true); }, array_keys($keys), $keys)) . "];\n"
+        . "\$config['synapse_key_id'] = " . var_export($kid, true) . ";\n"
         . "\$config['db_dsnw'] = 'sqlite:///' . dirname(__DIR__) . '/db/synapsemail.db?mode=0640';\n"
         . "\$config['imap_host'] = " . $conn($S['mail']['imap'], 'ssl://', 'tls://') . ";\n"
         . "\$config['smtp_host'] = " . $conn($S['mail']['smtp'], 'ssl://', 'tls://') . ";\n"
