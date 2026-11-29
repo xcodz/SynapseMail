@@ -105,6 +105,15 @@ $config['synapse_plugins_required'] = ['managesieve'];
 
 `/data/plugins` belongs to root, so the web server cannot add plugin code. Restart the container after a change.
 
+## Scheduled tasks
+
+Optional, as on shared hosting: run the task runner as the web server user, so the database files it touches stay
+writable for the web server, for example hourly from the host's cron:
+
+```sh
+docker exec -u www-data synapsemail php /var/www/synapsemail/plugins/synapse_core/bin/tasks.php
+```
+
 ## Mail server
 
 SynapseMail connects to your IMAP and SMTP server by host name, like any mail app. When the mail server runs on
