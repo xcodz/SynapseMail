@@ -200,6 +200,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $uid = (int) ($_POST['uid'] ?? 0);
             $drop = ['reset_pin' => ['synapse_pin', 'synapse_pin_lock', 'synapse_pin_fails'], 'reset_2fa' => ['synapse_otp'], 'unlock' => ['synapse_pin_lock', 'synapse_pin_fails']][$do];
             if ($name = user_prefs_drop($db, $uid, $drop)) {
+                if ($do === 'reset_2fa') {
+                    \synapse_factors::remove($db, $uid);
+                }
                 $n = end_sessions($db, $uid);
                 audit(['reset_pin' => 'reset passcode of', 'reset_2fa' => 'reset 2FA of', 'unlock' => 'unlocked'][$do] . ' ' . $name . " ($n sessions ended)");
                 flash('ok', ['reset_pin' => 'Passcode removed for ', 'reset_2fa' => '2FA removed for ', 'unlock' => 'Unlocked '][$do] . $name . ". $n session(s) ended.");

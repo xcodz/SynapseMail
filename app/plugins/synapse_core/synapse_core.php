@@ -93,6 +93,7 @@ class synapse_core extends rcube_plugin
         $this->add_hook('authenticate', [$this, 'authenticate']);
         $this->add_hook('login_failed', [$this, 'login_failed']);
         $this->add_hook('password_change', [$this, 'password_changed']);
+        $this->add_hook('preferences_update', [$this, 'preferences_update']);
         $this->add_hook('send_page', [$this, 'render_title']);
         $this->security_headers();
         self::ensure_schema();
@@ -820,9 +821,9 @@ class synapse_core extends rcube_plugin
 
         // the code is used up in the same atomic write that accepts it: one time step or recovery code, one sign-in
         $used_recovery = false;
-        $new = $this->otp_consume(rcube_utils::get_input_string('_code', rcube_utils::INPUT_POST), $used_recovery,
-            static function (array $otp) { return ['synapse_otp' => $otp, 'synapse_otp_fails' => 0]; });
+        $new = $this->otp_consume(rcube_utils::get_input_string('_code', rcube_utils::INPUT_POST), $used_recovery);
         if ($new) {
+            $this->save_prefs(['synapse_otp_fails' => 0]);
             $this->rl_settle($ip, true);
             $_SESSION['synapse_otp_state'] = null; $_SESSION['synapse_otp_tries'] = null;
             $this->json(['ok' => true, 'recovery_used' => $used_recovery, 'recovery_left' => count($new['recovery']), 'next' => $this->gate_step_done()]);
@@ -893,9 +894,10 @@ class synapse_core extends rcube_plugin
         $codes = synapse_totp::recovery_codes();
         $record = ['secret' => $enc, 'recovery' => self::hash_codes($codes), 'enabled_at' => time(), 'last_step' => $step];
         // stored only while the account has no authenticator: of two parallel confirmations exactly one enrols
-        $saved = $this->update_prefs(static function (array $p) use ($record) {
-            return empty($p['synapse_otp']['secret']) ? ['synapse_otp' => $record, 'synapse_otp_fails' => 0] : null;
-        });
+        $saved = synapse_factors::create($rcmail->get_dbh(), $rcmail->user->ID, $record);
+        if ($saved) {
+            $this->save_prefs(['synapse_otp_fails' => 0]);
+        }
         $_SESSION['synapse_otp_new'] = null;
         if (!$saved) {
             if ($gate) {
@@ -920,7 +922,7 @@ class synapse_core extends rcube_plugin
         $hashes = self::hash_codes($codes);
         // the code is checked and the new set stored in one atomic write
         if (!$this->otp_consume(rcube_utils::get_input_string('_code', rcube_utils::INPUT_POST), $used,
-            static function (array $otp) use ($hashes) { return ['synapse_otp' => ['recovery' => $hashes] + $otp]; })
+            static function (array $otp) use ($hashes) { return ['recovery' => $hashes] + $otp; })
         ) {
             $this->rl_settle($ip, false);
             $this->json(['ok' => false, 'message' => $this->gettext('otp_invalid')]);
@@ -939,11 +941,12 @@ class synapse_core extends rcube_plugin
         $ip = $this->otp_settings_guard();
         $used = false;
         if (!$this->otp_consume(rcube_utils::get_input_string('_code', rcube_utils::INPUT_POST), $used,
-            static function () { return ['synapse_otp' => null, 'synapse_otp_fails' => 0]; })
+            static function () { return false; })
         ) {
             $this->rl_settle($ip, false);
             $this->json(['ok' => false, 'message' => $this->gettext('otp_invalid')]);
         }
+        $this->save_prefs(['synapse_otp_fails' => 0]);
         $this->rl_settle($ip, true);
         $this->json(['ok' => true]);
     }
@@ -981,7 +984,9 @@ class synapse_core extends rcube_plugin
 
     private function otp()
     {
-        $otp = rcmail::get_instance()->config->get('synapse_otp');
+        $rcmail = rcmail::get_instance();
+        $row = $rcmail->user && $rcmail->user->ID ? synapse_factors::get($rcmail->get_dbh(), $rcmail->user->ID) : null;
+        $otp = $row['data'] ?? null;
 
         return is_array($otp) && !empty($otp['secret']) ? $otp + ['recovery' => [], 'last_step' => 0] : null;
     }
@@ -992,24 +997,25 @@ class synapse_core extends rcube_plugin
     }
 
     /**
-     * Accept an authenticator or recovery code and use it up in one compare-and-swap on the stored preferences:
-     * the code is checked against the stored record, and two parallel requests with one code cannot both win.
-     * $then(updated record) returns the preferences to save (default: the record). Returns the record, or null.
+     * Accept an authenticator or recovery code and use it up in one compare-and-swap on the factor row: the code is
+     * checked against the stored record, and two parallel requests with one code cannot both win.
+     * $then(updated record) returns the record to store (default: the updated record), or false to remove 2FA.
+     * Returns the accepted record, or null.
      */
     private function otp_consume($code, &$used_recovery, ?callable $then = null)
     {
+        $rcmail = rcmail::get_instance();
         $accepted = null;
         $used = false;
-        $saved = $this->update_prefs(function (array $p) use ($code, $then, &$accepted, &$used) {
-            $otp = $p['synapse_otp'] ?? null;
+        $saved = synapse_factors::change($rcmail->get_dbh(), $rcmail->user->ID, function (array $otp) use ($code, $then, &$accepted, &$used) {
             $used = false;
             $accepted = null;
-            if (!is_array($otp) || empty($otp['secret']) || !($new = $this->otp_check($otp + ['recovery' => [], 'last_step' => 0], $code, $used))) {
+            if (empty($otp['secret']) || !($new = $this->otp_check($otp + ['recovery' => [], 'last_step' => 0], $code, $used))) {
                 return null;
             }
             $accepted = $new;
 
-            return $then ? $then($new) : ['synapse_otp' => $new];
+            return $then ? $then($new) : $new;
         });
         $used_recovery = $saved !== null && $used;
 
@@ -1105,6 +1111,34 @@ class synapse_core extends rcube_plugin
         $devices = synapse_devices::remove($db, $uid, null, synapse_devices::current($db, $uid));
         $sessions = synapse_devices::end_sessions($db, $uid, session_id());
         self::security_log('password changed for ' . $rcmail->get_user_name() . " ({$sessions} other sessions ended, {$devices} devices removed)");
+
+        return $args;
+    }
+
+    /**
+     * Core saves the whole preferences row from the copy it read when the request started. SynapseMail's own state
+     * is taken fresh from the database here, so an ordinary Settings save does not bring back older counters or
+     * passcode settings; the 2FA record lives in synapse_factors and never goes back into the preferences.
+     */
+    public function preferences_update($args)
+    {
+        $db = rcmail::get_instance()->get_dbh();
+        $res = $db->query('SELECT `preferences` FROM ' . $db->table_name('users', true) . ' WHERE `user_id` = ?', (int) $args['userid']);
+        $row = $res ? $db->fetch_assoc($res) : false;
+        $fresh = $row ? @unserialize((string) $row['preferences'], ['allowed_classes' => false]) : null;
+        if (is_array($fresh)) {
+            foreach (array_keys($args['old']) as $k) {
+                if (strpos((string) $k, 'synapse_') === 0 && !array_key_exists($k, $fresh)) {
+                    unset($args['old'][$k]);
+                }
+            }
+            foreach ($fresh as $k => $v) {
+                if (strpos((string) $k, 'synapse_') === 0) {
+                    $args['old'][$k] = $v;
+                }
+            }
+        }
+        unset($args['old']['synapse_otp'], $args['prefs']['synapse_otp']);
 
         return $args;
     }

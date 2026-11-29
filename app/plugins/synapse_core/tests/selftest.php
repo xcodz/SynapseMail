@@ -738,16 +738,16 @@ $tables = static function ($file) {
     return (new PDO('sqlite:' . $file))->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'synapse_%' ORDER BY name")->fetchAll(PDO::FETCH_COLUMN);
 };
 $sdb = new synapse_selftest_db("$sdir/fresh.db");
-$sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY)');
+$sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_devices', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_devices', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row
 $ldb = new synapse_selftest_db("$sdir/legacy.db");
-$ldb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY)');
+$ldb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
 $ldb->query(sprintf(synapse_schema::TABLES['synapse_settings'], '`synapse_settings`'));
 $ldb->query(sprintf(synapse_schema::TABLES['synapse_inbox'], '`synapse_inbox`'));
 $ldb->query("INSERT INTO synapse_settings (k, v) VALUES ('admin_key', 'kept')");
@@ -963,5 +963,46 @@ foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
 }
 $check($devlangs && strpos($ui_dev, 'function devicesCard()') !== false && strpos($ui_dev, "api('device-remove'") !== false,
     'devices: Settings > Security lists and removes them, in English, Arabic and Persian');
+
+// CORE-010b (N9): the 2FA record in its own table, changed only by compare-and-swap; migrated out of the preferences
+$fdir = sys_get_temp_dir() . '/smfac-' . bin2hex(random_bytes(4));
+mkdir($fdir);
+$fdb = new synapse_selftest_db("$fdir/f.db");
+$fdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+$fdb->query('INSERT INTO users (user_id, preferences) VALUES (?, ?), (?, ?)', 1, serialize(['synapse_otp' => ['secret' => 'sm1:x', 'recovery' => ['h1', 'h2'], 'last_step' => 9], 'language' => 'fa_IR']),
+    2, serialize(['synapse_pin' => ['hash' => 'p']]));
+synapse_schema::migrate($fdb);
+$f1 = synapse_factors::get($fdb, 1);
+$p1 = unserialize($fdb->fetch_assoc($fdb->query('SELECT preferences FROM users WHERE user_id = 1'))['preferences']);
+$check($f1 && $f1['data']['secret'] === 'sm1:x' && $f1['data']['last_step'] === 9 && !isset($p1['synapse_otp']) && $p1['language'] === 'fa_IR' && synapse_factors::get($fdb, 2) === null,
+    'factors: migration 3 moves each 2FA record out of the preferences and keeps the other preferences');
+$won = [synapse_factors::create($fdb, 2, ['secret' => 'a']), synapse_factors::create($fdb, 2, ['secret' => 'b'])];
+$check($won === [true, false] && synapse_factors::get($fdb, 2)['data']['secret'] === 'a', 'factors: of two enrolments only the first is stored');
+// a parallel change between read and write makes the change run again on the new record
+$B2 = new synapse_selftest_db("$fdir/f.db");
+$runs = 0;
+$res = synapse_factors::change($fdb, 1, static function (array $d) use (&$runs, $B2) {
+    $runs++;
+    if ($runs === 1) {
+        $B2->query('UPDATE synapse_factors SET data = ? WHERE user_id = 1', json_encode(['secret' => 'sm1:x', 'recovery' => ['h2'], 'last_step' => 10]));
+    }
+    if ($d['last_step'] >= 10) {
+        return null; // the time step was used by the parallel request
+    }
+    $d['last_step'] = 10;
+
+    return $d;
+});
+$check($res === null && $runs === 2 && synapse_factors::get($fdb, 1)['data']['recovery'] === ['h2'],
+    'factors: a code used by a parallel request is refused, and its change is not overwritten');
+$check(synapse_factors::change($fdb, 2, static function () { return false; }) === ['data' => null] && synapse_factors::get($fdb, 2) === null
+    && synapse_factors::users($fdb) === [1], 'factors: 2FA can be removed; the admin list reads the table');
+array_map('unlink', glob("$fdir/*"));
+rmdir($fdir);
+$core_f = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(strpos($core_f, "config->get('synapse_otp')") === false && strpos($core_f, "\$this->add_hook('preferences_update', [\$this, 'preferences_update']);") !== false
+    && strpos($core_f, "unset(\$args['old']['synapse_otp'], \$args['prefs']['synapse_otp']);") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../../synapse_demo/synapse_demo.php'), 'synapse_factors::create(') !== false,
+    'factors: core saves take SynapseMail state fresh from the database and never write the 2FA record back');
 
 exit($fail ? 1 : 0);

@@ -132,12 +132,13 @@ function user_stats($db)
 {
     $now = time();
     $sessions = session_counts($db);
+    $with_otp = array_flip(\synapse_factors::users($db));
     $res = $db->query('SELECT `user_id`, `username`, `created`, `last_login`, `preferences` FROM ' . $db->table_name('users', true) . ' ORDER BY `last_login` DESC LIMIT 1000');
     $out = ['total' => 0, 'otp' => 0, 'pin' => 0, 'locked' => 0, 'online' => 0, 'rows' => []];
     while ($u = $db->fetch_assoc($res)) {
         $p = @unserialize((string) $u['preferences'], ['allowed_classes' => false]) ?: [];
         $row = ['id' => (int) $u['user_id'], 'name' => $u['username'], 'last' => $u['last_login'], 'created' => $u['created'],
-            'otp' => !empty($p['synapse_otp']['secret']), 'pin' => !empty($p['synapse_pin']['hash']),
+            'otp' => isset($with_otp[(int) $u['user_id']]), 'pin' => !empty($p['synapse_pin']['hash']),
             'locked' => (int) ($p['synapse_pin_lock'] ?? 0) > $now, 'sessions' => $sessions[(int) $u['user_id']] ?? 0];
         $out['total']++;
         $out['otp'] += $row['otp'];

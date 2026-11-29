@@ -16,7 +16,8 @@
  * 3.6, then every stored secret is re-encrypted with it (sm1 to sm2). The admin panel can rotate it.
  *
  * Stored secrets and their owners (the associated data of sm2):
- *   users.preferences synapse_otp.secret   otp:<user id>
+ *   synapse_factors (otp) data.secret      otp:<user id>
+ *   users.preferences synapse_otp.secret   otp:<user id>   (before schema 3)
  *   synapse_sendas.password                sendas:<user id>
  *   synapse_inbox.password                 inbox:<user id>
  *   synapse_admins.totp_secret             admin:<admin id>
@@ -127,7 +128,24 @@ class synapse_keys
                 return $db->query("UPDATE {$t} SET `totp_secret` = ? WHERE `id` = ? AND `totp_secret` = ?", $new, $row['id'], $row['totp_secret']);
             }, $db));
         }
-        // authenticator secrets sit in the serialized preferences of each user
+        // authenticator secrets: the factor table (schema 3), and preferences not migrated yet
+        $t = $db->table_name('synapse_factors', true);
+        $res = $db->query("SELECT `user_id`, `kind`, `data` FROM {$t} WHERE `kind` = 'otp'");
+        $rows = [];
+        while ($res && ($row = $db->fetch_assoc($res))) {
+            $rows[] = $row;
+        }
+        foreach ($rows as $row) {
+            $data = json_decode((string) $row['data'], true);
+            if (!is_array($data) || empty($data['secret'])) {
+                continue;
+            }
+            $count(self::rekey_value((string) $data['secret'], 'otp:' . $row['user_id'], $ring, static function ($new) use ($db, $t, $row, $data) {
+                $data['secret'] = $new;
+
+                return $db->query("UPDATE {$t} SET `data` = ? WHERE `user_id` = ? AND `kind` = 'otp' AND `data` = ?", json_encode($data, JSON_UNESCAPED_SLASHES), $row['user_id'], $row['data']);
+            }, $db));
+        }
         $t = $db->table_name('users', true);
         $res = $db->query("SELECT `user_id`, `preferences` FROM {$t} WHERE `preferences` LIKE ?", '%synapse_otp%');
         $rows = [];
@@ -181,6 +199,15 @@ class synapse_keys
             }
         }
 
+        $t = $db->table_name('synapse_factors', true);
+        $res = $db->query("SELECT `data` FROM {$t} WHERE `kind` = 'otp'");
+        while ($res && ($row = $db->fetch_assoc($res))) {
+            $data = json_decode((string) $row['data'], true);
+            if (is_array($data) && !empty($data['secret'])) {
+                $total++;
+                $current += synapse_secret::is_current($data['secret'], $ring) ? 1 : 0;
+            }
+        }
         $t = $db->table_name('users', true);
         $res = $db->query("SELECT `preferences` FROM {$t} WHERE `preferences` LIKE ?", '%synapse_otp%');
         while ($res && ($row = $db->fetch_assoc($res))) {

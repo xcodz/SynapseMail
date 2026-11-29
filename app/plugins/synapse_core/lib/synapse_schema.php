@@ -23,9 +23,11 @@
  * - Runs: lazily on the first request after an update (synapse_core), from the admin panel and its update path,
  *   and from the command line (bin/schema.php, used by the Docker start).
  */
+require_once __DIR__ . '/synapse_factors.php';
+
 class synapse_schema
 {
-    public const LATEST = 2;
+    public const LATEST = 3;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -51,6 +53,9 @@ class synapse_schema
             . ' `user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE, `label` varchar(128) NOT NULL DEFAULT \'\','
             . ' `created_at` integer NOT NULL DEFAULT 0, `verified_at` integer NOT NULL DEFAULT 0, `last_seen` integer NOT NULL DEFAULT 0,'
             . ' `expires_at` integer NOT NULL DEFAULT 0)',
+        // 3: sign-in factors out of the preferences (CORE-010, N9); data is JSON
+        'synapse_factors' => 'CREATE TABLE IF NOT EXISTS %s (`user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
+            . ' `kind` varchar(16) NOT NULL, `data` text NOT NULL, `updated_at` integer NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `kind`))',
     ];
 
     /**
@@ -64,6 +69,9 @@ class synapse_schema
             1 => ['synapse_settings', 'synapse_ratelimit', 'synapse_inbox', 'synapse_sendas', 'synapse_admins'],
             2 => ['synapse_devices', static function ($db) {
                 self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name('synapse_devices_user', true) . ' ON ' . $db->table_name('synapse_devices', true) . ' (`user_id`)');
+            }],
+            3 => ['synapse_factors', static function ($db) {
+                synapse_factors::migrate_from_prefs($db);
             }],
         ];
     }

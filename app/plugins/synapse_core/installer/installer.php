@@ -526,6 +526,14 @@ function keep_state($db_file, $keep_file)
                 $values[] = [$r['totp_secret'], 'admin:' . $r['id']];
             }
         }
+        if (in_array('synapse_factors', $tables, true)) {
+            foreach ($pdo->query("SELECT user_id, data FROM synapse_factors WHERE kind = 'otp'") as $r) {
+                $d = json_decode((string) $r['data'], true);
+                if (is_array($d) && !empty($d['secret'])) {
+                    $values[] = [(string) $d['secret'], 'otp:' . $r['user_id']];
+                }
+            }
+        }
         if (in_array('users', $tables, true)) {
             foreach ($pdo->query("SELECT user_id, preferences FROM users WHERE preferences LIKE '%synapse_otp%'") as $r) {
                 $p = @unserialize((string) $r['preferences'], ['allowed_classes' => false]);

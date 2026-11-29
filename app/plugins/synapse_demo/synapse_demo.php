@@ -81,13 +81,13 @@ class synapse_demo extends rcube_plugin
 
         if (empty($user->get_prefs()['synapse_demo_ready'])) {
             $codes = ['DEMO-2FA1', 'DEMO-2FA2', 'DEMO-2FA3', 'DEMO-2FA4', 'DEMO-2FA5', 'DEMO-2FA6', 'DEMO-2FA7', 'DEMO-2FA8'];
+            synapse_factors::create($rcmail->get_dbh(), $user->ID, [
+                'secret' => synapse_secret::seal(synapse_totp::secret(), 'otp:' . $user->ID),
+                'recovery' => array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $codes),
+                'enabled_at' => time(), 'last_step' => 0,
+            ]);
             $user->save_prefs([
                 'synapse_demo_ready' => true,
-                'synapse_otp' => [
-                    'secret' => synapse_secret::seal(synapse_totp::secret(), 'otp:' . $user->ID),
-                    'recovery' => array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $codes),
-                    'enabled_at' => time(), 'last_step' => 0,
-                ],
                 'synapse_pin' => ['hash' => password_hash('1234', PASSWORD_DEFAULT), 'len' => 4, 'hint' => $this->gettext('pinhint'),
                     'interval' => 'login', 'set_at' => time()],
                 'synapse_pin_prompt' => ['skips' => 0, 'next' => time() + 86400 * 30, 'off' => true],
