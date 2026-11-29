@@ -22,6 +22,11 @@ require_once __DIR__ . '/synapse_keys.php';
  */
 class synapse_backup
 {
+    // largest unpacked backup (database plus config) that open() accepts
+    public const MAX_PLAIN = 256 * 1048576;
+    // des_key line of a backup's config: 16 to 128 printable characters without quotes or backslashes
+    private const DES_KEY_LINE = '/\$config\[\'des_key\'\]\s*=\s*(\'[\x21-\x26\x28-\x5b\x5d-\x7e]{16,128}\');/';
+
     private const MAGIC = 'SMBK1';
     // rebuilt by the app; leaving them out keeps backups small and free of live session data
     public const SKIP_TABLES = ['session', 'cache', 'cache_shared', 'cache_index', 'cache_thread', 'cache_messages', 'uploads', 'synapse_ratelimit'];
@@ -57,7 +62,7 @@ class synapse_backup
     }
 
     /** Decrypt and validate a backup; throws RuntimeException with a message for the admin */
-    public static function open($data, $key_text)
+    public static function open($data, $key_text, $max_plain = self::MAX_PLAIN)
     {
         $key = self::key_from_text($key_text);
         if ($key === null) {
@@ -67,7 +72,12 @@ class synapse_backup
             throw new RuntimeException('This is not a SynapseMail backup file.');
         }
         $plain = openssl_decrypt(substr($data, 33), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($data, 5, 12), substr($data, 17, 16), self::MAGIC);
-        $json = $plain === false ? null : json_decode((string) @gzdecode($plain), true);
+        // the authenticated content is unpacked with a size limit: a small file cannot unpack into all memory (N7)
+        $raw = $plain === false ? false : @gzdecode($plain, $max_plain);
+        if ($plain !== false && $raw === false) {
+            throw new RuntimeException('This backup unpacks to more than ' . max(1, $max_plain >> 20) . ' MB, more than a SynapseMail backup holds.');
+        }
+        $json = $raw === false ? null : json_decode((string) $raw, true);
         if (!is_array($json) || ($json['meta']['format'] ?? 0) !== 1) {
             throw new RuntimeException('Wrong key, or the file is damaged.');
         }
@@ -82,6 +92,11 @@ class synapse_backup
      */
     public static function restore(array $backup, $db_file, $cfg_file)
     {
+        // a backup whose encryption key is malformed is refused before anything changes (R14)
+        $cfg_text = (string) base64_decode((string) ($backup['config'] ?? ''));
+        if (preg_match('/\$config\[\'des_key\'\]/', $cfg_text) && !preg_match(self::DES_KEY_LINE, $cfg_text)) {
+            throw new RuntimeException('The encryption key in this backup is not valid. Nothing was changed.');
+        }
         $dir = dirname($db_file);
         $before = self::snapshot($db_file, $dir . '/before-restore-' . gmdate('Ymd-His') . '.db');
         $src = $dir . '/restore-' . bin2hex(random_bytes(6)) . '.tmp';
@@ -141,8 +156,9 @@ class synapse_backup
             @unlink($src);
         }
 
-        // des_key decides whether stored 2FA secrets can be read: take the backup's; keep this server's mail settings
-        if (preg_match('/\$config\[\'des_key\'\]\s*=\s*(\'[^\'\\\\]*\');/', (string) base64_decode($backup['config']), $m)) {
+        // des_key decides whether stored 2FA secrets can be read: take the backup's; keep this server's mail settings.
+        // Only a key of 16 to 128 printable characters without quotes or backslashes is taken (R14).
+        if (preg_match(self::DES_KEY_LINE, $cfg_text, $m)) {
             $cfg = (string) file_get_contents($cfg_file);
             $new = preg_replace_callback('/\$config\[\'des_key\'\]\s*=\s*\'[^\']*\';/', static function () use ($m) { return '$config[\'des_key\'] = ' . $m[1] . ';'; }, $cfg, 1, $n);
             $tmp = $cfg_file . '.tmp';

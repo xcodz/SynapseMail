@@ -1062,4 +1062,25 @@ rmdir($cdir);
 $cache_users = (string) file_get_contents(__DIR__ . '/../admin/admin.php') . file_get_contents(__DIR__ . '/../admin/views.php') . file_get_contents(__DIR__ . '/../lib/synapse_mailconfig.php');
 $check(preg_match("/setting\\('(mc|deliv):/", $cache_users) === 0, 'cache: no code writes lookups into synapse_settings any more');
 
+// CORE-007: a backup unpacks only up to a size limit (N7); a malformed key in it is refused before anything changes (R14)
+$bdir = sys_get_temp_dir() . '/smbk7-' . bin2hex(random_bytes(4));
+mkdir($bdir);
+$bp = new PDO("sqlite:$bdir/a.db");
+$bp->exec('CREATE TABLE users (user_id integer primary key, preferences text)');
+$bp = null;
+file_put_contents("$bdir/a.cfg", "<?php\n\$config['des_key'] = 'AAAAAAAAAAAAAAAAAAAAAAAA';\n");
+[$bfile, $bkey] = synapse_backup::create("$bdir/a.db", "$bdir/a.cfg", 'test');
+$too_big = false;
+try { synapse_backup::open($bfile, $bkey, 1000); } catch (RuntimeException $e) { $too_big = strpos($e->getMessage(), 'unpacks to more than') !== false; }
+$check($too_big && is_array(synapse_backup::open($bfile, $bkey)), 'backup: unpacking stops at the size limit; a normal backup opens');
+$bad = synapse_backup::open($bfile, $bkey);
+$bad['config'] = base64_encode("<?php\n\$config['des_key'] = 'short';\n");
+copy("$bdir/a.db", "$bdir/b.db");
+$bsum = md5_file("$bdir/b.db");
+$key_refused = false;
+try { synapse_backup::restore($bad, "$bdir/b.db", "$bdir/a.cfg"); } catch (RuntimeException $e) { $key_refused = strpos($e->getMessage(), 'Nothing was changed') !== false; }
+$check($key_refused && md5_file("$bdir/b.db") === $bsum && !glob("$bdir/before-restore-*"), 'backup: a malformed encryption key is refused before the database is touched');
+array_map('unlink', glob("$bdir/*"));
+rmdir($bdir);
+
 exit($fail ? 1 : 0);
