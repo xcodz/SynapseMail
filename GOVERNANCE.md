@@ -35,16 +35,15 @@ contributor keeps the copyright in their own contributions (see `COPYRIGHT.md`).
 
 Vulnerabilities are handled privately as described in `SECURITY.md` and published with the fixed release.
 
-## Community and Enterprise
+## Open source and commercial offerings
 
-SynapseMail Community is the open-source product in this repository. It is complete on its own and is licensed
-under GPL-3.0-or-later.
+SynapseMail, as published in this repository, is complete on its own and is licensed under GPL-3.0-or-later.
 
 SynapseCyber may also offer commercial products and services around SynapseMail, such as support, hosted services
 and separately developed add-ons. The project follows these rules:
 
-- Features that are in the Community edition are not removed from it to sell them elsewhere.
-- Functionality that Roundcube provides under its licence stays available in Community.
+- Features that are in SynapseMail are not removed from it to sell them elsewhere.
+- Functionality that Roundcube provides under its licence stays available in SynapseMail.
 - Commercial add-ons are developed separately. They do not copy GPL-licensed code into non-GPL code.
 - Code contributed to this repository stays available under GPL-3.0-or-later.
 

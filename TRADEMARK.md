@@ -16,8 +16,7 @@ in trade names and trademarks; this policy explains how the names may and may no
 
 - The name "SynapseMail" and the SynapseMail logo.
 - The name "SynapseCyber" and the SynapseCyber logo.
-- Official product names, for example "SynapseMail Community", "SynapseMail Enterprise" and "SynapseMail WHM
-  plugin".
+- Official product and component names that include these names, for example "SynapseMail WHM plugin".
 
 These are unregistered marks today. They are used with the symbol TM where a symbol is shown, never with the
 registered symbol.
