@@ -166,15 +166,27 @@ class synapse_schema
      *
      * @param string|null $db_file SQLite file for the snapshot (null: no snapshot, e.g. another database type)
      * @param string|null $lock_dir folder for the lock file (null: no lock, for the self test)
+     * @param int $retry_after seconds a recorded failure is left alone (0: try now, as the command line does). It is
+     *            checked again under the lock, so requests that waited for a failed run do not repeat it at once.
      * @return array ok, from, to, error (null or text), snapshot (null or file name)
      */
-    public static function migrate($db, $db_file = null, $lock_dir = null)
+    public static function migrate($db, $db_file = null, $lock_dir = null, $retry_after = 0)
     {
         $lock = null;
         if ($lock_dir !== null && ($lock = @fopen(rtrim($lock_dir, '/') . '/synapse-schema.lock', 'c'))) {
-            flock($lock, LOCK_EX);
+            if (!flock($lock, LOCK_EX)) {
+                self::log('SynapseMail database schema: no lock available, migrating without one');
+            }
+        } elseif ($lock_dir !== null) {
+            self::log('SynapseMail database schema: the lock file cannot be opened, migrating without a lock');
         }
         try {
+            if ($retry_after > 0 && ($recent = self::recent_error($db, $retry_after))) {
+                $v = self::version($db);
+
+                return ['ok' => false, 'from' => $v, 'to' => $v, 'error' => $recent, 'snapshot' => null];
+            }
+
             return self::run($db, $db_file);
         } finally {
             if ($lock) {
@@ -182,6 +194,24 @@ class synapse_schema
                 fclose($lock);
             }
         }
+    }
+
+    private static function log($line)
+    {
+        if (class_exists('rcube', false)) {
+            rcube::write_log('errors', $line);
+        }
+    }
+
+    /** The error text of a failure recorded less than $seconds ago, or null */
+    private static function recent_error($db, $seconds)
+    {
+        self::create($db, 'synapse_settings');
+        $res = $db->query('SELECT `v` FROM ' . $db->table_name('synapse_settings', true) . ' WHERE `k` = ?', 'schema_error');
+        $row = $res ? $db->fetch_assoc($res) : false;
+        $err = $row ? json_decode((string) $row['v'], true) : null;
+
+        return is_array($err) && (int) ($err['time'] ?? 0) > time() - $seconds ? (string) ($err['error'] ?? 'failed') : null;
     }
 
     private static function run($db, $db_file)
@@ -223,12 +253,15 @@ class synapse_schema
 
     /**
      * VACUUM INTO writes a consistent copy while other requests read (SQLite 3.27 and later); the newest
-     * KEEP_SNAPSHOTS are kept
+     * KEEP_SNAPSHOTS and the oldest are kept
      */
     private static function snapshot($db, $db_file, $from)
     {
         $dir = dirname($db_file);
-        $name = 'before-migrate-v' . $from . '-' . gmdate('Ymd-His') . '.db';
+        $base = 'before-migrate-v' . $from . '-' . gmdate('Ymd-His');
+        for ($name = $base . '.db', $n = 2; is_file("$dir/$name") && $n < 100; $n++) {
+            $name = "{$base}-{$n}.db"; // two runs in the same second (VACUUM INTO refuses an existing file)
+        }
         if (!is_file($db_file) || !is_writable($dir)) {
             throw new RuntimeException('cannot write a database copy to ' . basename($dir) . '/ before migrating');
         }
@@ -243,9 +276,17 @@ class synapse_schema
             }
         }
         @chmod("$dir/$name", 0640);
-        $old = glob("$dir/before-migrate-v*.db") ?: [];
-        rsort($old); // names sort by version, then time
-        foreach (array_slice($old, self::KEEP_SNAPSHOTS) as $f) {
+        // the newest KEEP_SNAPSHOTS by the time in their names, and always the oldest: the copy from before the
+        // first migration is the way back to the previous release (review P3)
+        $old = [];
+        foreach (glob("$dir/before-migrate-v*.db") ?: [] as $f) {
+            if (preg_match('/-(\d{8}-\d{6})(?:-(\d+))?\.db$/', $f, $m)) {
+                $old[$f] = $m[1] . sprintf('-%03d', (int) ($m[2] ?? 1));
+            }
+        }
+        arsort($old, SORT_STRING);
+        $files = array_keys($old);
+        foreach (array_slice($files, self::KEEP_SNAPSHOTS, -1) as $f) {
             @unlink($f);
         }
 

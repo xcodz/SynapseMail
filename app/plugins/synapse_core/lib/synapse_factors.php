@@ -110,8 +110,12 @@ class synapse_factors
             if (!is_array($prefs) || !array_key_exists('synapse_otp', $prefs)) {
                 continue;
             }
-            if (is_array($prefs['synapse_otp']) && !empty($prefs['synapse_otp']['secret'])) {
-                self::create($db, $r['user_id'], $prefs['synapse_otp'] + ['recovery' => [], 'last_step' => 0]);
+            // the preferences copy goes only once the row is there; otherwise the migration stops and is retried
+            // with the record untouched (review P2)
+            if (is_array($prefs['synapse_otp']) && !empty($prefs['synapse_otp']['secret'])
+                && !self::create($db, $r['user_id'], $prefs['synapse_otp'] + ['recovery' => [], 'last_step' => 0])
+                && !self::get($db, $r['user_id'])) {
+                throw new RuntimeException('the authenticator record of user ' . (int) $r['user_id'] . ' could not be stored');
             }
             unset($prefs['synapse_otp']);
             $db->query("UPDATE {$t} SET `preferences` = ? WHERE `user_id` = ? AND `preferences` = ?", serialize($prefs), $r['user_id'], $r['preferences']);

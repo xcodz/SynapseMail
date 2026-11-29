@@ -580,6 +580,7 @@ $messages['pin_hint'] = 'Add a hint (up to 120 characters).';
 $messages['pin_hintcode'] = 'The hint must not contain the passcode.';
 $messages['otp_netlimit'] = 'Too many wrong codes from this network. Try again later.';
 $messages['otp_locked'] = 'Too many wrong codes. The account is locked for 1 hour.';
+$messages['otp_paused'] = 'Sign-in with two-factor authentication is paused while SynapseMail finishes a database update. Try again later, or ask your administrator.';
 $messages['otp_signin'] = 'Too many wrong codes. Sign in again.';
 $messages['otp_wrong'] = 'Wrong code.';
 $messages['finishsignin'] = 'Finish signing in first.';

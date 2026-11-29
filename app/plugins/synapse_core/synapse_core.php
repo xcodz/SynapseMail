@@ -273,6 +273,9 @@ class synapse_core extends rcube_plugin
         if (($_SESSION['synapse_pin_state'] ?? null) !== 'locked' && $policy !== 'off') {
             if ($this->otp()) {
                 $_SESSION['synapse_otp_state'] = 'pending';
+            } elseif ($this->otp_unmoved()) {
+                // a 3.5 record the database update has not moved yet: the code step stays, and refuses (review P1)
+                $_SESSION['synapse_otp_state'] = 'pending';
             } elseif ($policy === 'required') {
                 $_SESSION['synapse_otp_state'] = 'enroll';
             }
@@ -842,6 +845,13 @@ class synapse_core extends rcube_plugin
         $rcmail = rcmail::get_instance();
         $this->require_post();
 
+        if (($_SESSION['synapse_otp_state'] ?? null) === 'pending' && !$this->otp() && $this->otp_unmoved()) {
+            // fail closed until the database update has moved the 3.5 authenticator record (review P1)
+            rcube::write_log('errors', self::log_safe('SynapseMail: 2FA sign-in refused for ' . $rcmail->get_user_name()
+                . ': the database update has not moved the authenticator record yet (see Admin > Overview)'));
+            $rcmail->kill_session();
+            $this->json(['ok' => false, 'signedout' => true, 'message' => $this->gettext('otp_paused')]);
+        }
         if (($_SESSION['synapse_otp_state'] ?? null) !== 'pending' || !($otp = $this->otp())) {
             $this->json(['ok' => empty($_SESSION['synapse_otp_state']), 'next' => $this->next_gate()]);
         }
@@ -1033,6 +1043,22 @@ class synapse_core extends rcube_plugin
         return is_array($otp) && !empty($otp['secret']) ? $otp + ['recovery' => [], 'last_step' => 0] : null;
     }
 
+    /**
+     * True while the user's 3.5 authenticator record still sits in the preferences because schema migration 3 has
+     * not run (a failed snapshot or step, or an update in progress). Sign-in then fails closed instead of skipping
+     * the code (review P1).
+     */
+    private function otp_unmoved()
+    {
+        if ((int) self::setting('schema_version') >= 3) {
+            return false;
+        }
+        $rcmail = rcmail::get_instance();
+        $prefs = $rcmail->user && $rcmail->user->ID ? (array) $rcmail->user->get_prefs() : [];
+
+        return is_array($prefs['synapse_otp'] ?? null) && !empty($prefs['synapse_otp']['secret']);
+    }
+
     private static function hash_codes(array $codes)
     {
         return array_map(static function ($c) { return password_hash($c, PASSWORD_DEFAULT); }, $codes);
@@ -1160,7 +1186,8 @@ class synapse_core extends rcube_plugin
     /**
      * Core saves the whole preferences row from the copy it read when the request started. SynapseMail's own state
      * is taken fresh from the database here, so an ordinary Settings save does not bring back older counters or
-     * passcode settings; the 2FA record lives in synapse_factors and never goes back into the preferences.
+     * passcode settings; the 2FA record lives in synapse_factors and never goes back into the preferences (until
+     * migration 3 has moved it, the 3.5 record is kept as it is).
      */
     public function preferences_update($args)
     {
@@ -1180,7 +1207,10 @@ class synapse_core extends rcube_plugin
                 }
             }
         }
-        unset($args['old']['synapse_otp'], $args['prefs']['synapse_otp']);
+        // the 3.5 record leaves the preferences only once migration 3 has moved it to synapse_factors (review P1)
+        if ((int) self::setting('schema_version') >= 3) {
+            unset($args['old']['synapse_otp'], $args['prefs']['synapse_otp']);
+        }
 
         return $args;
     }
@@ -1410,7 +1440,7 @@ class synapse_core extends rcube_plugin
             return null;
         }
         $rc = rcube::get_instance();
-        $res = synapse_schema::migrate($rc->get_dbh(), synapse_schema::sqlite_file($rc->config->get('db_dsnw')), $rc->config->get('temp_dir') ?: INSTALL_PATH . 'temp');
+        $res = synapse_schema::migrate($rc->get_dbh(), synapse_schema::sqlite_file($rc->config->get('db_dsnw')), $rc->config->get('temp_dir') ?: INSTALL_PATH . 'temp', $force ? 0 : 300);
         self::$settings = null; // the migration wrote schema_version and schema_error
         $last = $res;
         if (!$res['ok']) {

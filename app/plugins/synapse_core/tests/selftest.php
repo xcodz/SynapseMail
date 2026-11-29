@@ -874,8 +874,28 @@ foreach ([1, 2, 3, 4] as $n) {
 }
 $name = $snap->invoke(null, $sdb, "$sdir/fresh.db", 1);
 $copies = glob("$sdir/before-migrate-v*.db");
-$check(is_file("$sdir/$name") && in_array('synapse_settings', $tables("$sdir/$name"), true) && count($copies) === 3 && in_array("$sdir/$name", $copies, true),
-    'schema: the copy before a migration is a readable database; the newest three are kept');
+$check(is_file("$sdir/$name") && in_array('synapse_settings', $tables("$sdir/$name"), true) && count($copies) === 4 && in_array("$sdir/$name", $copies, true)
+    && in_array("$sdir/before-migrate-v0-20260101-000000.db", $copies, true) && !in_array("$sdir/before-migrate-v0-20260102-000000.db", $copies, true),
+    'schema: the copy before a migration is a readable database; the newest three and the oldest are kept');
+// review P3: retries after a failure never push out the copy from before the first migration
+foreach ([1, 2, 3, 4, 5] as $n) {
+    touch("$sdir/before-migrate-v2-2026060{$n}-000000.db");
+}
+$name2 = $snap->invoke(null, $sdb, "$sdir/fresh.db", 2);
+$copies = glob("$sdir/before-migrate-v*.db");
+$check(count($copies) === 4 && in_array("$sdir/before-migrate-v0-20260101-000000.db", $copies, true) && in_array("$sdir/$name2", $copies, true),
+    'schema: retries at a later version keep the oldest copy, the way back to the previous release');
+// a failure recorded a moment ago is not repeated by a request that waited for the lock, and takes no new copy
+$sdb->query('DELETE FROM synapse_settings WHERE k = ?', 'schema_version');
+$sdb->query('INSERT INTO synapse_settings (k, v) VALUES (?, ?)', 'schema_version', '2');
+$sdb->query('DELETE FROM synapse_settings WHERE k = ?', 'schema_error');
+$sdb->query('INSERT INTO synapse_settings (k, v) VALUES (?, ?)', 'schema_error', json_encode(['time' => time(), 'version' => 2, 'error' => 'migration to version 3 failed: x']));
+$before = count(glob("$sdir/before-migrate-v*.db"));
+$rw = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir, 300);
+$rn = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
+$check(!$rw['ok'] && $rw['snapshot'] === null && $rw['error'] === 'migration to version 3 failed: x' && $before === count(glob("$sdir/before-migrate-v*.db"))
+    && $rn['ok'] && $rn['to'] === synapse_schema::LATEST,
+    'schema: a recent failure is not retried by requests that waited for it (no new copy); the command line retries at once');
 array_map('unlink', glob("$sdir/*"));
 rmdir($sdir);
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
@@ -1070,9 +1090,30 @@ $check($res === null && $runs === 2 && synapse_factors::get($fdb, 1)['data']['re
     'factors: a code used by a parallel request is refused, and its change is not overwritten');
 $check(synapse_factors::change($fdb, 2, static function () { return false; }) === ['data' => null] && synapse_factors::get($fdb, 2) === null
     && synapse_factors::users($fdb) === [1], 'factors: 2FA can be removed; the admin list reads the table');
+// review P2: a record whose row could not be stored stays in the preferences, and the migration stops for a retry
+$g = new synapse_selftest_db("$fdir/g.db");
+$g->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+$g->query('INSERT INTO users (user_id, preferences) VALUES (?, ?)', 3, serialize(['synapse_otp' => ['secret' => 'sm1:y', 'recovery' => [], 'last_step' => 1]]));
+synapse_schema::table($g, 'synapse_factors');
+$g->query('CREATE TRIGGER lose BEFORE INSERT ON synapse_factors WHEN NEW.user_id = 3 BEGIN SELECT RAISE(IGNORE); END');
+$m1 = synapse_schema::migrate($g);
+$p3 = unserialize($g->fetch_assoc($g->query('SELECT preferences FROM users WHERE user_id = 3'))['preferences']);
+$f3a = synapse_factors::get($g, 3);
+$g->query('DROP TRIGGER lose');
+$m2 = synapse_schema::migrate($g);
+$p3b = unserialize($g->fetch_assoc($g->query('SELECT preferences FROM users WHERE user_id = 3'))['preferences']);
+$check(!$m1['ok'] && $m1['to'] === 2 && ($p3['synapse_otp']['secret'] ?? '') === 'sm1:y' && $f3a === null
+    && $m2['ok'] && $m2['to'] === synapse_schema::LATEST && !isset($p3b['synapse_otp']) && synapse_factors::get($g, 3)['data']['secret'] === 'sm1:y',
+    'factors: a record that could not be stored stays in the preferences, the migration stops, and the retry moves it');
+unset($g);
 array_map('unlink', glob("$fdir/*"));
 rmdir($fdir);
 $core_f = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+// review P1: before migration 3 the 3.5 record is kept, and sign-in with it fails closed instead of skipping the code
+$check(strpos($core_f, "if ((int) self::setting('schema_version') >= 3) {\n            unset(\$args['old']['synapse_otp'], \$args['prefs']['synapse_otp']);") !== false
+    && strpos($core_f, "} elseif (\$this->otp_unmoved()) {") !== false
+    && strpos($core_f, "'message' => \$this->gettext('otp_paused')") !== false,
+    'factors: until migration 3 has run, the 3.5 record stays in the preferences and its sign-in is refused, not waved through');
 $check(strpos($core_f, "config->get('synapse_otp')") === false && strpos($core_f, "\$this->add_hook('preferences_update', [\$this, 'preferences_update']);") !== false
     && strpos($core_f, "unset(\$args['old']['synapse_otp'], \$args['prefs']['synapse_otp']);") !== false
     && strpos((string) file_get_contents(__DIR__ . '/../../synapse_demo/synapse_demo.php'), 'synapse_factors::create(') !== false,
