@@ -1210,4 +1210,11 @@ $check(preg_match('/public function authenticate\(\$args\)\s*\{\s*if \(\$missing
     && strpos($core17, "\$args['abort'] = true;") !== false && strpos((string) @file_get_contents(__DIR__ . '/../../../../docker/entrypoint.sh') ?: 'ln -sfn "$D/plugins/$name"', 'ln -sfn "$D/plugins/$name"') !== false,
     'plugins: sign-in is refused while a required plugin is not loaded; Docker links /data/plugins');
 
+// CORE-020: scheduled tasks from the command line, one run at a time, each with a time budget, and a heartbeat
+$tasks_src = (string) file_get_contents(__DIR__ . '/../bin/tasks.php');
+$check(strpos($tasks_src, "if (PHP_SAPI !== 'cli') {") !== false && strpos($tasks_src, 'flock($lock, LOCK_EX | LOCK_NB)') !== false
+    && strpos($tasks_src, 'microtime(true) - $start + $budget > TOTAL_BUDGET') !== false && strpos($tasks_src, "synapse_core::set_setting('cron_last', (string) time());") !== false
+    && count(array_intersect(['schema', 'cache', 'events', 'devices', 'sessions', 'update_check'], array_map(static function ($m) { return $m; }, preg_match_all("/^    '([a-z_]+)' => \[\d+,/m", $tasks_src, $tm) ? $tm[1] : []))) === 6,
+    'tasks: command line only, one run at a time, time budgets, heartbeat; schema, purges and the update check');
+
 exit($fail ? 1 : 0);

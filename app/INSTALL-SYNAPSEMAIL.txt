@@ -115,6 +115,13 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
   the file afterwards. Without it, the installer asks you to confirm a start over: users with 2FA then need
   it reset in Admin > Users, and Send As and inbox passwords must be entered again.
 
+Scheduled tasks (optional)
+  Everything works without them. With them, old rows are removed in the background and the update check runs
+  daily. Add a cron job (cPanel > Cron Jobs, Plesk > Scheduled Tasks, DirectAdmin > Cron Jobs), every 15 minutes
+  or hourly:
+    php /home/YOU/PATH-TO-SYNAPSEMAIL/plugins/synapse_core/bin/tasks.php
+  Admin > Overview > Server capabilities shows when it last ran.
+
 Extra Roundcube plugins
   Plugins SynapseMail does not ship (for example managesieve) are uploaded to plugins/<name>/ and turned on in
   config/synapse.inc.php, which updates never change:
