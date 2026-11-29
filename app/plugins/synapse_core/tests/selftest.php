@@ -1144,4 +1144,16 @@ $check(strpos($core_ev, "exec_hook('synapse_security_event'") !== false && strpo
     && strpos((string) file_get_contents(__DIR__ . '/../admin/admin.php'), "synapse_core::event('admin',") !== false,
     'events: sign-ins, failed sign-ins, factor changes and admin actions are recorded and passed to the hook');
 
+// CORE-013: capabilities (what this host can do) and the features that need them
+$caps = synapse_capabilities::probe('3.26.0', '', 0);
+$caps2 = synapse_capabilities::probe('3.45.1', '', time() - 3600);
+$check(!$caps['sqlite']['ok'] && $caps2['sqlite']['ok'] && !$caps['cron']['ok'] && $caps2['cron']['ok'] && $caps['php']['ok']
+    && $caps['managesieve']['ok'] === false && $caps['managesieve']['detail'] === 'no mail server set'
+    && count(array_diff(array_keys(synapse_capabilities::LABELS), array_keys($caps))) === 0,
+    'capabilities: SQLite version, scheduled tasks and network probes are judged; every capability has a label');
+$check(synapse_capabilities::host('ssl://mail.example.com:993') === 'mail.example.com' && synapse_capabilities::host('tls://[2001:db8::1]:143') === '2001:db8::1'
+    && synapse_capabilities::host('mail.example.com') === 'mail.example.com' && synapse_capabilities::host('ssl://bad host') === ''
+    && synapse_capabilities::needed_by('zip') === ['updates'] && synapse_capabilities::needed_by('gd') === [],
+    'capabilities: the mail server host is read from the setting; each capability names the features that need it');
+
 exit($fail ? 1 : 0);

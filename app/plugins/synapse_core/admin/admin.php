@@ -188,6 +188,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : flash('fail', 'Keys not changed: ' . $res['error'] . '.');
             back('security');
 
+        case 'cap_check':
+            \synapse_capabilities::all($db, true);
+            flash('ok', 'Server capabilities checked again.');
+            back();
+
         case 'logout':
             audit('signed out');
             $A = ['csrf' => bin2hex(random_bytes(16)), 'flash' => ['ok', 'Signed out.']];

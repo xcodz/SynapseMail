@@ -26,6 +26,7 @@
 require_once __DIR__ . '/synapse_factors.php';
 require_once __DIR__ . '/synapse_cache.php';
 require_once __DIR__ . '/synapse_events.php';
+require_once __DIR__ . '/synapse_capabilities.php';
 
 class synapse_schema
 {

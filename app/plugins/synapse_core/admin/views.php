@@ -333,6 +333,20 @@ function view_overview($RC, $db)
         'meta' => $issues ? badge('warn', $issues . ' to review') : badge('ok', 'All good'),
     ]);
 
+    // what this host can do (CORE-013), probed at most once a day
+    $cap = \synapse_capabilities::all($db);
+    $cap_rows = '';
+    foreach ($cap['caps'] as $name => $c) {
+        $needed = \synapse_capabilities::needed_by($name);
+        $level = $c['ok'] ? 'pass' : ($needed ? 'warn' : 'pending');
+        $detail = trim($c['detail'] . ($needed ? ($c['detail'] !== '' ? ' · ' : '') . 'needed for ' . implode(', ', $needed) : ''));
+        $cap_rows .= status_row($level, \synapse_capabilities::LABELS[$name] ?? $name, $detail !== '' ? $detail : ($c['ok'] ? 'Available' : 'Not available'),
+            $c['ok'] ? 'OK' : ($needed ? 'CHECK' : 'INFO'));
+    }
+    $cap_card = card('Server capabilities', '<ul class="adm-statuses">' . $cap_rows . '</ul>'
+        . form('cap_check', '<p class="adm-hint">Checked ' . h(gmdate('Y-m-d H:i', (int) $cap['time'])) . ' UTC. Features that need something missing stay off.</p><div class="adm-form-actions">'
+        . button('Check again', ['tone' => 'ghost', 'size' => 'sm', 'icon' => 'refresh-cw']) . '</div>', 'adm-form'), ['icon' => 'server-cog']);
+
     $events = log_entries($RC, 'synapse_security', 8) ?: [];
     $list = '';
     foreach ($events as [$t, , $msg]) {
@@ -350,7 +364,7 @@ function view_overview($RC, $db)
     $quick = card('Shortcuts', '<nav class="adm-links" aria-label="Shortcuts">' . $link('backup', 'archive', 'Create a backup') . $link('deliverability', 'mail-check', 'Check DNS records')
         . $link('users', 'user-x', 'Reset a user\'s 2FA or passcode') . $link('security', 'shield-check', 'Change the 2FA policy') . $link('updates', 'download', 'Check for updates') . '</nav>', ['icon' => 'zap']);
 
-    return $update_banner . $stats . '<div class="adm-grid"><div class="adm-span-2">' . $health_card . '</div><div class="adm-stack">' . $quick . $events_card . '</div></div>';
+    return $update_banner . $stats . '<div class="adm-grid"><div class="adm-span-2">' . $health_card . $cap_card . '</div><div class="adm-stack">' . $quick . $events_card . '</div></div>';
 }
 
 function view_users($db)
