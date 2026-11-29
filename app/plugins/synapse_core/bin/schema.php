@@ -23,6 +23,11 @@ require INSTALL_PATH . 'program/include/clisetup.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/synapse_core.php';
 
 $res = synapse_core::ensure_schema(true);
+if ($res === null) {
+    // an update is writing files, or one stopped half way: the next web request finishes or undoes it first
+    echo "SynapseMail database schema: skipped, an update journal (db/update-journal.json) exists\n";
+    exit(0);
+}
 if (!$res['ok']) {
     fwrite(STDERR, 'SynapseMail database schema: ' . $res['error'] . "\n");
     exit(1);

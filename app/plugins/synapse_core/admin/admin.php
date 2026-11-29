@@ -180,10 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('warn', 'Demo: keys are not changed.');
                 back('security');
             }
-            $res = \synapse_keys::rotate();
-            if ($res['ok']) {
-                synapse_core::set_setting('keys_kid', $res['kid']);
-            }
+            $res = \synapse_keys::rotate(); // records keys_kid itself, under the key lock
             audit($res['ok'] ? "rotated the encryption keys to {$res['kid']} ({$res['done']} secrets re-encrypted, {$res['failed']} unreadable)" : 'key rotation failed: ' . $res['error']);
             $res['ok'] ? flash($res['failed'] ? 'warn' : 'ok', "New key {$res['kid']} is active: {$res['done']} stored secrets re-encrypted" . ($res['failed'] ? ", {$res['failed']} could not be read (they were already unreadable)." : '.'))
                 : flash('fail', 'Keys not changed: ' . $res['error'] . '.');

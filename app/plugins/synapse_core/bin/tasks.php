@@ -46,6 +46,10 @@ $tasks = [
         $r = synapse_core::ensure_schema(true);
         $k = synapse_core::ensure_keys();
 
+        if ($r === null && is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+            return 'skipped: an update journal exists';
+        }
+
         return ($r && !$r['ok'] ? 'FAILED: ' . $r['error'] : 'version ' . ($r['to'] ?? '?'))
             . (is_array($k) ? ", {$k['done']} secrets re-encrypted" : '');
     }],

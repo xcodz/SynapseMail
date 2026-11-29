@@ -1380,6 +1380,20 @@ $core_k2 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $check(strpos($core_k2, 'synapse_keys::locked(static function () use ($kid) {') !== false
     && strpos((string) file_get_contents(__DIR__ . '/../bin/schema.php'), 'synapse_core::ensure_keys();') !== false,
     'keys: the first re-encryption runs once under a lock, also from the command line');
+// review P4: a rotation builds on the ring in the file it holds the lock on, and records keys_kid before letting go;
+// web requests do not queue behind it
+$keys_src = (string) file_get_contents(__DIR__ . '/../lib/synapse_keys.php');
+$rot = substr($keys_src, strpos($keys_src, 'public static function rotate()'), 3000);
+$check(strpos($rot, "if (!\$lock) {") !== false && strpos($rot, '$found = self::read_config($file);') !== false
+    && strpos($rot, "\$rc->config->get('synapse_keys');\n") === false
+    && strpos($rot, "synapse_core::set_setting('keys_kid', \$kid);") < strpos($rot, 'self::unlock($lock);')
+    && strpos($keys_src, '$wait ? LOCK_EX : LOCK_EX | LOCK_NB') !== false && strpos($core_k2, "}, PHP_SAPI === 'cli');") !== false,
+    'keys: a rotation reads the ring from the locked file and records the new key before releasing the lock; webmail does not wait');
+// review P5: the command line never migrates under an update journal either
+$es = substr($core_k2, strpos($core_k2, 'public static function ensure_schema('), 600);
+$check(strpos($es, "if (is_file(INSTALL_PATH . synapse_update::JOURNAL)) {\n            return null;") !== false && strpos($es, '!$force && is_file') === false
+    && strpos((string) file_get_contents(__DIR__ . '/../bin/schema.php'), 'if ($res === null) {') !== false,
+    'schema: no migration while an update journal exists, also not from cron or the command line');
 
 // E1 (review): failed sign-ins have their own cap; refused attempts are no events; the hook gets the safe text
 $edir2 = sys_get_temp_dir() . '/smev2-' . bin2hex(random_bytes(4));

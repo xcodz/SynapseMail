@@ -69,9 +69,14 @@ class synapse_keys
         $rc = rcube::get_instance();
         $file = self::config_file();
         $lock = self::lock();
+        if (!$lock) {
+            return ['ok' => false, 'error' => 'the key lock in temp/ could not be taken'];
+        }
         try {
-            $old = (array) $rc->config->get('synapse_keys');
-            $cur = (string) $rc->config->get('synapse_key_id');
+            // the ring as it is in the file now: a rotation that finished while this one waited is built on (review P4)
+            $found = self::read_config($file);
+            $old = (array) ($found['synapse_keys'] ?? []);
+            $cur = (string) ($found['synapse_key_id'] ?? '');
             if (!$old || !isset($old[$cur])) {
                 return ['ok' => false, 'error' => 'this install has no key ring yet'];
             }
@@ -92,6 +97,10 @@ class synapse_keys
                 $rc->config->set('synapse_keys', $keep);
             }
             $res['keys'] = array_keys((array) $rc->config->get('synapse_keys'));
+            // recorded while the lock is held, so no request repeats the re-encryption after it (review P4)
+            if (class_exists('synapse_core', false)) {
+                synapse_core::set_setting('keys_kid', $kid);
+            }
         } finally {
             self::unlock($lock);
         }
@@ -242,10 +251,16 @@ class synapse_keys
         return array_keys($used);
     }
 
-    /** Runs $fn while holding the key lock (one re-encryption at a time) */
-    public static function locked(callable $fn)
+    /**
+     * Runs $fn while holding the key lock (one re-encryption at a time). With $wait false nothing runs while
+     * another request holds it (null is returned): webmail requests do not queue behind a long re-encryption.
+     */
+    public static function locked(callable $fn, $wait = true)
     {
-        $lock = self::lock();
+        $lock = self::lock($wait);
+        if (!$wait && !$lock) {
+            return null;
+        }
         try {
             return $fn();
         } finally {
@@ -354,15 +369,17 @@ class synapse_keys
         return '[' . implode(', ', $parts) . ']';
     }
 
-    private static function lock()
+    /** The key lock, or null when it cannot be opened, cannot be taken, or (with $wait false) is busy */
+    private static function lock($wait = true)
     {
         $dir = rcube::get_instance()->config->get('temp_dir') ?: INSTALL_PATH . 'temp';
         $lock = @fopen(rtrim($dir, '/') . '/synapse-keys.lock', 'c');
-        if ($lock) {
-            flock($lock, LOCK_EX);
+        if ($lock && !flock($lock, $wait ? LOCK_EX : LOCK_EX | LOCK_NB)) {
+            fclose($lock);
+            $lock = null;
         }
 
-        return $lock;
+        return $lock ?: null;
     }
 
     private static function unlock($lock)

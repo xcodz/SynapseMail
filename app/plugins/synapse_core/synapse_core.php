@@ -1336,7 +1336,8 @@ class synapse_core extends rcube_plugin
         if ($kid === null || self::setting('keys_kid') === $kid) {
             return null;
         }
-        // one request (or bin/schema.php, bin/tasks.php) re-encrypts; parallel ones wait, then find it done
+        // one request (or bin/schema.php, bin/tasks.php) re-encrypts; web requests that find it busy go on (every key
+        // in the ring still opens its values) instead of waiting for it (review P4)
         $res = synapse_keys::locked(static function () use ($kid) {
             self::$settings = null;
             if (self::setting('keys_kid') === $kid) {
@@ -1347,7 +1348,7 @@ class synapse_core extends rcube_plugin
             self::set_setting('keys_kid', $kid); // unreadable values stay unreadable: not tried again on every request
 
             return $res;
-        });
+        }, PHP_SAPI === 'cli');
         if ($res === null) {
             return null;
         }
@@ -1418,14 +1419,15 @@ class synapse_core extends rcube_plugin
      * Runs pending schema migrations (CORE-001) once per request when the recorded version is behind. A failure is
      * logged and kept for the admin panel; webmail keeps running on the tables it already has.
      *
-     * @param bool $force run even right after a failure (command line)
+     * @param bool $force run even right after a failure (command line); never while an update journal exists
      * @return array|null the migration result, or null when nothing was pending
      */
     public static function ensure_schema($force = false)
     {
         static $last = null; // result of the run in this request (the plugin's init may have run it already)
-        // an update is writing files, or one stopped and could not be undone: no migration under mixed files
-        if (!$force && is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+        // an update is writing files, or one stopped and could not be undone: no migration under mixed files, not from
+        // the command line either (review P5)
+        if (is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
             return null;
         }
         if ($last !== null && (!$force || $last['ok'])) {
