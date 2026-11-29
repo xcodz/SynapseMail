@@ -284,6 +284,10 @@ $check(preg_match('/function action_session_end\(\).*?if \(\$others\) \{\s*\$thi
     && strpos($ui_a7, "b.dataset.sessionOthers ? stepUp(end) : end();") !== false && strpos($ui_a7, 'if (res.stepup) { st.stepup_until = 0; return stepUp(end); }') !== false
     && strpos($ui_a7, 'st.sessions = res.sessions === undefined ? [] : res.sessions;') !== false,
     'sessions: signing out every other session needs a fresh confirmation; with sessions outside the database the card stays "unavailable"');
+$at_a9 = (string) file_get_contents(__DIR__ . '/../lib/synapse_atomic.php');
+$check(strpos($at_a9, "['sqlite' => 'INSERT OR IGNORE', 'mysql' => 'INSERT IGNORE'][\$provider] ?? 'INSERT'") !== false
+    && strpos($at_a9, "\$provider === 'postgres' ? ' ON CONFLICT (`k`) DO NOTHING' : ''") !== false,
+    'counters: a counter row that already exists is no duplicate-key error on MySQL or PostgreSQL');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

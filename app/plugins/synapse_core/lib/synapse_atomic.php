@@ -41,8 +41,12 @@ class synapse_atomic
             if ($db->affected_rows($db->query($sql, ...$args)) > 0) {
                 return true;
             }
-            $insert = ($db->db_provider ?? '') === 'sqlite' ? 'INSERT OR IGNORE' : 'INSERT';
-            if ($db->affected_rows($db->query("{$insert} INTO {$table} (`k`, `fails`, `since`, `blocked_until`) VALUES (?, 1, ?, 0)", $k, $now)) > 0) {
+            // a row that already exists is expected here (MySQL counts an UPDATE that changed nothing as 0 rows): ignored
+            // quietly instead of a duplicate-key error in the log (A9)
+            $provider = $db->db_provider ?? '';
+            $insert = ['sqlite' => 'INSERT OR IGNORE', 'mysql' => 'INSERT IGNORE'][$provider] ?? 'INSERT';
+            $tail = $provider === 'postgres' ? ' ON CONFLICT (`k`) DO NOTHING' : '';
+            if ($db->affected_rows($db->query("{$insert} INTO {$table} (`k`, `fails`, `since`, `blocked_until`) VALUES (?, 1, ?, 0){$tail}", $k, $now)) > 0) {
                 return true;
             }
             // the row exists (maybe created a moment ago by a parallel request): try the update once more
