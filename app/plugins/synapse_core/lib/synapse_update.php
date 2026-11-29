@@ -32,6 +32,8 @@ class synapse_update
     public const TYPE_PACKAGE = 'synapsemail-package';
     // an update never removes anything under these folders, whatever the file lists say (CORE-016)
     public const NEVER_REMOVE = '#^(config|db|logs|temp)/#';
+    // written before the first file changes and removed when all are done; held locked meanwhile (CORE-007)
+    public const JOURNAL = 'db/update-journal.json';
     // per-install files and data: an update never writes them
     public const KEEP = '#^(config/(synapse\.inc\.php|config\.local\.inc\.php|installed\.lock|ADMIN-URL\.txt)|setup\.key|db/(?!\.htaccess$).+|logs/(?!\.htaccess$).+|temp/(?!\.htaccess$).+)$#';
 
@@ -314,6 +316,21 @@ class synapse_update
         }
         @chmod($rollback_zip, 0600);
 
+        // journal: if this process dies before the end (time limit, crash), the next request finds it unlocked and
+        // puts the previous files back (recover)
+        $jh = @fopen($root . self::JOURNAL, 'c+');
+        if (!$jh || !flock($jh, LOCK_EX)) {
+            throw new RuntimeException('Cannot write db/' . basename(self::JOURNAL) . '. Nothing was changed.');
+        }
+        ftruncate($jh, 0);
+        fwrite($jh, json_encode(['rollback' => basename($rollback_zip), 'to' => $pkg['version'] ?? '', 'started' => time()]));
+        fflush($jh);
+        $journal_done = static function () use ($jh, $root) {
+            @unlink($root . self::JOURNAL);
+            flock($jh, LOCK_UN);
+            fclose($jh);
+        };
+
         $done = [];
         $undo = static function () use (&$done, $root) {
             foreach ($done as $p => $prev) {
@@ -332,6 +349,7 @@ class synapse_update
             if (!$ok) {
                 @unlink($tmp);
                 $undo();
+                $journal_done();
                 throw new RuntimeException("Writing {$path} failed. The previous files were put back.");
             }
             $done[$path] = $old;
@@ -339,6 +357,7 @@ class synapse_update
         foreach ($remove as $path => $old) {
             if (!@unlink($root . $path)) {
                 $undo();
+                $journal_done();
                 throw new RuntimeException("Removing {$path} failed. The previous files were put back.");
             }
             $done[$path] = $old;
@@ -349,6 +368,7 @@ class synapse_update
                 }
             }
         }
+        $journal_done();
         if (function_exists('opcache_reset')) {
             @opcache_reset();
         }
@@ -390,6 +410,41 @@ class synapse_update
                 $out[$path] = $data;
             }
         }
+
+        return $out;
+    }
+
+    /**
+     * An update that stopped half way (CORE-007): when the journal is there and no process holds its lock, the
+     * previous files are put back from the rollback copy it names. Returns what was done, or null when there was
+     * nothing to recover (or an update is still running).
+     */
+    public static function recover($root)
+    {
+        $root = rtrim($root, '/') . '/';
+        $file = $root . self::JOURNAL;
+        if (!is_file($file) || !($jh = @fopen($file, 'r+'))) {
+            return null;
+        }
+        if (!flock($jh, LOCK_EX | LOCK_NB)) {
+            fclose($jh); // an update is writing files right now
+
+            return null;
+        }
+        $job = json_decode((string) stream_get_contents($jh), true);
+        $out = ['to' => (string) ($job['to'] ?? ''), 'restored' => 0, 'error' => null];
+        $zip = is_array($job) ? basename((string) ($job['rollback'] ?? '')) : '';
+        try {
+            if (!preg_match('/^rollback-v[0-9.]+-\d{8}-\d{6}\.zip$/', $zip) && !preg_match('/^[A-Za-z0-9._-]+\.zip$/', $zip)) {
+                throw new RuntimeException('the update journal names no rollback copy');
+            }
+            $out['restored'] = self::rollback($root, $root . 'db/' . $zip);
+        } catch (RuntimeException $e) {
+            $out['error'] = $e->getMessage();
+        }
+        @unlink($file);
+        flock($jh, LOCK_UN);
+        fclose($jh);
 
         return $out;
     }

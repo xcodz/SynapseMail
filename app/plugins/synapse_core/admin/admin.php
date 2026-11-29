@@ -110,6 +110,7 @@ if (!empty($A['id']) && (time() - $A['seen'] > IDLE || time() - $A['since'] > AB
 }
 
 $db = $RC->get_dbh();
+synapse_core::recover_update(); // an update that stopped half way is undone first
 synapse_core::ensure_schema(); // the first request after a manual update may be this one
 synapse_core::ensure_keys();
 $admins = $db->table_name('synapse_admins', true);
@@ -655,6 +656,14 @@ function install_package($RC, $file, $how)
  */
 function finish_update($RC)
 {
+    $stop = json_decode((string) synapse_core::setting('update_interrupted'), true);
+    if (is_array($stop)) {
+        synapse_core::set_setting('update_interrupted', '');
+        flash('fail', "The update to {$stop['to']} stopped half way (for example a time limit). The previous files were put back ({$stop['restored']})"
+            . ($stop['error'] ? ", but: {$stop['error']}" : '') . '. Try the update again, or extract the zip in File Manager.');
+
+        return;
+    }
     $job = json_decode((string) synapse_core::setting('update_finish'), true);
     if (!is_array($job) || empty($job['to'])) {
         return;

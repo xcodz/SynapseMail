@@ -23,6 +23,7 @@ require_once __DIR__ . '/lib/synapse_look.php';
 require_once __DIR__ . '/lib/synapse_schema.php';
 require_once __DIR__ . '/lib/synapse_keys.php';
 require_once __DIR__ . '/lib/synapse_devices.php';
+require_once __DIR__ . '/lib/synapse_update.php';
 
 class synapse_core extends rcube_plugin
 {
@@ -96,6 +97,7 @@ class synapse_core extends rcube_plugin
         $this->add_hook('preferences_update', [$this, 'preferences_update']);
         $this->add_hook('send_page', [$this, 'render_title']);
         $this->security_headers();
+        self::recover_update();
         self::ensure_schema();
         self::ensure_keys();
         $this->init_session_lifetime($rcmail);
@@ -1255,6 +1257,29 @@ class synapse_core extends rcube_plugin
         $res = synapse_keys::rekey_all(rcube::get_instance()->get_dbh());
         self::set_setting('keys_kid', $kid); // unreadable values stay unreadable: not tried again on every request
         rcube::write_log('synapse_security', self::log_safe("SynapseMail stored secrets re-encrypted to key {$kid}: {$res['done']}, already current: {$res['kept']}, unreadable: {$res['failed']}"));
+
+        return $res;
+    }
+
+    /**
+     * An update that stopped half way (CORE-007) is undone on the next request: the previous files come back from
+     * the rollback copy, and the admin panel says so. One file check per request when nothing happened.
+     */
+    public static function recover_update()
+    {
+        static $done = false;
+        if ($done || !is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+            return null;
+        }
+        $done = true;
+        $res = synapse_update::recover(INSTALL_PATH);
+        if ($res !== null) {
+            self::set_setting('update_finish', '');
+            self::set_setting('update_interrupted', json_encode($res + ['time' => time()]));
+            rcube::write_log('errors', self::log_safe("SynapseMail update to {$res['to']} was interrupted; {$res['restored']} files put back"
+                . ($res['error'] ? "; {$res['error']}" : '')));
+            self::event('admin', "update to {$res['to']} was interrupted and undone ({$res['restored']} files put back)", 0);
+        }
 
         return $res;
     }

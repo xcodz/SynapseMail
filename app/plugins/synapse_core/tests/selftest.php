@@ -203,6 +203,21 @@ $check($restored >= 3 && file_get_contents("$pkgdir/site/plugins/x/new.php") ===
     'rollback puts back replaced and removed files and the previous file list');
 file_put_contents("$pkgdir/site/" . synapse_update::PACKAGE_SIG, base64_encode(str_repeat('x', 64)));
 $check(synapse_update::dropped("$pkgdir/site", [], $pub) === [], 'without a valid signature on the installed list nothing is removed');
+// CORE-007: an update that stops half way is undone by the next request; one still running is left alone
+$check(!is_file("$pkgdir/site/" . synapse_update::JOURNAL) && synapse_update::recover("$pkgdir/site") === null, 'a finished update leaves no journal');
+$pkg3 = synapse_update::open($mkzip('third.zip', ['old.txt' => 'third', '.htaccess' => "New\n"], '9.11'), '9.9', $pub);
+synapse_update::apply($pkg3, "$pkgdir/site", "$pkgdir/site/db/rollback-v9.9-20260101-000000.zip", $pub);
+// as if the process had died after writing: the journal is still there and nobody holds its lock
+file_put_contents("$pkgdir/site/" . synapse_update::JOURNAL, json_encode(['rollback' => 'rollback-v9.9-20260101-000000.zip', 'to' => '9.11', 'started' => time()]));
+$held = fopen("$pkgdir/site/" . synapse_update::JOURNAL, 'r');
+flock($held, LOCK_EX);
+$while_running = synapse_update::recover("$pkgdir/site");
+flock($held, LOCK_UN);
+fclose($held);
+$rec = synapse_update::recover("$pkgdir/site");
+$check($while_running === null && is_array($rec) && $rec['to'] === '9.11' && $rec['restored'] >= 1 && $rec['error'] === null
+    && file_get_contents("$pkgdir/site/old.txt") === 'new' && !is_file("$pkgdir/site/" . synapse_update::JOURNAL),
+    'update journal: an interrupted update is put back by the next request, never while an update still runs');
 // CORE-009: each signed document says what it is; a list older than one seen before is refused; expiry
 $pkgman = json_encode(['product' => 'SynapseMail', 'type' => 'synapsemail-package', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
 $untyped = json_encode(['product' => 'SynapseMail', 'version' => '9.1', 'url' => 'https://example.com/a.zip', 'sha256' => str_repeat('a', 64)]);
