@@ -222,6 +222,8 @@ class synapse_schema
         try {
             $out['from'] = $out['to'] = $from = self::version($db);
             if ($from >= self::LATEST) {
+                self::put($db, 'schema_error', ''); // stale: from a migration this version does not have (A11)
+
                 return $out;
             }
             // an existing install gets a copy before anything changes: one already migrated, or one from before 3.6

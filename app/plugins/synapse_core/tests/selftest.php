@@ -1118,6 +1118,22 @@ $bkh = synapse_backup::backup_keys((string) file_get_contents($cf) . "\$config['
 $check(($bkh['synapse_hmac_key'] ?? null) === $kh && !isset($bk['synapse_hmac_key'])
     && !isset(synapse_backup::backup_keys((string) file_get_contents($cf) . "\$config['synapse_hmac_key'] = 'bad';\n")['synapse_hmac_key']),
     'keys: a backup carries the HMAC key when it has a well-formed one');
+// A11: an error from a migration this version does not have (an update that failed and was undone) is cleared
+$a11dir = sys_get_temp_dir() . '/sma11-' . bin2hex(random_bytes(4));
+mkdir($a11dir);
+$a11 = new synapse_selftest_db("$a11dir/a.db");
+$a11->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+synapse_schema::migrate($a11);
+$a11->query("DELETE FROM synapse_settings WHERE k = 'schema_error'");
+$a11->query("INSERT INTO synapse_settings (k, v) VALUES ('schema_error', ?)", json_encode(['time' => time(), 'version' => synapse_schema::LATEST, 'error' => 'migration to version ' . (synapse_schema::LATEST + 1) . ' failed']));
+$a11r = synapse_schema::migrate($a11);
+$a11e = $a11->fetch_assoc($a11->query("SELECT v FROM synapse_settings WHERE k = 'schema_error'"));
+$core_a11 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check($a11r['ok'] && (string) ($a11e['v'] ?? '') === ''
+    && strpos($core_a11, "if ((string) self::setting('schema_error') !== '') {\n                self::set_setting('schema_error', '');") !== false,
+    'schema: an error left by an undone update for a migration this version does not have is cleared, so the next update can finish');
+array_map('unlink', glob("$a11dir/*"));
+rmdir($a11dir);
 array_map('unlink', glob("$kdir/*"));
 rmdir($kdir);
 $secret_users = '';

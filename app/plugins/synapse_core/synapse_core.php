@@ -1485,6 +1485,12 @@ class synapse_core extends rcube_plugin
             return $force ? $last : null;
         }
         if (!$force && (int) self::setting('schema_version') >= synapse_schema::LATEST) {
+            // an error recorded for a migration this version does not have (an update that failed and was undone) is
+            // stale: left in place, the next update's finish step would take it for a new failure and undo it (A11)
+            if ((string) self::setting('schema_error') !== '') {
+                self::set_setting('schema_error', '');
+            }
+
             return null;
         }
         // after a failure, webmail and the panel try again every 5 minutes (not on every request); the CLI always tries
