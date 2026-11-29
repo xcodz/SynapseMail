@@ -29,9 +29,10 @@ The exact source of every listed package version stays available from the Debian
 - or fetch it with `apt-get source <source package>=<source version>` after adding the snapshot archive as a
   `deb-src` line for the date the version was published.
 
-For each release, the GitHub release page also carries the full list with these links
-(`SynapseMail_v<version>_docker-manifest.md`) and an SBOM of the operating system packages
-(`SynapseMail_v<version>_docker-os.sbom.json`, CycloneDX 1.5).
+For each release and each architecture of the image, `tools/docker-manifest.py` writes the full list with these
+links (`SynapseMail_v<version>_docker-manifest-amd64.md`, `-arm64.md`) and an SBOM of the operating system packages
+(`SynapseMail_v<version>_docker-os-amd64.sbom.json`, `-arm64.sbom.json`, CycloneDX 1.5). They are attached to the
+GitHub release next to the zip.
 
 To list the packages of an image you pulled:
 

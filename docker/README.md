@@ -166,5 +166,8 @@ SynapseMail is free and open-source software. Its own parts, including these Doc
 [GNU General Public License v3.0 or later](../LICENSE). The image also contains Roundcube (GPL-3.0-or-later, with
 exceptions for skins and plugins), the third-party parts listed in [THIRD-PARTY-LICENSES.md](../THIRD-PARTY-LICENSES.md),
 and the PHP, Apache and Debian software of the official `php:8.3-apache` base image, each under its own licence
-(see `/usr/share/doc/*/copyright` in the image). Their sources are published by the PHP project, the Apache
-Software Foundation and Debian (https://sources.debian.org/).
+(see `/usr/share/doc/*/copyright` in the image).
+
+How to get the source of everything in the image, including the exact version of every Debian package, is described
+in [SOURCE.md](SOURCE.md), which is also in the image at `/usr/local/share/synapsemail/SOURCE.md` next to the package
+list `os-packages.tsv`.
