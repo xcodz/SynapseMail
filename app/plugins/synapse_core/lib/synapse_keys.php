@@ -60,8 +60,9 @@ class synapse_keys
     }
 
     /**
-     * New current key; stored secrets are re-encrypted with it. The previous key stays in the ring for values that
-     * are still on their way (sessions); older ones are removed.
+     * New current key; stored secrets are re-encrypted with it. Every older key stays in the ring until a scan shows
+     * that no stored value uses it any more (then only the previous key is kept, for values still on their way in
+     * sessions), so a value missed by a parallel write, a time limit or a crash can always still be read.
      */
     public static function rotate()
     {
@@ -75,113 +76,181 @@ class synapse_keys
                 return ['ok' => false, 'error' => 'this install has no key ring yet'];
             }
             $kid = synapse_secret::next_kid(array_keys($old));
-            $ring = [$cur => $old[$cur], $kid => synapse_secret::new_key()];
-            if (!self::write_config($file, ['synapse_keys' => $ring, 'synapse_key_id' => $kid])) {
+            $all = $old + [$kid => synapse_secret::new_key()];
+            // 1. the new key joins the ring; nothing is dropped yet
+            if (!self::write_config($file, ['synapse_keys' => $all, 'synapse_key_id' => $kid])) {
                 return ['ok' => false, 'error' => 'config/synapse.inc.php could not be written'];
             }
-            $rc->config->set('synapse_keys', $ring);
+            $rc->config->set('synapse_keys', $all);
             $rc->config->set('synapse_key_id', $kid);
-            // values of keys that were dropped now can only be read with the old ring: re-encrypt with both
-            $res = ['ok' => true, 'kid' => $kid] + self::rekey_all($rc->get_dbh(), synapse_secret::make_ring($old + $ring, $kid, (string) $rc->config->get('des_key')));
+            $ring = synapse_secret::make_ring($all, $kid, (string) $rc->config->get('des_key'));
+            $res = ['ok' => true, 'kid' => $kid] + self::rekey_all($rc->get_dbh(), $ring);
+            // 2. keys that no stored value uses any more leave the ring (the previous one stays for sessions)
+            $used = self::used_kids($rc->get_dbh());
+            $keep = array_intersect_key($all, array_flip(array_unique(array_merge([$cur, $kid], $used))));
+            if (count($keep) < count($all) && self::write_config($file, ['synapse_keys' => $keep, 'synapse_key_id' => $kid])) {
+                $rc->config->set('synapse_keys', $keep);
+            }
+            $res['keys'] = array_keys((array) $rc->config->get('synapse_keys'));
         } finally {
             self::unlock($lock);
         }
-        rcube::write_log('synapse_security', "SynapseMail key rotated to {$kid}; stored secrets re-encrypted: {$res['done']}, unreadable: {$res['failed']}");
+        rcube::write_log('synapse_security', "SynapseMail key rotated to {$kid}; stored secrets re-encrypted: {$res['done']}, unreadable: {$res['failed']}; keys kept: " . implode(', ', $res['keys']));
 
         return $res;
     }
 
     /**
+     * Where stored secrets live: for each place a list of row ids, a read (current stored text, the secret, its owner)
+     * and a compare-and-swap write that changes the row only if it still holds what was read.
+     */
+    private static function locations($db)
+    {
+        $rows = static function ($sql, ...$args) use ($db) {
+            $res = $db->query($sql, ...$args);
+            $out = [];
+            while ($res && ($r = $db->fetch_assoc($res))) {
+                $out[] = $r;
+            }
+
+            return $out;
+        };
+        $one = static function ($sql, ...$args) use ($rows) {
+            return $rows($sql, ...$args)[0] ?? null;
+        };
+        $L = [];
+        foreach (['synapse_sendas' => 'sendas', 'synapse_inbox' => 'inbox'] as $table => $owner) {
+            $t = $db->table_name($table, true);
+            $L[] = [
+                'ids' => static function () use ($rows, $t) { return array_column($rows("SELECT `identity_id` FROM {$t} WHERE `password` <> ''"), 'identity_id'); },
+                'read' => static function ($id) use ($one, $t, $owner) {
+                    $r = $one("SELECT `user_id`, `password` FROM {$t} WHERE `identity_id` = ?", $id);
+
+                    return $r && $r['password'] !== '' ? ['raw' => $r['password'], 'secret' => $r['password'], 'owner' => $owner . ':' . $r['user_id']] : null;
+                },
+                'write' => static function ($id, array $cur, $new) use ($db, $t) {
+                    return $db->query("UPDATE {$t} SET `password` = ? WHERE `identity_id` = ? AND `password` = ?", $new, $id, $cur['raw']);
+                },
+            ];
+        }
+        $t = $db->table_name('synapse_admins', true);
+        $L[] = [
+            'ids' => static function () use ($rows, $t) { return array_column($rows("SELECT `id` FROM {$t}"), 'id'); },
+            'read' => static function ($id) use ($one, $t) {
+                $r = $one("SELECT `totp_secret` FROM {$t} WHERE `id` = ?", $id);
+
+                return $r && $r['totp_secret'] !== '' ? ['raw' => $r['totp_secret'], 'secret' => $r['totp_secret'], 'owner' => 'admin:' . $id] : null;
+            },
+            'write' => static function ($id, array $cur, $new) use ($db, $t) {
+                return $db->query("UPDATE {$t} SET `totp_secret` = ? WHERE `id` = ? AND `totp_secret` = ?", $new, $id, $cur['raw']);
+            },
+        ];
+        $t = $db->table_name('synapse_factors', true);
+        $L[] = [
+            'ids' => static function () use ($rows, $t) { return array_column($rows("SELECT `user_id` FROM {$t} WHERE `kind` = 'otp'"), 'user_id'); },
+            'read' => static function ($id) use ($one, $t) {
+                $r = $one("SELECT `data` FROM {$t} WHERE `user_id` = ? AND `kind` = 'otp'", $id);
+                $d = $r ? json_decode((string) $r['data'], true) : null;
+
+                return is_array($d) && !empty($d['secret']) ? ['raw' => $r['data'], 'secret' => (string) $d['secret'], 'owner' => 'otp:' . $id, 'data' => $d] : null;
+            },
+            'write' => static function ($id, array $cur, $new) use ($db, $t) {
+                $d = $cur['data'];
+                $d['secret'] = $new;
+
+                return $db->query("UPDATE {$t} SET `data` = ? WHERE `user_id` = ? AND `kind` = 'otp' AND `data` = ?", json_encode($d, JSON_UNESCAPED_SLASHES), $id, $cur['raw']);
+            },
+        ];
+        $t = $db->table_name('users', true);
+        $L[] = [
+            'ids' => static function () use ($rows, $t) { return array_column($rows("SELECT `user_id` FROM {$t} WHERE `preferences` LIKE ?", '%synapse_otp%'), 'user_id'); },
+            'read' => static function ($id) use ($one, $t) {
+                $r = $one("SELECT `preferences` FROM {$t} WHERE `user_id` = ?", $id);
+                $p = $r ? @unserialize((string) $r['preferences'], ['allowed_classes' => false]) : null;
+                $secret = is_array($p) && is_array($p['synapse_otp'] ?? null) ? (string) ($p['synapse_otp']['secret'] ?? '') : '';
+
+                return $secret !== '' ? ['raw' => $r['preferences'], 'secret' => $secret, 'owner' => 'otp:' . $id, 'prefs' => $p] : null;
+            },
+            'write' => static function ($id, array $cur, $new) use ($db, $t) {
+                $p = $cur['prefs'];
+                $p['synapse_otp']['secret'] = $new;
+
+                return $db->query("UPDATE {$t} SET `preferences` = ? WHERE `user_id` = ? AND `preferences` = ?", serialize($p), $id, $cur['raw']);
+            },
+        ];
+
+        return $L;
+    }
+
+    /**
      * Re-encrypts every stored secret that is not on the current key (sm1, or an older kid). Each row is changed by
-     * compare-and-swap, so a value written in parallel is never overwritten. Unreadable values are left as they are.
+     * compare-and-swap; a row changed in parallel is read again and tried again, so it is never counted as done while
+     * it still holds the old value. Unreadable values are left as they are.
      *
-     * @return array done, kept (already current), failed (unreadable)
+     * @return array done, kept (already current or gone), failed (unreadable, or still changing after five tries)
      */
     public static function rekey_all($db, ?array $ring = null)
     {
         $ring = $ring ?? synapse_secret::ring();
         $out = ['done' => 0, 'kept' => 0, 'failed' => 0];
-        $count = static function ($r) use (&$out) {
-            $out[$r]++;
-        };
-        foreach (['synapse_sendas' => 'sendas', 'synapse_inbox' => 'inbox'] as $table => $owner) {
-            $t = $db->table_name($table, true);
-            $res = $db->query("SELECT `identity_id`, `user_id`, `password` FROM {$t} WHERE `password` <> ''");
-            $rows = [];
-            while ($res && ($row = $db->fetch_assoc($res))) {
-                $rows[] = $row;
+        foreach (self::locations($db) as $loc) {
+            foreach ($loc['ids']() as $id) {
+                $out[self::rekey_one($loc, $id, $ring, $db)]++;
             }
-            foreach ($rows as $row) {
-                $count(self::rekey_value($row['password'], $owner . ':' . $row['user_id'], $ring, static function ($new) use ($db, $t, $row) {
-                    return $db->query("UPDATE {$t} SET `password` = ? WHERE `identity_id` = ? AND `password` = ?", $new, $row['identity_id'], $row['password']);
-                }, $db));
-            }
-        }
-        $t = $db->table_name('synapse_admins', true);
-        $res = $db->query("SELECT `id`, `totp_secret` FROM {$t}");
-        $rows = [];
-        while ($res && ($row = $db->fetch_assoc($res))) {
-            $rows[] = $row;
-        }
-        foreach ($rows as $row) {
-            $count(self::rekey_value($row['totp_secret'], 'admin:' . $row['id'], $ring, static function ($new) use ($db, $t, $row) {
-                return $db->query("UPDATE {$t} SET `totp_secret` = ? WHERE `id` = ? AND `totp_secret` = ?", $new, $row['id'], $row['totp_secret']);
-            }, $db));
-        }
-        // authenticator secrets: the factor table (schema 3), and preferences not migrated yet
-        $t = $db->table_name('synapse_factors', true);
-        $res = $db->query("SELECT `user_id`, `kind`, `data` FROM {$t} WHERE `kind` = 'otp'");
-        $rows = [];
-        while ($res && ($row = $db->fetch_assoc($res))) {
-            $rows[] = $row;
-        }
-        foreach ($rows as $row) {
-            $data = json_decode((string) $row['data'], true);
-            if (!is_array($data) || empty($data['secret'])) {
-                continue;
-            }
-            $count(self::rekey_value((string) $data['secret'], 'otp:' . $row['user_id'], $ring, static function ($new) use ($db, $t, $row, $data) {
-                $data['secret'] = $new;
-
-                return $db->query("UPDATE {$t} SET `data` = ? WHERE `user_id` = ? AND `kind` = 'otp' AND `data` = ?", json_encode($data, JSON_UNESCAPED_SLASHES), $row['user_id'], $row['data']);
-            }, $db));
-        }
-        $t = $db->table_name('users', true);
-        $res = $db->query("SELECT `user_id`, `preferences` FROM {$t} WHERE `preferences` LIKE ?", '%synapse_otp%');
-        $rows = [];
-        while ($res && ($row = $db->fetch_assoc($res))) {
-            $rows[] = $row;
-        }
-        foreach ($rows as $row) {
-            $prefs = @unserialize((string) $row['preferences'], ['allowed_classes' => false]);
-            $secret = is_array($prefs) && is_array($prefs['synapse_otp'] ?? null) ? (string) ($prefs['synapse_otp']['secret'] ?? '') : '';
-            if ($secret === '') {
-                continue;
-            }
-            $count(self::rekey_value($secret, 'otp:' . $row['user_id'], $ring, static function ($new) use ($db, $t, $row, $prefs) {
-                $prefs['synapse_otp']['secret'] = $new;
-
-                return $db->query("UPDATE {$t} SET `preferences` = ? WHERE `user_id` = ? AND `preferences` = ?", serialize($prefs), $row['user_id'], $row['preferences']);
-            }, $db));
         }
 
         return $out;
     }
 
     /** @return string done, kept or failed */
-    private static function rekey_value($stored, $context, array $ring, callable $write, $db)
+    private static function rekey_one(array $loc, $id, array $ring, $db)
     {
-        if (synapse_secret::is_current($stored, $ring)) {
-            return 'kept';
+        for ($try = 0; $try < 5; $try++) {
+            $cur = $loc['read']($id);
+            if ($cur === null || synapse_secret::is_current($cur['secret'], $ring)) {
+                return 'kept';
+            }
+            $plain = synapse_secret::open($cur['secret'], $cur['owner'], $ring);
+            if ($plain === null) {
+                return 'failed';
+            }
+            $res = $loc['write']($id, $cur, synapse_secret::seal($plain, $cur['owner'], $ring));
+            if ($res !== false && (!method_exists($db, 'is_error') || !$db->is_error($res)) && (int) $db->affected_rows($res) === 1) {
+                return 'done';
+            }
+            // 0 rows: the row changed in parallel; read it again
         }
-        $plain = synapse_secret::open($stored, $context, $ring);
-        if ($plain === null) {
-            return 'failed';
-        }
-        $res = $write(synapse_secret::seal($plain, $context, $ring));
 
-        // 0 rows: changed in parallel, so the new value was written with the current key by that request
-        return $res !== false && (!method_exists($db, 'is_error') || !$db->is_error($res)) ? 'done' : 'failed';
+        return 'failed';
+    }
+
+    /** Key ids that stored values use now ('sm1' for values in the 3.5 format) */
+    public static function used_kids($db)
+    {
+        $used = [];
+        foreach (self::locations($db) as $loc) {
+            foreach ($loc['ids']() as $id) {
+                $cur = $loc['read']($id);
+                if ($cur !== null && preg_match('/^sm2:(k[0-9]{1,6}):/', $cur['secret'], $m)) {
+                    $used[$m[1]] = true;
+                } elseif ($cur !== null && strpos($cur['secret'], 'sm1:') === 0) {
+                    $used['sm1'] = true;
+                }
+            }
+        }
+
+        return array_keys($used);
+    }
+
+    /** Runs $fn while holding the key lock (one re-encryption at a time) */
+    public static function locked(callable $fn)
+    {
+        $lock = self::lock();
+        try {
+            return $fn();
+        } finally {
+            self::unlock($lock);
+        }
     }
 
     /** For the admin panel: key ring state and how many stored secrets are on the current key */
