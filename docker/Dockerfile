@@ -1,10 +1,11 @@
 # SynapseMail container image (Apache + PHP 8.3), built from the signed release zip on GitHub Releases.
 #   docker build --build-arg SYNAPSEMAIL_VERSION=3.5.4 -t synapsemail docker/
-# The zip is checked against the SynapseCyber release key (SYNAPSEMAIL-RELEASE.sig) and every file against the
-# signed list before it goes into the image. Data lives in /data (config, database, logs, temp).
+# The zip is checked against the SynapseCyber release key (SYNAPSEMAIL-RELEASE.sig) and its entry list against the
+# signed list before it is unpacked, then every file against the signed list before it goes into the image. Data lives in /data (config, database, logs, temp).
 # Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.
 
-ARG PHP_IMAGE=php:8.3-apache
+# by digest, so a build always starts from the same reviewed image (update the digest to take PHP security fixes)
+ARG PHP_IMAGE=php:8.3-apache@sha256:28e8ffe3a7265b554113c252d42f1367edcc7f2d4d925f87c31b8529e1e58fcd
 
 FROM ${PHP_IMAGE} AS release
 ARG SYNAPSEMAIL_VERSION
@@ -14,6 +15,10 @@ RUN set -eux; test -n "${SYNAPSEMAIL_VERSION}"; \
 COPY verify-release.php /usr/local/bin/
 RUN set -eux; \
     curl -fsSL --retry 5 --retry-all-errors -o /tmp/synapsemail.zip "${SYNAPSEMAIL_URL}"; \
+    unzip -p /tmp/synapsemail.zip SYNAPSEMAIL-RELEASE.json > /tmp/release.json; \
+    unzip -p /tmp/synapsemail.zip SYNAPSEMAIL-RELEASE.sig > /tmp/release.sig; \
+    unzip -Z1 /tmp/synapsemail.zip > /tmp/entries.txt; \
+    php /usr/local/bin/verify-release.php --before /tmp/release.json /tmp/release.sig /tmp/entries.txt "${SYNAPSEMAIL_VERSION}"; \
     mkdir /app; unzip -q /tmp/synapsemail.zip -d /app; \
     php /usr/local/bin/verify-release.php /app "${SYNAPSEMAIL_VERSION}"
 
