@@ -74,15 +74,21 @@ class synapse_capabilities
         }
         $rc = rcube::get_instance();
         $sqlite = '';
-        try {
-            $res = $db->query('SELECT sqlite_version() AS v');
-            $row = $res ? $db->fetch_assoc($res) : null;
-            $sqlite = (string) ($row['v'] ?? '');
-        } catch (\Throwable $e) {
-            $sqlite = '';
+        if (($db->db_provider ?? 'sqlite') === 'sqlite') {
+            try {
+                $res = $db->query('SELECT sqlite_version() AS v');
+                $row = $res ? $db->fetch_assoc($res) : null;
+                $sqlite = (string) ($row['v'] ?? '');
+            } catch (\Throwable $e) {
+                $sqlite = '';
+            }
         }
         $imap = $rc->config->get('imap_host');
         $out = ['time' => time(), 'caps' => self::probe($sqlite, is_array($imap) ? (string) reset($imap) : (string) $imap, (int) synapse_core::setting('cron_last'))];
+        if (($db->db_provider ?? 'sqlite') !== 'sqlite') {
+            // another database (CORE-018): app backups are for SQLite; that database has its own backup tools
+            $out['caps']['sqlite'] = ['ok' => false, 'detail' => 'the database is ' . $db->db_provider . ': back it up with its own tools'];
+        }
         synapse_cache::set($db, self::CACHE_KEY, json_encode($out), self::TTL);
 
         return $out;

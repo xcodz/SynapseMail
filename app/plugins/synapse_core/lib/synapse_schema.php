@@ -76,7 +76,7 @@ class synapse_schema
             // 1: the tables every 3.5 install already has (made lazily until 3.5.7), now under a version
             1 => ['synapse_settings', 'synapse_ratelimit', 'synapse_inbox', 'synapse_sendas', 'synapse_admins'],
             2 => ['synapse_devices', static function ($db) {
-                self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name('synapse_devices_user', true) . ' ON ' . $db->table_name('synapse_devices', true) . ' (`user_id`)');
+                self::index($db, 'synapse_devices_user', 'synapse_devices', '`user_id`');
             }],
             3 => ['synapse_factors', static function ($db) {
                 synapse_factors::migrate_from_prefs($db);
@@ -85,7 +85,7 @@ class synapse_schema
                 synapse_cache::migrate_from_settings($db);
             }],
             5 => ['synapse_events', static function ($db) {
-                self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name('synapse_events_user', true) . ' ON ' . $db->table_name('synapse_events', true) . ' (`user_id`, `id`)');
+                self::index($db, 'synapse_events_user', 'synapse_events', '`user_id`, `id`');
             }],
         ];
     }
@@ -93,12 +93,51 @@ class synapse_schema
     /** Creates one table if it is missing: the lazy path of the code that uses it, which reports errors as before */
     public static function table($db, $name)
     {
-        $db->query(sprintf(self::TABLES[$name], $db->table_name($name, true)));
+        $db->query(self::ddl($db, $name));
     }
 
     private static function create($db, $name)
     {
-        self::exec($db, sprintf(self::TABLES[$name], $db->table_name($name, true)));
+        self::exec($db, self::ddl($db, $name));
+    }
+
+    /**
+     * CREATE TABLE for this database (CORE-018). TABLES is written for SQLite; MySQL and PostgreSQL get their own
+     * auto-increment syntax, and MySQL no default on text columns. Roundcube's rcube_db turns the backtick quotes into
+     * the database's own.
+     */
+    public static function ddl($db, $name)
+    {
+        $sql = sprintf(self::TABLES[$name], $db->table_name($name, true));
+        switch ($db->db_provider ?? 'sqlite') {
+            case 'mysql':
+                $sql = str_replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY', $sql);
+                $sql = preg_replace("/\btext NOT NULL DEFAULT ''/i", 'text NOT NULL', $sql);
+
+                return $sql . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+            case 'postgres':
+            case 'pgsql':
+                return str_replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY', $sql);
+            default:
+                return $sql;
+        }
+    }
+
+    /** CREATE INDEX unless it exists (MySQL has no IF NOT EXISTS for indexes) */
+    private static function index($db, $index, $table, $cols)
+    {
+        if (($db->db_provider ?? 'sqlite') === 'mysql') {
+            $res = self::exec($db, 'SELECT COUNT(*) AS n FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?',
+                $db->table_name($table), $db->table_name($index));
+            $row = $db->fetch_assoc($res);
+            if ((int) ($row['n'] ?? 0) > 0) {
+                return;
+            }
+            self::exec($db, 'CREATE INDEX ' . $db->table_name($index, true) . ' ON ' . $db->table_name($table, true) . " ({$cols})");
+
+            return;
+        }
+        self::exec($db, 'CREATE INDEX IF NOT EXISTS ' . $db->table_name($index, true) . ' ON ' . $db->table_name($table, true) . " ({$cols})");
     }
 
     /** @return int the version recorded in the database (0 when never migrated) */

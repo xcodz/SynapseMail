@@ -35,8 +35,11 @@ class synapse_factors
     public static function create($db, $uid, array $data, $kind = 'otp')
     {
         $t = $db->table_name('synapse_factors', true);
-        $res = $db->query("INSERT INTO {$t} (`user_id`, `kind`, `data`, `updated_at`) SELECT ?, ?, ?, ?"
-            . " WHERE NOT EXISTS (SELECT 1 FROM {$t} WHERE `user_id` = ? AND `kind` = ?)", (int) $uid, $kind, self::encode($data), time(), (int) $uid, $kind);
+        // the primary key (user_id, kind) decides; each database says "skip if present" its own way (CORE-018)
+        $provider = $db->db_provider ?? 'sqlite';
+        $sql = ($provider === 'mysql' ? 'INSERT IGNORE INTO ' : ($provider === 'sqlite' ? 'INSERT OR IGNORE INTO ' : 'INSERT INTO '))
+            . "{$t} (`user_id`, `kind`, `data`, `updated_at`) VALUES (?, ?, ?, ?)" . (in_array($provider, ['postgres', 'pgsql'], true) ? ' ON CONFLICT DO NOTHING' : '');
+        $res = $db->query($sql, (int) $uid, $kind, self::encode($data), time());
 
         return $res && $db->affected_rows($res) === 1;
     }

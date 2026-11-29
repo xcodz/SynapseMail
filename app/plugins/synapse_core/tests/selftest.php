@@ -1226,4 +1226,20 @@ $check(strpos($core_d, "self::ensure_schema();\n        self::ensure_roundcube_s
     && is_file(__DIR__ . '/../../../skins/synapse/assets/synapse-cyber-logo.svg'),
     'manual updates also update Roundcube\'s database; the installer checks sodium; the favicon address exists');
 
+// CORE-018: SynapseMail tables for MySQL and PostgreSQL as well as SQLite
+$fakedb = static function ($provider) {
+    return new class($provider) {
+        public $db_provider;
+        public function __construct($p) { $this->db_provider = $p; }
+        public function table_name($t, $q = false) { return $q ? "`$t`" : $t; }
+    };
+};
+$my = synapse_schema::ddl($fakedb('mysql'), 'synapse_events');
+$pg = synapse_schema::ddl($fakedb('postgres'), 'synapse_admins');
+$lite = synapse_schema::ddl($fakedb('sqlite'), 'synapse_events');
+$check(strpos($my, 'AUTO_INCREMENT PRIMARY KEY') !== false && stripos($my, "text NOT NULL DEFAULT ''") === false && stripos(synapse_schema::ddl($fakedb('mysql'), 'synapse_inbox'), "text NOT NULL DEFAULT ''") === false && substr($my, -strlen(' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')) === ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+    && strpos($pg, 'SERIAL PRIMARY KEY') !== false && strpos($pg, 'AUTOINCREMENT') === false && strpos($lite, 'INTEGER PRIMARY KEY AUTOINCREMENT') !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_factors.php'), "ON CONFLICT DO NOTHING") !== false,
+    'tables: MySQL and PostgreSQL get their own auto-increment and insert-if-missing; SQLite is unchanged');
+
 exit($fail ? 1 : 0);
