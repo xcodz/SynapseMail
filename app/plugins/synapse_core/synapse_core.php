@@ -1301,8 +1301,21 @@ class synapse_core extends rcube_plugin
         if ($kid === null || self::setting('keys_kid') === $kid) {
             return null;
         }
-        $res = synapse_keys::rekey_all(rcube::get_instance()->get_dbh());
-        self::set_setting('keys_kid', $kid); // unreadable values stay unreadable: not tried again on every request
+        // one request (or bin/schema.php, bin/tasks.php) re-encrypts; parallel ones wait, then find it done
+        $res = synapse_keys::locked(static function () use ($kid) {
+            self::$settings = null;
+            if (self::setting('keys_kid') === $kid) {
+                return null;
+            }
+            @set_time_limit(300);
+            $res = synapse_keys::rekey_all(rcube::get_instance()->get_dbh());
+            self::set_setting('keys_kid', $kid); // unreadable values stay unreadable: not tried again on every request
+
+            return $res;
+        });
+        if ($res === null) {
+            return null;
+        }
         rcube::write_log('synapse_security', self::log_safe("SynapseMail stored secrets re-encrypted to key {$kid}: {$res['done']}, already current: {$res['kept']}, unreadable: {$res['failed']}"));
 
         return $res;

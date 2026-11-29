@@ -27,5 +27,10 @@ if (!$res['ok']) {
     fwrite(STDERR, 'SynapseMail database schema: ' . $res['error'] . "\n");
     exit(1);
 }
+// the key ring and the re-encryption of stored secrets, so a large install does them here, not in a web request
+$keys = synapse_core::ensure_keys();
+if (is_array($keys)) {
+    echo "SynapseMail stored secrets re-encrypted: {$keys['done']}, already current: {$keys['kept']}, unreadable: {$keys['failed']}\n";
+}
 echo 'SynapseMail database schema: version ' . $res['to'] . ($res['to'] > $res['from'] ? ' (was ' . $res['from'] . ')' : '')
     . ($res['snapshot'] ? ', copy in db/' . $res['snapshot'] : '') . "\n";

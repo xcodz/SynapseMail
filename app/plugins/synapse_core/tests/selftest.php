@@ -1262,4 +1262,59 @@ $core_t = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $check(strpos($core_t, "strpos(\$m[0], \$want . '</title>') === false ? str_replace(\$default . '</title>', \$want . '</title>', \$m[0]) : \$m[0]") !== false,
     'sign-in title: "Welcome to <service>" is set once, never doubled');
 
+// K1 (review): a row changed between read and write is read again, never counted done while it holds the old key;
+// rotation keeps every key a stored value still uses
+$kdir2 = sys_get_temp_dir() . '/smk1-' . bin2hex(random_bytes(4));
+mkdir($kdir2);
+$k1db = new class("$kdir2/k.db") {
+    public $db_provider = 'sqlite';
+    public $race = null;
+    private $pdo;
+    public function __construct($f) { $this->pdo = new PDO('sqlite:' . $f, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); }
+    public function query($sql, ...$a)
+    {
+        if ($this->race && strpos($sql, 'UPDATE `synapse_factors` SET `data`') === 0) {
+            $fn = $this->race;
+            $this->race = null;
+            $fn($this->pdo); // a parallel request uses up a time step right now
+        }
+        $st = $this->pdo->prepare($sql);
+        $st->execute($a);
+
+        return $st;
+    }
+    public function fetch_assoc($st) { return $st->fetch(PDO::FETCH_ASSOC) ?: false; }
+    public function affected_rows($st) { return $st->rowCount(); }
+    public function table_name($t, $q = false) { return $q ? "`$t`" : $t; }
+    public function is_error($r = null) { return false; }
+};
+$k1db->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` text)');
+synapse_schema::migrate($k1db);
+$kA = synapse_secret::new_key();
+$kB = synapse_secret::new_key();
+$ringA = synapse_secret::make_ring(['k1' => $kA], 'k1');
+$ringAB = synapse_secret::make_ring(['k1' => $kA, 'k2' => $kB], 'k2');
+synapse_factors::create($k1db, 5, ['secret' => synapse_secret::seal('OTPSECRET', 'otp:5', $ringA), 'recovery' => [], 'last_step' => 100]);
+$k1db->race = static function (PDO $pdo) {
+    $row = $pdo->query('SELECT data FROM synapse_factors WHERE user_id = 5')->fetch(PDO::FETCH_ASSOC);
+    $d = json_decode($row['data'], true);
+    $d['last_step'] = 101;
+    $pdo->prepare('UPDATE synapse_factors SET data = ? WHERE user_id = 5')->execute([json_encode($d, JSON_UNESCAPED_SLASHES)]);
+};
+$rk = synapse_keys::rekey_all($k1db, $ringAB);
+$after = synapse_factors::get($k1db, 5)['data'];
+$check($rk === ['done' => 1, 'kept' => 0, 'failed' => 0] && strpos($after['secret'], 'sm2:k2:') === 0 && $after['last_step'] === 101
+    && synapse_secret::open($after['secret'], 'otp:5', $ringAB) === 'OTPSECRET',
+    'keys: a row changed in parallel is read again: the new key is used and the parallel change is kept');
+synapse_factors::create($k1db, 6, ['secret' => synapse_secret::seal('OTHER', 'otp:6', $ringA)]);
+$used = synapse_keys::used_kids($k1db);
+sort($used);
+$check($used === ['k1', 'k2'], 'keys: the scan finds every key a stored value still uses, so rotation keeps it');
+array_map('unlink', glob("$kdir2/*"));
+rmdir($kdir2);
+$core_k2 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(strpos($core_k2, 'synapse_keys::locked(static function () use ($kid) {') !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../bin/schema.php'), 'synapse_core::ensure_keys();') !== false,
+    'keys: the first re-encryption runs once under a lock, also from the command line');
+
 exit($fail ? 1 : 0);

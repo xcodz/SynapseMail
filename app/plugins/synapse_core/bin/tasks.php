@@ -40,8 +40,10 @@ $start = microtime(true);
 $tasks = [
     'schema' => [20, static function () {
         $r = synapse_core::ensure_schema(true);
+        $k = synapse_core::ensure_keys();
 
-        return $r && !$r['ok'] ? 'FAILED: ' . $r['error'] : 'version ' . ($r['to'] ?? '?');
+        return ($r && !$r['ok'] ? 'FAILED: ' . $r['error'] : 'version ' . ($r['to'] ?? '?'))
+            . (is_array($k) ? ", {$k['done']} secrets re-encrypted" : '');
     }],
     'cache' => [5, static function () use ($db) {
         return synapse_cache::purge($db) . ' expired rows removed';
