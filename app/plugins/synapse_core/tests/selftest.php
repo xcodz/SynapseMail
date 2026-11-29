@@ -974,6 +974,17 @@ $check(synapse_secret::open($v, 'otp:7', $ring12) === 'JBSWY3DP' && !synapse_sec
 $pk = [synapse_secret::purpose_key('device', $ring1), synapse_secret::purpose_key('sendas-code', $ring1), synapse_secret::purpose_key('device', $ring12), synapse_secret::purpose_key('device', $none)];
 $check(count(array_unique($pk)) === 4 && strlen($pk[0]) === 32 && !in_array(base64_decode($k1), $pk, true),
     'vault: device and Send As keys are separate, change with the current key, and are never the ring key itself');
+// A1 (3.6.2): with the HMAC key, device and code keys stay the same across a rotation; the older keys are still listed
+$kh = synapse_secret::new_key();
+$ringH1 = synapse_secret::make_ring(['k1' => $k1], 'k1', 'legacy-des-key-24-chars!', $kh);
+$ringH12 = synapse_secret::make_ring(['k1' => $k1, 'k2' => $k2], 'k2', 'legacy-des-key-24-chars!', $kh);
+$pkH = synapse_secret::purpose_keys('device', $ringH12);
+$check(synapse_secret::purpose_key('device', $ringH1) === synapse_secret::purpose_key('device', $ringH12) && $pkH[0] === synapse_secret::purpose_key('device', $ringH1)
+    && !in_array($pkH[0], $pk, true) && in_array($pk[0], $pkH, true) && in_array($pk[2], $pkH, true) && in_array($pk[3], $pkH, true)
+    && synapse_secret::purpose_key('device', $ringH1) !== synapse_secret::purpose_key('sendas-code', $ringH1)
+    && $pk[0] === hash_hkdf('sha256', base64_decode($k1), 32, 'synapsemail-device-v2')
+    && synapse_secret::make_ring(['k1' => $k1], 'k1', '', 'tooshort=')['hmac'] === null,
+    'vault: the HMAC key keeps device and Send As keys across a rotation; keys of 3.6.0 and 3.6.1 are still tried');
 // re-encryption of every stored secret (sm1 to sm2), by compare-and-swap; unreadable values are left alone
 $kdir = sys_get_temp_dir() . '/smkeys-' . bin2hex(random_bytes(4));
 mkdir($kdir);
@@ -1010,6 +1021,10 @@ $check($okw && $rc['des_key'] === 'abc' && $rc['synapse_key_id'] === 'k2' && $rc
     && $bk === ['synapse_keys' => ['k1' => $k1, 'k2' => $k2], 'synapse_key_id' => 'k2']
     && synapse_backup::backup_keys("<?php\n\$config['synapse_keys'] = ['k1' => 'tooshort='];\n\$config['synapse_key_id'] = 'k1';\n") === null,
     'keys: the config gets one line per value; a backup gives back only a complete, well-formed key ring');
+$bkh = synapse_backup::backup_keys((string) file_get_contents($cf) . "\$config['synapse_hmac_key'] = '{$kh}';\n");
+$check(($bkh['synapse_hmac_key'] ?? null) === $kh && !isset($bk['synapse_hmac_key'])
+    && !isset(synapse_backup::backup_keys((string) file_get_contents($cf) . "\$config['synapse_hmac_key'] = 'bad';\n")['synapse_hmac_key']),
+    'keys: a backup carries the HMAC key when it has a well-formed one');
 array_map('unlink', glob("$kdir/*"));
 rmdir($kdir);
 $secret_users = '';
@@ -1053,6 +1068,13 @@ $check(isset(synapse_schema::TABLES['synapse_devices']) && synapse_schema::LATES
     && strpos($dev_src, "hash_hmac('sha256', (string) \$token, synapse_secret::purpose_key('device'))") !== false
     && strpos($core_dev, 'device_sig') === false && strpos($core_dev, 'synapse_devices::trust(') !== false && strpos($core_dev, 'synapse_devices::verified_within(') !== false,
     'devices: the cookie holds a random token, the table only its keyed hash; the 3.5 signed cookie is gone');
+$keys_a1 = (string) file_get_contents(__DIR__ . '/../lib/synapse_keys.php');
+$inst_a1 = (string) file_get_contents(__DIR__ . '/../installer/installer.php');
+$check(substr_count($dev_src, 'self::find($db, $uid, $token)') === 3 && strpos($dev_src, "synapse_secret::purpose_keys('device')") !== false
+    && strpos($dev_src, 'UPDATE {$t} SET `id` = ? WHERE `id` = ? AND `user_id` = ?') !== false
+    && strpos($keys_a1, "\$add['synapse_hmac_key'] = synapse_secret::new_key();") !== false
+    && strpos($inst_a1, "\$hmac = \$kept['hmac'] ?? \$hmac;") !== false && strpos($inst_a1, "\$config['synapse_hmac_key'] = \" . var_export(\$hmac, true)") !== false,
+    'devices: a device hashed with an older key is found and moved to the current id; installs and reinstalls keep an HMAC key');
 $check(substr_count($core_dev, 'synapse_devices::remove(') >= 4
     && strpos($core_dev, "synapse_devices::end_sessions(\$db, \$uid, session_id())") !== false
     && preg_match('/function action_device_remove\(\)\s*\{\s*\$this->require_post\(\);/', $core_dev) === 1

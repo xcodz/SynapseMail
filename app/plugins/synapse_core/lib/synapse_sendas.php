@@ -845,6 +845,17 @@ class synapse_sendas
         return hash_hmac('sha256', $code . '|' . strtolower($email), synapse_secret::purpose_key('sendas-code'));
     }
 
+    /** A code sent before a key rotation still counts (each key a code hash may have been made with is tried; A1) */
+    private static function code_matches($stored, $code, $email)
+    {
+        $ok = false;
+        foreach (synapse_secret::purpose_keys('sendas-code') as $key) {
+            $ok = hash_equals($stored, hash_hmac('sha256', $code . '|' . strtolower($email), $key)) || $ok;
+        }
+
+        return $ok;
+    }
+
     /** New code for the wizard state and the mail with it; false when the mail could not be sent */
     private function send_code(array &$st)
     {
@@ -1076,7 +1087,7 @@ class synapse_sendas
             $this->fail('expired', ['restart' => true]);
         }
         $code = preg_replace('/\D/', '', $this->input('code'));
-        if (!hash_equals($st['code'], self::code_hash($code, $st['email']))) {
+        if (!self::code_matches((string) $st['code'], $code, $st['email'])) {
             $st['tries']++;
             $_SESSION['synapse_sa'] = $st['tries'] >= self::CODE_TRIES ? null : $st;
             synapse_core::security_log("sendas: wrong code for {$st['email']} by " . $rcmail->get_user_name());

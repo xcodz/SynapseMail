@@ -26,39 +26,58 @@
  */
 class synapse_keys
 {
-    /** Creates the key ring when the config has none and can be written (synapse_core re-encrypts afterwards) */
+    /**
+     * Creates the key ring, and the HMAC key for device and code hashes (3.6.2), when the config has none and can be
+     * written (synapse_core re-encrypts afterwards). An install that has a ring only gets the HMAC key added; a
+     * request that finds the key lock busy leaves that to the next one.
+     */
     public static function ensure()
     {
         $rc = rcube::get_instance();
-        if ($rc->config->get('synapse_keys')) {
+        $has_ring = (bool) $rc->config->get('synapse_keys');
+        if ($has_ring && $rc->config->get('synapse_hmac_key')) {
             return null;
         }
         $file = self::config_file();
         if (!is_file($file) || !is_writable(dirname($file))) {
             return null; // the 3.5 format stays in use; Admin > Overview says why
         }
-        $lock = self::lock();
+        $lock = self::lock(!$has_ring);
+        if (!$lock) {
+            return null;
+        }
+        $made = null;
         try {
-            // another request may have written the ring while this one waited
+            // another request may have written them while this one waited
             $found = self::read_config($file);
-            if (!empty($found['synapse_keys'])) {
-                $rc->config->set('synapse_keys', $found['synapse_keys']);
-                $rc->config->set('synapse_key_id', $found['synapse_key_id'] ?? '');
-
-                return null;
+            $add = [];
+            if (empty($found['synapse_keys'])) {
+                $add = ['synapse_keys' => ['k1' => synapse_secret::new_key()], 'synapse_key_id' => 'k1'];
             }
-            $ring = ['k1' => synapse_secret::new_key()];
-            if (!self::write_config($file, ['synapse_keys' => $ring, 'synapse_key_id' => 'k1'])) {
+            if (empty($found['synapse_hmac_key'])) {
+                $add['synapse_hmac_key'] = synapse_secret::new_key();
+            }
+            if ($add && !self::write_config($file, $add)) {
                 return ['ok' => false, 'error' => 'config/synapse.inc.php could not be written'];
             }
-            $rc->config->set('synapse_keys', $ring);
-            $rc->config->set('synapse_key_id', 'k1');
+            $found = $add + $found;
+            $rc->config->set('synapse_keys', $found['synapse_keys']);
+            $rc->config->set('synapse_key_id', $found['synapse_key_id'] ?? '');
+            $rc->config->set('synapse_hmac_key', $found['synapse_hmac_key']);
+            $made = $add;
         } finally {
             self::unlock($lock);
         }
-        rcube::write_log('synapse_security', 'SynapseMail key ring created in config/synapse.inc.php (k1)');
+        if (isset($made['synapse_keys'])) {
+            rcube::write_log('synapse_security', 'SynapseMail key ring created in config/synapse.inc.php (k1)');
 
-        return ['ok' => true, 'kid' => 'k1'];
+            return ['ok' => true, 'kid' => 'k1'];
+        }
+        if ($made) {
+            rcube::write_log('synapse_security', 'SynapseMail HMAC key for device and code hashes added to config/synapse.inc.php');
+        }
+
+        return null;
     }
 
     /**

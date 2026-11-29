@@ -214,8 +214,8 @@ class synapse_backup
     }
 
     /**
-     * synapse_keys and synapse_key_id from a backup's config text, read by pattern (the text is never run). Only
-     * well-formed ids and 32-byte keys are taken; null when there is no complete ring.
+     * synapse_keys, synapse_key_id and (3.6.2) synapse_hmac_key from a backup's config text, read by pattern (the
+     * text is never run). Only well-formed ids and 32-byte keys are taken; null when there is no complete ring.
      */
     public static function backup_keys($text)
     {
@@ -229,7 +229,16 @@ class synapse_backup
             $keys[$kid] = $b64;
         }
 
-        return isset($keys[$idm[1]]) && strlen(base64_decode($keys[$idm[1]], true)) === 32 ? ['synapse_keys' => $keys, 'synapse_key_id' => $idm[1]] : null;
+        if (!isset($keys[$idm[1]]) || strlen(base64_decode($keys[$idm[1]], true)) !== 32) {
+            return null;
+        }
+        $out = ['synapse_keys' => $keys, 'synapse_key_id' => $idm[1]];
+        // 3.6.2: the HMAC key of trusted-device hashes, so restored devices stay trusted
+        if (preg_match("~^\\\$config\\['synapse_hmac_key'\\]\\s*=\\s*'([A-Za-z0-9+/]{43}=)';\\s*$~m", $text, $hm)) {
+            $out['synapse_hmac_key'] = $hm[1];
+        }
+
+        return $out;
     }
 
     /** Consistent copy of a live (WAL) database */

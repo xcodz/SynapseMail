@@ -22,7 +22,9 @@
  *   does not open. seal() and open().
  * - sm1:<data> (3.5): a key derived from des_key, which Roundcube also uses. Still read by open(), written only
  *   while an install has no key ring (config not writable). encrypt() and decrypt().
- * - purpose_key(): separate keys for device cookies and Send As codes, from the same ring.
+ * - purpose_key(): separate keys for device cookies, Send As codes and session ids. They come from the install's
+ *   HMAC key ($config['synapse_hmac_key'], 3.6.2), which a key rotation does not change, so trusted devices stay
+ *   trusted after a rotation. purpose_keys() also lists the keys older versions used, for lookups.
  */
 class synapse_secret
 {
@@ -92,13 +94,18 @@ class synapse_secret
     {
         $config = rcube::get_instance()->config;
 
-        return self::make_ring((array) $config->get('synapse_keys'), (string) $config->get('synapse_key_id'), (string) $config->get('des_key'));
+        return self::make_ring((array) $config->get('synapse_keys'), (string) $config->get('synapse_key_id'), (string) $config->get('des_key'),
+            (string) $config->get('synapse_hmac_key'));
     }
 
-    /** @param array $keys key id => base64 of 32 bytes (as in the config); invalid entries are left out */
-    public static function make_ring(array $keys, $current, $legacy = '')
+    /**
+     * @param array $keys key id => base64 of 32 bytes (as in the config); invalid entries are left out
+     * @param string $hmac base64 of the 32-byte HMAC key (3.6.2), or '' when the install has none yet
+     */
+    public static function make_ring(array $keys, $current, $legacy = '', $hmac = '')
     {
-        $ring = ['current' => null, 'keys' => [], 'legacy' => (string) $legacy];
+        $raw = base64_decode((string) $hmac, true);
+        $ring = ['current' => null, 'keys' => [], 'legacy' => (string) $legacy, 'hmac' => $raw !== false && strlen($raw) === 32 ? $raw : null];
         foreach ($keys as $kid => $b64) {
             $raw = base64_decode((string) $b64, true);
             if (preg_match(self::KID, (string) $kid) && $raw !== false && strlen($raw) === 32) {
@@ -171,15 +178,39 @@ class synapse_secret
     }
 
     /**
-     * A key for one job ('device' cookies, 'sendas-code' hashes), from the current key of the ring, or from the 3.5
-     * key while there is no ring. Never the key that encrypts stored secrets.
+     * A key for one job ('device' cookies, 'sendas-code' hashes, 'session-ref' ids): from the HMAC key, which a
+     * rotation does not change; from the current ring key on an install that has no HMAC key yet (3.6.0, 3.6.1); from
+     * the 3.5 key while there is no ring. Never the key that encrypts stored secrets.
      */
     public static function purpose_key($purpose, ?array $ring = null)
     {
-        $ring = $ring ?? self::ring();
+        return self::purpose_keys($purpose, $ring)[0];
+    }
 
-        return $ring['current'] !== null ? self::subkey($ring['keys'][$ring['current']], $purpose)
-            : hash_hkdf('sha256', $ring['legacy'], 32, 'synapsemail-' . $purpose . '-v1');
+    /**
+     * Every key a value of this job may have been made with, the one purpose_key() gives first: the HMAC key, then
+     * each ring key (current first; 3.6.0 and 3.6.1 used the current one), then the 3.5 key. A lookup that matches
+     * a later one renews the value with the first (A1).
+     */
+    public static function purpose_keys($purpose, ?array $ring = null)
+    {
+        $ring = $ring ?? self::ring();
+        $out = [];
+        if (!empty($ring['hmac'])) {
+            $out[] = hash_hkdf('sha256', $ring['hmac'], 32, 'synapsemail-' . $purpose . '-v3');
+        }
+        $kids = array_keys($ring['keys']);
+        if ($ring['current'] !== null) {
+            $kids = array_merge([$ring['current']], array_diff($kids, [$ring['current']]));
+        }
+        foreach ($kids as $kid) {
+            $out[] = self::subkey($ring['keys'][$kid], $purpose);
+        }
+        if ($ring['legacy'] !== '' || !$out) {
+            $out[] = hash_hkdf('sha256', $ring['legacy'], 32, 'synapsemail-' . $purpose . '-v1');
+        }
+
+        return $out;
     }
 
     private static function subkey($key, $purpose)

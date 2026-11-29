@@ -43,7 +43,7 @@ class synapse_devices
     {
         $now = time();
         $token = self::cookie_token($uid);
-        if ($token === null || !self::row($db, $uid, self::id($token))) {
+        if ($token === null || !self::find($db, $uid, $token)) {
             $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         }
         $t = $db->table_name('synapse_devices', true);
@@ -60,7 +60,7 @@ class synapse_devices
     public static function verified_within($db, $uid, $seconds)
     {
         $token = self::cookie_token($uid);
-        $row = $token !== null ? self::row($db, $uid, self::id($token)) : null;
+        $row = $token !== null ? self::find($db, $uid, $token) : null;
         if (!$row || (int) $row['expires_at'] < time() || (int) $row['verified_at'] < time() - $seconds) {
             return false;
         }
@@ -74,7 +74,7 @@ class synapse_devices
     {
         $token = self::cookie_token($uid);
 
-        return $token !== null && self::row($db, $uid, self::id($token)) ? self::id($token) : null;
+        return $token !== null && self::find($db, $uid, $token) ? self::id($token) : null;
     }
 
     /** @return array devices of the user, newest use first: id (first 12 characters), label, created_at, last_seen, current */
@@ -105,6 +105,32 @@ class synapse_devices
         }
 
         return $res ? (int) $db->affected_rows($res) : 0;
+    }
+
+    /**
+     * The user's row for a cookie token. A row made with an older key (before 3.6.2 the hash key changed with every
+     * key rotation) is found too and moved to the current id, so a rotation does not ask for the passcode again (A1).
+     */
+    private static function find($db, $uid, $token)
+    {
+        $keys = synapse_secret::purpose_keys('device');
+        foreach ($keys as $i => $key) {
+            $id = hash_hmac('sha256', (string) $token, $key);
+            if (!($row = self::row($db, $uid, $id))) {
+                continue;
+            }
+            if ($i > 0) {
+                $new = hash_hmac('sha256', (string) $token, $keys[0]);
+                $t = $db->table_name('synapse_devices', true);
+                $db->query("DELETE FROM {$t} WHERE `id` = ?", $new);
+                $db->query("UPDATE {$t} SET `id` = ? WHERE `id` = ? AND `user_id` = ?", $new, $id, $uid);
+                $row['id'] = $new;
+            }
+
+            return $row;
+        }
+
+        return null;
     }
 
     private static function row($db, $uid, $id)

@@ -497,7 +497,7 @@ function old_keys($text)
     }
     $ring = synapse_backup::backup_keys($text);
 
-    return ['des_key' => $m[2], 'keys' => $ring['synapse_keys'] ?? [], 'kid' => $ring['synapse_key_id'] ?? null];
+    return ['des_key' => $m[2], 'keys' => $ring['synapse_keys'] ?? [], 'kid' => $ring['synapse_key_id'] ?? null, 'hmac' => $ring['synapse_hmac_key'] ?? null];
 }
 
 /**
@@ -615,11 +615,14 @@ function install($root, $S, $cfg_file, $lock_file, $db_file, ?array $kept = null
     }
     $keys = ['k1' => synapse_secret::new_key()];
     $kid = 'k1';
+    $hmac = synapse_secret::new_key();
     if ($kept) {
         $des_key = $kept['des_key'];
         if ($kept['keys']) {
             [$keys, $kid] = [$kept['keys'], $kept['kid']];
         }
+        // the kept HMAC key: trusted devices of the kept database stay trusted
+        $hmac = $kept['hmac'] ?? $hmac;
     }
     $ring = synapse_secret::make_ring($keys, $kid, $des_key);
 
@@ -661,6 +664,8 @@ function install($root, $S, $cfg_file, $lock_file, $db_file, ?array $kept = null
         . "// key ring for stored secrets (2FA, mailbox passwords): keep it with your backups\n"
         . "\$config['synapse_keys'] = [" . implode(', ', array_map(static function ($k, $v) { return var_export((string) $k, true) . ' => ' . var_export($v, true); }, array_keys($keys), $keys)) . "];\n"
         . "\$config['synapse_key_id'] = " . var_export($kid, true) . ";\n"
+        . "// HMAC key for trusted-device and code hashes (a key rotation does not change it)\n"
+        . "\$config['synapse_hmac_key'] = " . var_export($hmac, true) . ";\n"
         . "\$config['db_dsnw'] = 'sqlite:///' . dirname(__DIR__) . '/db/synapsemail.db?mode=0640';\n"
         . "\$config['imap_host'] = " . $conn($S['mail']['imap'], 'ssl://', 'tls://') . ";\n"
         . "\$config['smtp_host'] = " . $conn($S['mail']['smtp'], 'ssl://', 'tls://') . ";\n"
