@@ -7,6 +7,7 @@
 #   dist/SynapseMail_v<V>.zip                      the portable (full tree) package
 #   dist/repo/ and dist/repo.zip                   upload to https://repo.synapsecyber.io/synapsemail/
 #     releases/SynapseMail_v<V>.zip(.sha256)  SHA256SUMS  index.html  .htaccess
+#   dist/SynapseMail_v<V>.sbom.json                CycloneDX software bill of materials (tools/sbom.php)
 #     release.json + release.json.sig              signed with the release key
 #
 # How a package is made (each step must pass before the next; nothing is signed before every check passed):
@@ -95,6 +96,8 @@ mkdir -p "$DIST"
 rm -f "$DIST/$ZIPNAME"
 "$PHP" "$RL_CHECK" zip "$OUT" "$DIST/$ZIPNAME" "$RL_TIME" >/dev/null
 echo "$DIST/$ZIPNAME: $(unzip -l "$DIST/$ZIPNAME" | tail -1 | awk '{print $2}') files, $(du -h "$DIST/$ZIPNAME" | cut -f1), sha256 $("$PHP" "$RL_CHECK" sha256 "$DIST/$ZIPNAME")"
+# software bill of materials from the same snapshot, next to the zip (not inside it: the signed file list stays as is)
+"$PHP" "$SNAP/tools/sbom.php" "$SNAP" "$V" "$DIST/${ZIPNAME%.zip}.sbom.json" || die "SBOM failed"
 if [[ -n $DEV ]]; then
   echo "done: $DIST/$ZIPNAME (DEV build: unsigned, not for publishing)"
   exit 0

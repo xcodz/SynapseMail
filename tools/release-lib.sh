@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared steps of tools/build_release.sh and tools/build_whm_plugin.sh (sourced, not run).
 # Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). CC BY-NC-ND 4.0.
 #

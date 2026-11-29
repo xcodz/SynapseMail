@@ -43,3 +43,34 @@ jobs:
 
       - name: Syntax and self test
         run: tools/ci-check.sh
+
+  # release packaging rules (CORE-015b) with throwaway keys, the SBOM, and the shell scripts of Docker and WHM
+  packaging:
+    name: Packaging and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: dom, intl, mbstring, openssl, pdo_sqlite, sodium, zip, zlib
+          coverage: none
+          tools: none
+
+      - name: Shell scripts (syntax, and shellcheck errors)
+        run: |
+          set -euo pipefail
+          files=$(ls tools/*.sh docker/*.sh whm-plugin/*.sh whm-plugin/payload/smwhmplugin 2>/dev/null)
+          for f in $files; do bash -n "$f"; done
+          shellcheck --severity=error $files
+
+      - name: Release packaging acceptance tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@invalid
+          tools/test-release-build.sh
