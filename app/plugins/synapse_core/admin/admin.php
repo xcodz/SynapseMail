@@ -777,6 +777,10 @@ function health($RC, $db)
     $c[] = [$locked ? 'pass' : 'warn', 'Installer', $locked ? 'Locked' : 'config/installed.lock is missing', $locked ? 'OK' : 'CHECK'];
     // updates bring back the example file; only a real code left behind is worth a warning
     $key = is_file(INSTALL_PATH . 'setup.key') && !preg_match('/^SM-XXXX-XXXX-XXXX$/m', (string) file_get_contents(INSTALL_PATH . 'setup.key', false, null, 0, 4096));
+    $extra = array_values(array_filter((array) $RC->config->get('synapse_plugins_extra', []), 'is_string'));
+    $missing = synapse_core::missing_plugins_on_disk();
+    $c[] = $missing ? ['fail', 'Plugins', 'Required but not installed: ' . implode(', ', $missing) . '. Nobody can sign in until they are in plugins/.', 'NO']
+        : ['pass', 'Plugins', $extra ? 'Added by you: ' . implode(', ', $extra) : 'Shipped plugins only', $extra ? 'INFO' : 'OK'];
     $ring = \synapse_secret::ring();
     $c[] = $ring['current'] !== null ? ['pass', 'Encryption keys', 'Key ring in config/synapse.inc.php, current key ' . $ring['current'], 'OK']
         : ['warn', 'Encryption keys', 'No key ring: make config/synapse.inc.php writable for PHP (stored secrets keep the 3.5 format)', 'CHECK'];

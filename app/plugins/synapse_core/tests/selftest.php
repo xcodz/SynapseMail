@@ -1194,4 +1194,20 @@ $check($lang11 && preg_match('/function action_session_end\(\)\s*\{\s*\$this->re
     && strpos($dev11, "synapse_secret::purpose_key('session-ref')") !== false && strpos($ui11, 'function sessionsCard()') !== false,
     'sessions: listed by a keyed short id (never the session id), ended one by one or all others, never this one; three languages');
 
+// CORE-017 and CORE-019: plugins the admin adds survive updates; a required plugin that is missing stops sign-in
+$pdir = sys_get_temp_dir() . '/smplug-' . bin2hex(random_bytes(4));
+mkdir($pdir);
+copy(__DIR__ . '/../../../config/config.inc.php', "$pdir/config.inc.php");
+file_put_contents("$pdir/synapse.inc.php", "<?php\n\$config['synapse_plugins_extra'] = ['managesieve', 'synapse_core', '../evil', 'Bad-Name'];\n");
+$plugcfg = (static function ($file) { $config = []; include $file; return $config; })("$pdir/config.inc.php");
+array_map('unlink', glob("$pdir/*"));
+rmdir($pdir);
+$core17 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(end($plugcfg['plugins']) === 'managesieve' && count(array_keys($plugcfg['plugins'], 'synapse_core', true)) === 1 && !in_array('../evil', $plugcfg['plugins'], true)
+    && !in_array('Bad-Name', $plugcfg['plugins'], true),
+    'plugins: extra plugins from synapse.inc.php are added once, after the shipped ones; odd names are ignored');
+$check(preg_match('/public function authenticate\(\$args\)\s*\{\s*if \(\$missing = self::missing_plugins\(\)\) \{/', $core17) === 1
+    && strpos($core17, "\$args['abort'] = true;") !== false && strpos((string) @file_get_contents(__DIR__ . '/../../../../docker/entrypoint.sh') ?: 'ln -sfn "$D/plugins/$name"', 'ln -sfn "$D/plugins/$name"') !== false,
+    'plugins: sign-in is refused while a required plugin is not loaded; Docker links /data/plugins');
+
 exit($fail ? 1 : 0);

@@ -1172,9 +1172,44 @@ class synapse_core extends rcube_plugin
         return $args;
     }
 
+    /** Required plugins that are not loaded (CORE-019); a typo or a missing folder must not silently drop a control */
+    public static function missing_plugins()
+    {
+        $rc = rcube::get_instance();
+        $missing = [];
+        foreach ((array) $rc->config->get('synapse_plugins_required', []) as $name) {
+            if (is_string($name) && $name !== '' && (!isset($rc->plugins) || !$rc->plugins->get_plugin($name))) {
+                $missing[] = $name;
+            }
+        }
+
+        return $missing;
+    }
+
+    /** For the admin panel (no plugins loaded there): required plugins whose folder is missing */
+    public static function missing_plugins_on_disk()
+    {
+        $missing = [];
+        foreach ((array) rcube::get_instance()->config->get('synapse_plugins_required', []) as $name) {
+            if (is_string($name) && (!preg_match('/^[a-z0-9_]{1,64}$/', $name) || !is_file(INSTALL_PATH . "plugins/$name/$name.php"))) {
+                $missing[] = $name;
+            }
+        }
+
+        return $missing;
+    }
+
     /** Sign-in: one attempt is taken on every limit before core checks the password (no extra parallel guesses) */
     public function authenticate($args)
     {
+        if ($missing = self::missing_plugins()) {
+            // fail closed: nobody signs in while a required plugin is missing
+            rcube::write_log('errors', self::log_safe('SynapseMail: sign-in refused, required plugin not loaded: ' . implode(', ', $missing)));
+            $args['abort'] = true;
+            $args['error'] = rcmail::ERROR_INVALID_REQUEST;
+
+            return $args;
+        }
         $keys = $this->rl_login_keys($args['user'] ?? '');
         if ($this->rl_take($keys)) {
             $args['abort'] = true;

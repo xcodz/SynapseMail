@@ -30,6 +30,27 @@ chown -R -h www-data:www-data "$D/db" "$D/logs" "$D/temp"
 find "$D/config" -mindepth 1 -maxdepth 1 ! -type l ! -name '.htaccess' ! -name 'config.inc.php' ! -name 'defaults.inc.php' \
   ! -name 'mimetypes.php' ! -name 'config.inc.php.sample' -exec chown -h www-data:www-data {} +
 
+# extra plugins (CORE-019): each folder in /data/plugins is linked into the app, never over a shipped plugin. The folder
+# belongs to root, so the web server cannot add plugin code; turn a plugin on with synapse_plugins_extra in
+# config/synapse.inc.php.
+if [[ -L $D/plugins || ( -e $D/plugins && ! -d $D/plugins ) ]]; then
+  echo "synapsemail: $D/plugins is not a folder (a link or a file): refusing to start. Check the volume." >&2
+  exit 1
+fi
+mkdir -p "$D/plugins"
+chown root:root "$D/plugins"
+chmod 755 "$D/plugins"
+for p in "$D"/plugins/*/; do
+  [[ -d $p && ! -L ${p%/} ]] || continue
+  name=$(basename "$p")
+  [[ $name =~ ^[a-z0-9_]{1,64}$ ]] || { echo "synapsemail: ignoring plugin folder with an unusual name: $name" >&2; continue; }
+  if [[ -e $APP/plugins/$name && ! -L $APP/plugins/$name ]]; then
+    echo "synapsemail: $name is a shipped plugin: the copy in $D/plugins is ignored" >&2
+    continue
+  fi
+  ln -sfn "$D/plugins/$name" "$APP/plugins/$name" || echo "synapsemail: could not add plugin $name (read-only app folder?)" >&2
+done
+
 installed=0
 [[ -e $D/config/installed.lock || -e $D/config/synapse.inc.php ]] && installed=1
 

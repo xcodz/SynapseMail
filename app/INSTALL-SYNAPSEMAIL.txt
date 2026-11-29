@@ -115,6 +115,14 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
   the file afterwards. Without it, the installer asks you to confirm a start over: users with 2FA then need
   it reset in Admin > Users, and Send As and inbox passwords must be entered again.
 
+Extra Roundcube plugins
+  Plugins SynapseMail does not ship (for example managesieve) are uploaded to plugins/<name>/ and turned on in
+  config/synapse.inc.php, which updates never change:
+    $config['synapse_plugins_extra'] = ['managesieve'];
+  To refuse every sign-in while such a plugin is missing (for a plugin that enforces a rule), also add:
+    $config['synapse_plugins_required'] = ['managesieve'];
+  Admin > Overview lists the plugins you added and any required one that is missing.
+
 Sign-in protection
   Besides the core limit (3 failures per minute per known account), SynapseMail blocks sign-in for
   15 minutes after 5 failed attempts for one account from one IP, 20 from one IP for any accounts,

@@ -59,6 +59,15 @@ $config['synapse_2fa_policy'] = 'optional';
 // Signed release manifest for the admin panel's update check (https; '' turns the check off in config/synapse.inc.php)
 $config['synapse_update_url'] ??= 'https://repo.synapsecyber.io/synapsemail/release.json';
 $config['plugins'] = ['synapse_core', 'archive', 'zipdownload', 'synapse_preview', 'synapse_editor', 'password'];
+// plugins the admin adds, kept by updates (CORE-017): in config/synapse.inc.php, for example
+//   $config['synapse_plugins_extra'] = ['managesieve'];
+// A plugin can also be required (CORE-019): sign-in is refused while it is not loaded.
+//   $config['synapse_plugins_required'] = ['managesieve'];
+foreach ((array) ($config['synapse_plugins_extra'] ?? []) as $name) {
+    if (is_string($name) && preg_match('/^[a-z0-9_]{1,64}$/', $name) && !in_array($name, $config['plugins'], true)) {
+        $config['plugins'][] = $name;
+    }
+}
 $config['dont_override'] = ['htmleditor', 'skin', 'layout', 'synapse_2fa_policy'];
 
 // developer override (not shipped)

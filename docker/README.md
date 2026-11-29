@@ -91,6 +91,20 @@ example `SYNAPSEMAIL_TRUSTED_PROXIES=172.20.0.5`. Other addresses are never trus
 The app files in the image are read-only for the web server, and `/data` belongs to root: the web server can only
 write inside `config/`, `db/`, `logs/` and `temp/`. The start script refuses to run when one of them is a link.
 
+## Extra plugins
+
+Roundcube plugins that SynapseMail does not ship (for example `managesieve`) go into `/data/plugins/<name>/`. On
+start each folder is linked into the app; a shipped plugin is never replaced. Turn it on in
+`/data/config/synapse.inc.php`:
+
+```php
+$config['synapse_plugins_extra'] = ['managesieve'];
+// optional: refuse every sign-in while it is not loaded
+$config['synapse_plugins_required'] = ['managesieve'];
+```
+
+`/data/plugins` belongs to root, so the web server cannot add plugin code. Restart the container after a change.
+
 ## Mail server
 
 SynapseMail connects to your IMAP and SMTP server by host name, like any mail app. When the mail server runs on
