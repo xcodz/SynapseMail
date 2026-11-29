@@ -278,6 +278,12 @@ $adm_a6 = (string) file_get_contents(__DIR__ . '/../admin/admin.php');
 $check(strpos($adm_a6, "\$waiting = \$ver < 3 ? otp_waiting(\$db) : 0;") !== false && substr_count($adm_a6, 'with two-factor sign-in from 3.5 cannot sign in until') === 2
     && strpos($adm_a6, 'function otp_waiting($db)') !== false,
     'overview: while migration 3 has not run, the schema row counts the users with a 3.5 two-factor record who cannot sign in');
+$core_a7 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$ui_a7 = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js');
+$check(preg_match('/function action_session_end\(\).*?if \(\$others\) \{\s*\$this->require_stepup\(\);.*?synapse_devices::end_sessions\(/s', $core_a7) === 1
+    && strpos($ui_a7, "b.dataset.sessionOthers ? stepUp(end) : end();") !== false && strpos($ui_a7, 'if (res.stepup) { st.stepup_until = 0; return stepUp(end); }') !== false
+    && strpos($ui_a7, 'st.sessions = res.sessions === undefined ? [] : res.sessions;') !== false,
+    'sessions: signing out every other session needs a fresh confirmation; with sessions outside the database the card stays "unavailable"');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();

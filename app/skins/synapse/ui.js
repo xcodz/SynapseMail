@@ -1695,15 +1695,20 @@ var UI = (function () {
         + '</div>';
       app.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { wizard(b.dataset.go); }); });
       app.querySelectorAll('[data-session], [data-session-others]').forEach(function (b) {
-        b.addEventListener('click', function () {
+        var end = function () {
           b.disabled = true;
           api('session-end', b.dataset.sessionOthers ? { _others: '1' } : { _id: b.dataset.session }, token).then(function (res) {
-            if (!res.ok) { b.disabled = false; return; }
-            st.sessions = res.sessions || [];
+            b.disabled = false;
+            // signing out every other session needs a fresh confirmation (A7)
+            if (res.stepup) { st.stepup_until = 0; return stepUp(end); }
+            if (!res.ok) return;
+            // null: sessions are kept outside the database, the card says so
+            st.sessions = res.sessions === undefined ? [] : res.sessions;
             if (res.ended) toast(t('session_ended'));
             overview();
           }).catch(function () { b.disabled = false; });
-        });
+        };
+        b.addEventListener('click', function () { b.dataset.sessionOthers ? stepUp(end) : end(); });
       });
       app.querySelectorAll('[data-device], [data-device-others]').forEach(function (b) {
         b.addEventListener('click', function () {

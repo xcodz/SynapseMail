@@ -571,7 +571,11 @@ class synapse_core extends rcube_plugin
         $rcmail = rcmail::get_instance();
         $db = $rcmail->get_dbh();
         $uid = $rcmail->user->ID;
-        $n = rcube_utils::get_input_string('_others', rcube_utils::INPUT_POST) === '1'
+        $others = rcube_utils::get_input_string('_others', rcube_utils::INPUT_POST) === '1';
+        if ($others) {
+            $this->require_stepup(); // a stolen session must not sign the owner out everywhere (A7)
+        }
+        $n = $others
             ? synapse_devices::end_sessions($db, $uid, session_id())
             : synapse_devices::end_session($db, $uid, rcube_utils::get_input_string('_id', rcube_utils::INPUT_POST), session_id());
         self::security_log("sessions: {$n} signed out by " . $rcmail->get_user_name(), 'device');
