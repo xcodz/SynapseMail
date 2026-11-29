@@ -188,6 +188,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 : flash('fail', 'Keys not changed: ' . $res['error'] . '.');
             back('security');
 
+        case 'update_journal_clear':
+            // the journal stops migrations and re-encryption: only after a fresh authenticator code (A3)
+            if (($err = admin_stepup($RC, $db, $admins, $A['id'])) !== true) {
+                flash('fail', $err);
+                back('updates');
+            }
+            if (demo()) {
+                flash('warn', 'Demo: nothing to clear.');
+                back('updates');
+            }
+            $intact = \synapse_update::installed_intact(INSTALL_PATH, synapse_core::VERSION);
+            if (!\synapse_update::clear_journal(INSTALL_PATH)) {
+                flash('fail', 'The unfinished update could not be cleared: an update is running, or db/' . basename(\synapse_update::JOURNAL) . ' cannot be removed.');
+                back('updates');
+            }
+            synapse_core::set_setting('update_interrupted', '');
+            audit('cleared the unfinished update (files of ' . synapse_core::VERSION . ($intact['ok'] ? ' complete' : ' not complete: ' . implode(', ', $intact['bad'])) . ')');
+            flash($intact['ok'] ? 'ok' : 'warn', $intact['ok'] ? 'The unfinished update was cleared. Every file of ' . synapse_core::VERSION . ' is in place; the database steps run now.'
+                : 'The unfinished update was cleared, but some files differ from ' . synapse_core::VERSION . ' (for example ' . implode(', ', $intact['bad']) . '). Extract the ' . synapse_core::VERSION . ' release zip over the install.');
+            back('updates');
+
         case 'cap_check':
             \synapse_capabilities::all($db, true);
             flash('ok', 'Server capabilities checked again.');
@@ -660,8 +681,13 @@ function finish_update($RC)
     $stop = json_decode((string) synapse_core::setting('update_interrupted'), true);
     if (is_array($stop)) {
         synapse_core::set_setting('update_interrupted', '');
+        if (!empty($stop['cleared'])) {
+            flash('warn', "The update to {$stop['to']} stopped half way and could not be undone ({$stop['error']}), but every file of {$stop['to']} is in place, so it was kept and its database steps run now.");
+
+            return;
+        }
         flash('fail', $stop['error']
-            ? "The update to {$stop['to']} stopped half way and could not be undone: {$stop['error']}. The install is mixed: extract the {$stop['to']} release zip over it in File Manager."
+            ? "The update to {$stop['to']} stopped half way and could not be undone: {$stop['error']}. The install is mixed: extract the {$stop['to']} release zip over it in File Manager, then clear the unfinished update in Updates."
             : "The update to {$stop['to']} stopped half way (for example a time limit). The previous files were put back ({$stop['restored']}). Try the update again, or extract the zip in File Manager.");
 
         return;
@@ -807,6 +833,10 @@ function health($RC, $db)
     $err = json_decode((string) synapse_core::setting('schema_error'), true);
     $c[] = $err ? ['fail', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST . ': ' . $err['error'] . ' (see logs/errors.log)', 'NO']
         : [$ver >= \synapse_schema::LATEST ? 'pass' : 'warn', 'Database schema', 'Version ' . $ver . ' of ' . \synapse_schema::LATEST, $ver >= \synapse_schema::LATEST ? 'OK' : 'CHECK'];
+    if (($job = \synapse_update::journal(INSTALL_PATH)) !== null) {
+        $c[] = ['fail', 'Unfinished update', 'An update' . (!empty($job['to']) ? ' to ' . $job['to'] : '') . ' stopped half way' . (!empty($job['error']) ? ': ' . $job['error'] : '')
+            . '. Database updates wait until it is cleared in Updates.', 'NO'];
+    }
     $c[] = [$key ? 'warn' : 'pass', 'setup.key', $key ? 'Still holds an installer code: delete it in File Manager' : 'Removed or example only', $key ? 'CHECK' : 'OK'];
     foreach (['imap_host' => 'IMAP', 'smtp_host' => 'SMTP'] as $k => $label) {
         $c[] = probe($RC->config->get($k), $label);

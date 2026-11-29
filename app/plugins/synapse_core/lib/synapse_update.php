@@ -502,6 +502,89 @@ class synapse_update
         return $out;
     }
 
+    /** The update journal (for the admin panel), or null when there is none */
+    public static function journal($root)
+    {
+        $file = rtrim($root, '/') . '/' . self::JOURNAL;
+        if (!is_file($file)) {
+            return null;
+        }
+        $job = json_decode((string) @file_get_contents($file, false, null, 0, 65536), true);
+
+        return is_array($job) ? $job : [];
+    }
+
+    /**
+     * Removes the update journal (A3): only when no update holds its lock. True when it is gone.
+     */
+    public static function clear_journal($root)
+    {
+        $file = rtrim($root, '/') . '/' . self::JOURNAL;
+        if (!is_file($file)) {
+            return true;
+        }
+        if (!($jh = @fopen($file, 'r+'))) {
+            return false;
+        }
+        if (!flock($jh, LOCK_EX | LOCK_NB)) {
+            fclose($jh); // an update is writing files right now
+
+            return false;
+        }
+        ftruncate($jh, 0); // a process that opened it before the unlink finds it empty (A5)
+        $ok = @unlink($file);
+        flock($jh, LOCK_UN);
+        fclose($jh);
+
+        return $ok;
+    }
+
+    /**
+     * Whether the files of the install are exactly those of the signed release list it holds for $version (A3): the
+     * list's signature is valid, it is for $version, and every listed file is there with its SHA-256 (.htaccess files
+     * may carry the cPanel PHP handler block). Per-install files are not compared.
+     *
+     * @return array ok, checked (files compared), bad (the first 5 files missing or different)
+     */
+    public static function installed_intact($root, $version, $public_b64 = null)
+    {
+        $public_b64 = $public_b64 ?? self::accepted_keys();
+        $root = rtrim($root, '/') . '/';
+        $out = ['ok' => false, 'checked' => 0, 'bad' => []];
+        $json = @file_get_contents($root . self::PACKAGE_MANIFEST, false, null, 0, 4 * 1048576);
+        $sig = @file_get_contents($root . self::PACKAGE_SIG, false, null, 0, 1024);
+        $m = $json !== false && $sig !== false && self::signed($json, $sig, $public_b64) ? json_decode($json, true) : null;
+        if (!is_array($m) || ($m['product'] ?? '') !== 'SynapseMail' || (string) ($m['version'] ?? '') !== (string) $version || !is_array($m['files'] ?? null)) {
+            $out['bad'][] = self::PACKAGE_MANIFEST;
+
+            return $out;
+        }
+        $failed = 0;
+        foreach ($m['files'] as $path => $sha) {
+            $path = (string) $path;
+            if (!self::safe_path($path) || preg_match(self::KEEP, $path)) {
+                continue;
+            }
+            $out['checked']++;
+            $data = is_file($root . $path) ? @file_get_contents($root . $path) : false;
+            if ($data !== false && basename($path) === '.htaccess') {
+                $data = preg_replace('/\n*# php -- BEGIN cPanel-generated handler.*?# php -- END cPanel-generated handler[^\n]*\n?/s', "\n", $data);
+                $ok = hash_equals((string) $sha, hash('sha256', $data)) || hash_equals((string) $sha, hash('sha256', rtrim($data, "\n") . "\n"));
+            } else {
+                $ok = $data !== false && hash_equals((string) $sha, hash('sha256', $data));
+            }
+            if (!$ok) {
+                $failed++;
+                if (count($out['bad']) < 5) {
+                    $out['bad'][] = $path;
+                }
+            }
+        }
+        $out['ok'] = $failed === 0 && $out['checked'] > 0;
+
+        return $out;
+    }
+
     /**
      * Puts an install back as it was before an update, from the rollback copy: replaced and removed files are
      * written back (through a temporary file and a rename), files the update added are removed. Returns the number

@@ -456,7 +456,7 @@ function view_security($RC, $db)
         $k['kid'] === null
             ? '<p class="adm-hint">' . ($k['writable'] ? 'The key ring is created on the next page load.' : 'No key ring: PHP cannot update config/synapse.inc.php, so stored secrets keep the 3.5 format. Make the config folder writable for PHP.') . '</p>'
             : '<ul class="adm-facts"><li><b>' . h($k['kid']) . '</b> current key</li><li><b>' . $k['current'] . ' of ' . $k['total'] . '</b> stored secrets on it</li></ul>'
-                . form('rotate_keys', code_input('Authenticator code to confirm') . '<div class="adm-form-actions">' . button('Rotate keys', ['tone' => 'ghost', 'icon' => 'key-round', 'attrs' => ['data-confirm' => 'Create a new key and re-encrypt every stored secret with it? Devices are asked to trust this browser again.']]) . '</div>', 'adm-form'),
+                . form('rotate_keys', code_input('Authenticator code to confirm') . '<div class="adm-form-actions">' . button('Rotate keys', ['tone' => 'ghost', 'icon' => 'key-round', 'attrs' => ['data-confirm' => 'Create a new key and re-encrypt every stored secret with it? Trusted devices stay trusted.']]) . '</div>', 'adm-form'),
         badge($k['kid'] === null ? 'warn' : 'ok', $k['kid'] === null ? 'Not set' : 'Key ' . $k['kid']));
 
     return '<div class="adm-sections">' . $access . $otp . $sendas . $limits . $keys . $brand . '</div>';
@@ -552,6 +552,18 @@ function view_updates($RC, $A)
         . ($needs ? '<div class="adm-flash warn">' . icon('triangle-alert') . '<p>Installing from this page needs ' . h(implode(', ', $needs)) . '. You can still update by extracting the zip in File Manager.</p></div>' : '')
         . form('update_check', '<div class="adm-form-actions">' . button('Check now', ['tone' => 'ghost', 'icon' => 'refresh-cw']) . '</div>', 'adm-form'));
 
+    // an update that stopped half way and could not be undone: migrations wait until it is cleared (A3)
+    $journal = '';
+    if (($job = \synapse_update::journal(INSTALL_PATH)) !== null) {
+        $intact = \synapse_update::installed_intact(INSTALL_PATH, synapse_core::VERSION);
+        $journal = section('Unfinished update', 'An update' . (!empty($job['to']) ? ' to ' . h($job['to']) : '') . ' stopped half way' . (!empty($job['error']) ? ' and could not be undone: ' . h($job['error']) : '')
+            . '. While it is listed, database updates and key re-encryption wait. Extract the release zip of the version you want over the install in File Manager, then clear it here.',
+            '<p class="adm-hint">' . ($intact['ok'] ? 'Every file of ' . h(synapse_core::VERSION) . ' is in place.' : 'Files that differ from ' . h(synapse_core::VERSION) . ': ' . h(implode(', ', $intact['bad'])) . '.') . '</p>'
+            . form('update_journal_clear', code_input('Authenticator code to confirm') . '<div class="adm-form-actions">' . button('Clear unfinished update', ['tone' => 'ghost', 'icon' => 'eraser',
+                'attrs' => ['data-confirm' => 'Clear the unfinished update? Do this after extracting the release zip, so the install is complete.']]) . '</div>', 'adm-form'),
+            badge($intact['ok'] ? 'warn' : 'fail', $intact['ok'] ? 'Files complete' : 'Mixed'));
+    }
+
     $install = '';
     if ($newer) {
         $notes = trim((string) ($m['notes'] ?? ''));
@@ -583,7 +595,7 @@ function view_updates($RC, $A)
         $rows ? '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th scope="col" class="adm-num">Date (UTC)</th><th scope="col">Version</th><th scope="col">Source</th><th scope="col" class="adm-num">Files</th><th scope="col">Rollback copy</th></tr></thead><tbody>' . $rows . '</tbody></table></div>'
         : empty_state('history', 'No updates installed here yet', 'Updates installed from this page are listed here.'));
 
-    return '<div class="adm-sections">' . $current . $install . $upload . $server . $past . '</div>';
+    return '<div class="adm-sections">' . $current . $journal . $install . $upload . $server . $past . '</div>';
 }
 
 function view_logs($RC)

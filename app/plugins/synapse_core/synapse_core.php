@@ -1371,12 +1371,20 @@ class synapse_core extends rcube_plugin
         }
         $done = true;
         $res = synapse_update::recover(INSTALL_PATH, (int) self::setting('schema_version'));
+        // a journal that cannot be undone, while every file of the running version is in place (for example the
+        // admin extracted the release zip): nothing is mixed, so it is cleared and the database steps can run (A3)
+        if ($res !== null && $res['error'] !== null && $res['to'] === self::VERSION
+            && synapse_update::installed_intact(INSTALL_PATH, self::VERSION)['ok'] && synapse_update::clear_journal(INSTALL_PATH)) {
+            $res['cleared'] = true;
+            rcube::write_log('errors', self::log_safe("SynapseMail update to {$res['to']}: every file of {$res['to']} is in place, so the update journal was cleared ({$res['error']})"));
+        }
         if ($res !== null) {
             self::set_setting('update_finish', '');
             self::set_setting('update_interrupted', json_encode($res + ['time' => time()]));
             rcube::write_log('errors', self::log_safe("SynapseMail update to {$res['to']} was interrupted; {$res['restored']} files put back"
                 . ($res['error'] ? "; NOT fully undone: {$res['error']}" : '')));
-            self::event('admin', "update to {$res['to']} was interrupted" . ($res['error'] ? ' and could not be fully undone' : ' and undone') . " ({$res['restored']} files put back)", 0);
+            self::event('admin', "update to {$res['to']} was interrupted" . (!empty($res['cleared']) ? ', and its files were found complete'
+                : ($res['error'] ? ' and could not be fully undone' : ' and undone')) . " ({$res['restored']} files put back)", 0);
         }
 
         return $res;

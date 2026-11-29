@@ -233,6 +233,32 @@ $u1 = synapse_update::recover("$pkgdir/site", 5);
 $check(is_array($u1) && strpos((string) $u1['error'], 'database is already updated') !== false && file_get_contents("$pkgdir/site/old.txt") === 'fourth'
     && is_file("$pkgdir/site/" . synapse_update::JOURNAL) && synapse_update::recover("$pkgdir/site", 5) === null,
     'update journal: after migrations ran, the new files stay; the journal is kept and not retried at once');
+// A3: a stuck journal can be cleared when the files of the running version are complete, never while an update runs
+$in1 = synapse_update::installed_intact("$pkgdir/site", '9.12', $pub);
+$in2 = synapse_update::installed_intact("$pkgdir/site", '9.11', $pub);
+file_put_contents("$pkgdir/site/old.txt", 'changed');
+$in3 = synapse_update::installed_intact("$pkgdir/site", '9.12', $pub);
+file_put_contents("$pkgdir/site/old.txt", 'fourth');
+$ht = (string) file_get_contents("$pkgdir/site/.htaccess");
+file_put_contents("$pkgdir/site/.htaccess", rtrim($ht, "\n") . "\n\n# php -- BEGIN cPanel-generated handler, do not edit\nAddHandler x .php\n# php -- END cPanel-generated handler, do not edit\n");
+$in4 = synapse_update::installed_intact("$pkgdir/site", '9.12', $pub);
+file_put_contents("$pkgdir/site/.htaccess", $ht);
+$jf = "$pkgdir/site/" . synapse_update::JOURNAL;
+$held = fopen($jf, 'r+');
+flock($held, LOCK_EX);
+$busy = synapse_update::clear_journal("$pkgdir/site");
+flock($held, LOCK_UN);
+fclose($held);
+$job3 = synapse_update::journal("$pkgdir/site");
+$cleared = synapse_update::clear_journal("$pkgdir/site");
+$check($in1['ok'] && $in1['checked'] === 2 && !$in2['ok'] && !$in3['ok'] && $in3['bad'] === ['old.txt'] && $in4['ok']
+    && $busy === false && is_array($job3) && ($job3['to'] ?? '') === '9.12' && $cleared && !is_file($jf) && synapse_update::journal("$pkgdir/site") === null,
+    'update journal: the files of a version are checked against its signed list (cPanel handler allowed); a journal is cleared only when no update holds it');
+$core_a3 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$adm_a3 = (string) file_get_contents(__DIR__ . '/../admin/admin.php');
+$check(strpos($core_a3, "\$res['to'] === self::VERSION\n            && synapse_update::installed_intact(INSTALL_PATH, self::VERSION)['ok'] && synapse_update::clear_journal(INSTALL_PATH)") !== false
+    && strpos($adm_a3, "case 'update_journal_clear':\n            // the journal stops migrations and re-encryption: only after a fresh authenticator code (A3)\n            if ((\$err = admin_stepup(") !== false,
+    'update journal: cleared by itself only for complete files of the running version; the admin clear needs an authenticator code');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();
