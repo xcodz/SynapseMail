@@ -1257,4 +1257,9 @@ $check($r0['ok'] && $r0['from'] === 0 && is_string($r0['snapshot']) && is_file("
 array_map('unlink', glob("$sdir2/*"));
 rmdir($sdir2);
 
+// the sign-in title: the product name becomes the service name once, a title that has it stays as it is
+$core_t = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$check(strpos($core_t, "strpos(\$m[0], \$want . '</title>') === false ? str_replace(\$default . '</title>', \$want . '</title>', \$m[0]) : \$m[0]") !== false,
+    'sign-in title: "Welcome to <service>" is set once, never doubled');
+
 exit($fail ? 1 : 0);

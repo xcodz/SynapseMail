@@ -182,7 +182,8 @@ class synapse_core extends rcube_plugin
             $default = rcube::Q($rc->gettext(['name' => 'welcome', 'vars' => ['product' => (string) $rc->config->get('product_name')]]));
             $want = rcube::Q($rc->gettext(['name' => 'welcome', 'vars' => ['product' => self::service_name()]]));
             $args['content'] = preg_replace_callback('#<title>[^<]*</title>#', static function ($m) use ($default, $want) {
-                return str_replace($default, $want, $m[0]);
+                // only a title that still has the product name, never one that already has the service name
+                return strpos($m[0], $want . '</title>') === false ? str_replace($default . '</title>', $want . '</title>', $m[0]) : $m[0];
             }, $args['content'], 1);
         }
 
