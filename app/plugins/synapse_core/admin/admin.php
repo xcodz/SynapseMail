@@ -658,7 +658,8 @@ function install_package($RC, $file, $how)
     $pkg = synapse_update::open($file, $from);
     $rollback = INSTALL_PATH . 'db/rollback-v' . $from . '-' . gmdate('Ymd-His') . '.zip';
     $schema_before = (int) synapse_core::setting('schema_version');
-    $res = synapse_update::apply($pkg, INSTALL_PATH, $rollback, null, ['schema_before' => $schema_before]);
+    $rc_before = synapse_core::roundcube_schema(); // Roundcube's own database version (A4)
+    $res = synapse_update::apply($pkg, INSTALL_PATH, $rollback, null, ['schema_before' => $schema_before, 'rc_schema_before' => $rc_before]);
     $pkg['zip']->close();
     $old = glob(INSTALL_PATH . 'db/rollback-v*.zip') ?: [];
     usort($old, static function ($a, $b) { return filemtime($b) <=> filemtime($a); });
@@ -667,7 +668,7 @@ function install_package($RC, $file, $how)
     }
     synapse_core::set_setting('update_finish', json_encode(['from' => $from, 'to' => $pkg['version'], 'how' => $how, 'time' => time(),
         'changed' => $res['changed'], 'added' => $res['added'], 'removed' => $res['removed'], 'rollback' => $res['rollback'] ? basename($res['rollback']) : null,
-        'schema_before' => $schema_before]));
+        'schema_before' => $schema_before, 'rc_schema_before' => $rc_before]));
     audit("installed the files of SynapseMail {$pkg['version']} $how ({$res['changed']} changed, {$res['added']} added, {$res['removed']} removed)");
 }
 
@@ -727,8 +728,10 @@ function finish_update($RC)
 
         return;
     }
-    // the database already moved on for the new version: the previous files must not run on it (review U1)
-    if ((int) synapse_core::setting('schema_version') > (int) ($job['schema_before'] ?? PHP_INT_MAX)) {
+    // the database already moved on for the new version: the previous files must not run on it (review U1); Roundcube's
+    // own tables count too (A4)
+    if ((int) synapse_core::setting('schema_version') > (int) ($job['schema_before'] ?? PHP_INT_MAX)
+        || (isset($job['rc_schema_before']) && (int) synapse_core::roundcube_schema() > (int) $job['rc_schema_before'])) {
         synapse_core::set_setting('update_finish', json_encode($job)); // tried again on the next panel page
         audit("update to {$job['to']} not finished: {$error}; the database is already updated, so the new files stay");
         rcube::write_log('errors', synapse_core::log_safe("SynapseMail update to {$job['to']} not finished: {$error}"));

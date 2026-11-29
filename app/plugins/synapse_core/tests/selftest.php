@@ -260,6 +260,17 @@ $check(strpos($core_a3, "\$res['to'] === self::VERSION\n            && synapse_u
     && strpos($adm_a3, "case 'update_journal_clear':\n            // the journal stops migrations and re-encryption: only after a fresh authenticator code (A3)\n            if ((\$err = admin_stepup(") !== false,
     'update journal: cleared by itself only for complete files of the running version; the admin clear needs an authenticator code');
 @unlink("$pkgdir/site/" . synapse_update::JOURNAL);
+// A4: Roundcube's own tables count for the rollback guard; its schema step waits for a journal and takes the lock
+file_put_contents("$pkgdir/site/" . synapse_update::JOURNAL, json_encode(['rollback' => 'rollback-v9.9-20260102-000000.zip', 'to' => '9.12', 'started' => time(),
+    'schema_before' => 5, 'rc_schema_before' => 2025111800]));
+$a4 = synapse_update::recover("$pkgdir/site", 5, 2026010100);
+$rcs = substr($core_a3, strpos($core_a3, 'public static function ensure_roundcube_schema()'), 2400);
+$check(is_array($a4) && strpos((string) $a4['error'], 'database is already updated') !== false && file_get_contents("$pkgdir/site/old.txt") === 'fourth'
+    && strpos($rcs, 'if (is_file(INSTALL_PATH . synapse_update::JOURNAL)) {') !== false && strpos($rcs, "/synapse-schema.lock', 'c');") !== false
+    && strpos($rcs, 'flock($lock, LOCK_EX | LOCK_NB)') !== false && strpos($adm_a3, "'rc_schema_before' => \$rc_before") !== false
+    && strpos($adm_a3, "(int) synapse_core::roundcube_schema() > (int) \$job['rc_schema_before']") !== false,
+    'update journal: no rollback once Roundcube\'s tables moved on; Roundcube\'s schema step waits for an update and runs once at a time');
+@unlink("$pkgdir/site/" . synapse_update::JOURNAL);
 // U2 (review): a file that cannot be written back is counted, never reported as put back
 $rbz = new ZipArchive();
 $rbz->open("$pkgdir/u2.zip", ZipArchive::CREATE | ZipArchive::OVERWRITE);

@@ -1370,7 +1370,7 @@ class synapse_core extends rcube_plugin
             return null;
         }
         $done = true;
-        $res = synapse_update::recover(INSTALL_PATH, (int) self::setting('schema_version'));
+        $res = synapse_update::recover(INSTALL_PATH, (int) self::setting('schema_version'), self::roundcube_schema());
         // a journal that cannot be undone, while every file of the running version is in place (for example the
         // admin extracted the release zip): nothing is mixed, so it is cleared and the database steps can run (A3)
         if ($res !== null && $res['error'] !== null && $res['to'] === self::VERSION
@@ -1402,24 +1402,58 @@ class synapse_core extends rcube_plugin
             return null;
         }
         $done = true;
+        if (is_file(INSTALL_PATH . synapse_update::JOURNAL)) {
+            return null; // as for SynapseMail's migrations: not while files are being replaced (A4)
+        }
         $err = json_decode((string) self::setting('roundcube_schema_error'), true);
         if (is_array($err) && (int) ($err['time'] ?? 0) > time() - 300) {
             return false;
         }
-        try {
-            $ok = (bool) \rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true]);
-        } catch (\Throwable $e) {
-            $ok = false;
+        // one request at a time (the lock SynapseMail's migrations use); a request that finds it busy goes on
+        $dir = rcube::get_instance()->config->get('temp_dir') ?: INSTALL_PATH . 'temp';
+        $lock = @fopen(rtrim($dir, '/') . '/synapse-schema.lock', 'c');
+        if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
+            fclose($lock);
+
+            return null;
         }
-        if ($ok) {
-            self::set_setting('roundcube_version', RCMAIL_VERSION);
-            self::set_setting('roundcube_schema_error', '');
-        } else {
-            self::set_setting('roundcube_schema_error', json_encode(['time' => time(), 'version' => RCMAIL_VERSION]));
-            rcube::write_log('errors', 'SynapseMail: the Roundcube database update for ' . RCMAIL_VERSION . ' did not finish');
+        try {
+            self::$settings = null; // another request may have finished it while this one started
+            if (self::setting('roundcube_version') === RCMAIL_VERSION) {
+                return null;
+            }
+            try {
+                $ok = (bool) \rcmail_utils::db_update(INSTALL_PATH . 'SQL', 'roundcube', null, ['quiet' => true]);
+            } catch (\Throwable $e) {
+                $ok = false;
+            }
+            if ($ok) {
+                self::set_setting('roundcube_version', RCMAIL_VERSION);
+                self::set_setting('roundcube_schema_error', '');
+            } else {
+                self::set_setting('roundcube_schema_error', json_encode(['time' => time(), 'version' => RCMAIL_VERSION]));
+                rcube::write_log('errors', 'SynapseMail: the Roundcube database update for ' . RCMAIL_VERSION . ' did not finish');
+            }
+        } finally {
+            if ($lock) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
         }
 
         return $ok;
+    }
+
+    /** Roundcube's database schema version (system table), or null when it cannot be read */
+    public static function roundcube_schema()
+    {
+        try {
+            $v = \rcmail_utils::db_version('roundcube');
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $v !== null && $v !== '' ? (int) $v : null;
     }
 
     /** @var array|null synapse_settings rows of this request (loaded on first use) */

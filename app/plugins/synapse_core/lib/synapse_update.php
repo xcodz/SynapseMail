@@ -444,7 +444,7 @@ class synapse_update
      * previous files are put back from the rollback copy it names. Returns what was done, or null when there was
      * nothing to recover (or an update is still running).
      */
-    public static function recover($root, $schema_now = null)
+    public static function recover($root, $schema_now = null, $rc_schema_now = null)
     {
         $root = rtrim($root, '/') . '/';
         $file = $root . self::JOURNAL;
@@ -472,8 +472,10 @@ class synapse_update
         if (!preg_match('/^rollback-v[0-9.]+-\d{8}-\d{6}\.zip$/', $zip) || !is_file($root . 'db/' . $zip)
             || (isset($job['sha256']) && !hash_equals((string) $job['sha256'], (string) hash_file('sha256', $root . 'db/' . $zip)))) {
             $out['error'] = 'the update journal names no valid rollback copy';
-        } elseif ($schema_now !== null && isset($job['schema_before']) && (int) $schema_now > (int) $job['schema_before']) {
-            // the database was already updated for the new version: old files on it would be wrong (U1)
+        } elseif (($schema_now !== null && isset($job['schema_before']) && (int) $schema_now > (int) $job['schema_before'])
+            || ($rc_schema_now !== null && isset($job['rc_schema_before']) && (int) $rc_schema_now > (int) $job['rc_schema_before'])) {
+            // the database (SynapseMail's or Roundcube's tables) was already updated for the new version: old files on
+            // it would be wrong (U1, A4)
             $out['error'] = 'the database is already updated, so the previous files cannot be put back';
         } else {
             try {
