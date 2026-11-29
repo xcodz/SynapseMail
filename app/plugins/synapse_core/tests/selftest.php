@@ -1021,8 +1021,10 @@ $check($rm['ok'] && $rm['to'] >= 4 && $left === ['2fa_policy'] && synapse_cache:
     'cache: migration 4 moves lookups out of the settings and keeps the real settings');
 synapse_cache::set($cdb, 'old', 'x', -10);
 synapse_cache::set($cdb, 'new', 'y', 60);
-$check(synapse_cache::get($cdb, 'old') === null && synapse_cache::get($cdb, 'new') === 'y' && synapse_cache::purge($cdb) >= 1
-    && $cdb->fetch_assoc($cdb->query("SELECT COUNT(*) AS n FROM synapse_cache WHERE k = 'old'"))['n'] == 0,
+// (set() itself purges now and then, so the count purge() returns is not checked, only that the row is gone)
+$check(synapse_cache::get($cdb, 'old') === null && synapse_cache::get($cdb, 'new') === 'y' && synapse_cache::purge($cdb) >= 0
+    && $cdb->fetch_assoc($cdb->query("SELECT COUNT(*) AS n FROM synapse_cache WHERE k = 'old'"))['n'] == 0
+    && synapse_cache::get($cdb, 'new') === 'y',
     'cache: expired rows are not returned and are removed');
 array_map('unlink', glob("$cdir/*"));
 rmdir($cdir);
