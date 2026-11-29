@@ -7,8 +7,9 @@
 #   dist/SynapseMail_v<V>.zip                      the portable (full tree) package
 #   dist/repo/ and dist/repo.zip                   upload to https://repo.synapsecyber.io/synapsemail/
 #     releases/SynapseMail_v<V>.zip(.sha256)  SHA256SUMS  index.html  .htaccess
-#   dist/SynapseMail_v<V>.sbom.json                CycloneDX software bill of materials (tools/sbom.php)
 #     release.json + release.json.sig              signed with the release key
+#   dist/SynapseMail_v<V>.sbom.json                CycloneDX software bill of materials (tools/sbom.php), attached to the
+#                                                  GitHub release next to the zip
 #
 # How a package is made (each step must pass before the next; nothing is signed before every check passed):
 #   1. source: a clean snapshot of the commit (git archive into a temporary folder), never the working folder.
@@ -128,3 +129,4 @@ cp -Rp "$REPO" "$DIST/repo"
 "$PHP" "$RL_CHECK" zip "$REPO" "$DIST/repo.zip" "$RL_TIME" >/dev/null
 echo "$DIST/repo.zip: sha256 $("$PHP" "$RL_CHECK" sha256 "$DIST/repo.zip")"
 echo "done: $DIST/$ZIPNAME, $DIST/repo/ and $DIST/repo.zip (upload into https://repo.synapsecyber.io/synapsemail/)"
+echo "      $DIST/${ZIPNAME%.zip}.sbom.json (attach to the GitHub release with the zip)"

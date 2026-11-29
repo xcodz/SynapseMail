@@ -140,6 +140,7 @@ container updates the database schema when a new version needs it. The image fil
 | `db/` | `synapsemail.db` (users, settings, admin account, 2FA) |
 | `logs/` | SynapseMail logs (also in **Admin › Logs**) |
 | `temp/` | temporary files (sessions are in the database) |
+| `plugins/` | optional extra Roundcube plugins, linked into the app on start (kept owned by root, not writable by the web server) |
 
 Back up with **Admin › Backup** (an encrypted file of the database and settings), or copy the volume while the
 container is stopped:

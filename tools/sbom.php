@@ -48,16 +48,23 @@ $head = static function ($file, $re) use ($root) {
 };
 $add('lucide', $head('app/skins/synapse/vendor/lucide.min.js', '/lucide v([0-9.]+)/'), 'ISC');
 $add('animejs', $head('app/skins/synapse/vendor/anime.min.js', '/v([0-9]+\.[0-9]+\.[0-9]+)/'), 'MIT');
-$add('qrcode-generator', $head('app/skins/synapse/vendor/qrcode.js', '/version ([0-9.]+)/i'), 'MIT');
+// the vendored qrcode.js has no version in its header; its licence file names it
+$add('qrcode-generator', $head('app/skins/synapse/vendor/licenses/qrcode-generator-MIT.txt', '/JavaScript ([0-9.]+) \(qrcode-generator\)/'), 'MIT');
+// the fonts are Fontsource's packaged subsets; fonts.css names the Fontsource release they came from
+$fontsource = $head('app/skins/synapse/vendor/fonts.css', '/Fontsource ([0-9.]+)/');
 foreach (['Inter', 'IBM Plex Mono', 'Barlow Condensed'] as $font) {
-    $add($font, '', 'OFL-1.1', 'file', 'font');
+    $add($font, $fontsource !== '' ? 'fontsource-' . $fontsource : '', 'OFL-1.1', 'file', 'font');
 }
 usort($components, static function ($a, $b) { return strcmp($a['bom-ref'], $b['bom-ref']); });
 
+// a name-based (version 5 style) UUID from the release version: 8-4-4-4-12, with the version and variant bits set
+$h = hash('sha256', 'synapsemail-sbom|' . $version);
+$uuid = substr($h, 0, 8) . '-' . substr($h, 8, 4) . '-5' . substr($h, 13, 3) . '-' . dechex((hexdec($h[16]) & 0x3) | 0x8) . substr($h, 17, 3)
+    . '-' . substr($h, 20, 12);
 $bom = [
     'bomFormat' => 'CycloneDX',
     'specVersion' => '1.5',
-    'serialNumber' => 'urn:uuid:' . vsprintf('%s%s-%s-5%s-%s-%s%s%s', str_split(substr(hash('sha256', 'synapsemail-sbom|' . $version), 0, 32), 4)),
+    'serialNumber' => 'urn:uuid:' . $uuid,
     'version' => 1,
     'metadata' => [
         'component' => ['type' => 'application', 'name' => 'SynapseMail', 'version' => $version, 'bom-ref' => 'synapsemail@' . $version,

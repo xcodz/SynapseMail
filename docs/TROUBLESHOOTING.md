@@ -18,8 +18,10 @@ Open "How to fix on <panel>" under the check. If the panel shown at the top is w
 Reload the installer after the fix.
 
 **"Installer locked"**
-SynapseMail is already installed. To run the installer again, remove `config/installed.lock` and
-`config/synapse.inc.php`. This resets the mail server settings and the admin account; mail stays on the mail server.
+SynapseMail is already installed. To run the installer again, delete `config/installed.lock` and rename
+`config/synapse.inc.php` to `config/synapse.inc.php.keep`. The installer reuses the keys in the `.keep` file, so
+two-factor codes and stored mailbox passwords keep working; the mail server settings and the admin account are set up
+again, and mail stays on the mail server. Deleting `synapse.inc.php` instead loses those keys.
 
 ## nginx
 

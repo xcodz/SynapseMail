@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "SynapseMail version, for example 3.5.4 (its GitHub release must have the zip)"
+        description: "SynapseMail version, 3.6.0 or newer, for example 3.6.0 (its GitHub release must have the zip)"
         required: true
       latest:
         description: "Also tag it as latest"

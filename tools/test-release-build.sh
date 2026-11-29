@@ -136,8 +136,8 @@ if release env; then
   [[ ! -e $T/unz/plugins/synapse_demo && $(grep -v '^#' "$T/unz/setup.key" | grep .) == SM-XXXX-XXXX-XXXX ]] && ok "no demo plugin, setup.key is the placeholder" || no "package content"
   [[ -f $DIST/repo/release.json.sig && -f $DIST/repo.zip ]] && ok "repo folder and release.json signed" || no "repo folder"
   [[ $(unzip -Z1 "$Z") == $(unzip -Z1 "$Z" | sort) ]] && ok "zip entries are sorted" || no "zip entries are not sorted"
-  "$PHP" -r '$b = json_decode((string) @file_get_contents($argv[1]), true); exit(($b["bomFormat"] ?? "") === "CycloneDX" && count($b["components"] ?? []) >= 30 ? 0 : 1);' "${Z%.zip}.sbom.json" \
-    && ok "SBOM written next to the zip (CycloneDX, every component)" || no "SBOM missing or incomplete"
+  "$PHP" -r '$b = json_decode((string) @file_get_contents($argv[1]), true); $v = array_column($b["components"] ?? [], "version"); exit(($b["bomFormat"] ?? "") === "CycloneDX" && count($b["components"] ?? []) >= 30 && !in_array("unknown", $v, true) && preg_match("/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\$/", (string) ($b["serialNumber"] ?? "")) ? 0 : 1);' "${Z%.zip}.sbom.json" \
+    && ok "SBOM written next to the zip (CycloneDX, a valid serial number, every component with a version)" || no "SBOM missing, incomplete or with an invalid serial number"
   "$PHP" -r '$m = json_decode(file_get_contents($argv[1]."/SYNAPSEMAIL-RELEASE.json"), true); $r = json_decode(file_get_contents($argv[2]), true); exit(($m["type"] ?? "") === "synapsemail-package" && ($r["type"] ?? "") === "synapsemail-release" && !empty($r["expires"]) ? 0 : 1);' "$T/unz" "$DIST/repo/release.json" \
     && ok "signed lists name their type; release.json has an expiry" || no "signed lists without type or expiry"
   H1=$("$PHP" "$R/tools/release-check.php" sha256 "$Z"); R1=$("$PHP" "$R/tools/release-check.php" sha256 "$DIST/repo.zip")

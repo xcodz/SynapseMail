@@ -66,7 +66,7 @@ $https_direct = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 if (is_file($LOCK_FILE) || is_file($CFG_FILE)) {
     purge_setup_sessions($ROOT . 'temp', 0);
     http_response_code(403);
-    page('Installer locked', '<div class="setup-note"><b>SynapseMail is already installed.</b><p>The installer is locked permanently. To run it again, remove <code>config/installed.lock</code> and <code>config/synapse.inc.php</code> in your file manager (this resets the mail server settings and the admin account; mailbox data stays on the mail server).</p></div><a class="access-button setup-link" href="./"><span>OPEN SYNAPSEMAIL</span><b aria-hidden="true"></b></a>', null, true);
+    page('Installer locked', '<div class="setup-note"><b>SynapseMail is already installed.</b><p>The installer is locked permanently. To run it again, delete <code>config/installed.lock</code> and rename <code>config/synapse.inc.php</code> to <code>config/synapse.inc.php.keep</code> in your file manager. The keys in the .keep file are reused, so two-factor codes and stored mailbox passwords keep working; the mail server settings and the admin account are set up again, and mailbox data stays on the mail server.</p></div><a class="access-button setup-link" href="./"><span>OPEN SYNAPSEMAIL</span><b aria-hidden="true"></b></a>', null, true);
     exit;
 }
 

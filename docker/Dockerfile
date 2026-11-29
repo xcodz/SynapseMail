@@ -1,5 +1,5 @@
 # SynapseMail container image (Apache + PHP 8.3), built from the signed release zip on GitHub Releases.
-#   docker build --build-arg SYNAPSEMAIL_VERSION=3.5.4 -t synapsemail docker/
+#   docker build --build-arg SYNAPSEMAIL_VERSION=3.6.0 -t synapsemail docker/   (3.6.0 or newer: older zips have no typed manifest)
 # The zip is checked against the SynapseCyber release key (SYNAPSEMAIL-RELEASE.sig) and its entry list against the
 # signed list before it is unpacked, then every file against the signed list before it goes into the image. Data lives in /data (config, database, logs, temp).
 # Copyright (c) 2026 SynapseCyber.io. Licensed under CC BY-NC-ND 4.0.

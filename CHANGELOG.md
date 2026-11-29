@@ -12,8 +12,8 @@
 - **Safer updates.** Updates from the admin panel finish only when the database is up to date, are undone
   automatically when they fail or stop half way, and remove files a release no longer has. The release list has an
   expiry, and a list older than one already seen is refused.
-- **Reinstall without losing secrets.** Rename config/synapse.inc.php to synapse.inc.php.keep before running the
-  installer again, and two-factor codes and stored passwords keep working.
+- **Reinstall without losing secrets.** Delete config/installed.lock and rename config/synapse.inc.php to
+  synapse.inc.php.keep before running the installer again, and two-factor codes and stored passwords keep working.
 - **For admins.** Server capabilities on the Overview page; optional scheduled tasks (cron); extra Roundcube plugins
   that updates keep; security events in a bounded table; database updates also run after a manual update; MySQL and
   PostgreSQL are supported for the SynapseMail tables.

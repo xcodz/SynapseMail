@@ -29,9 +29,10 @@ Upgrading from v2.16 or older
   created, so users have to sign in again once.
 
 Run the installer again
-  It is locked after a successful install. Delete config/installed.lock and
-  config/synapse.inc.php in File Manager to run it again (mailbox data on the mail server is
-  never touched; SynapseMail settings in db/ are kept).
+  It is locked after a successful install. In File Manager, delete config/installed.lock and
+  rename config/synapse.inc.php to config/synapse.inc.php.keep, then run it again. The keys in
+  the .keep file are reused, so 2FA and stored mailbox passwords keep working (mailbox data on
+  the mail server is never touched; SynapseMail settings in db/ are kept).
 
 Requirements: PHP 8.1+ with pdo_sqlite, intl, mbstring, openssl, dom, xml, json, session, ctype and filter
 (standard on cPanel); sodium and zip for updates from the admin panel; fileinfo and gd recommended.

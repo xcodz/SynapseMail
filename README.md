@@ -51,8 +51,8 @@ Sample data only. No mail server is connected and nothing is sent.
   all.
 - 🔄 **Safer updates.** Updates from the admin panel finish only when the database is up to date, undo themselves
   when something fails or stops half way, and remove files a release no longer has.
-- ♻️ **Reinstall without losing secrets.** Rename `config/synapse.inc.php` to `synapse.inc.php.keep` before running
-  the installer again.
+- ♻️ **Reinstall without losing secrets.** Delete `config/installed.lock` and rename `config/synapse.inc.php` to
+  `synapse.inc.php.keep` before running the installer again.
 - 🧰 **For admins.** Server capabilities on the Overview page, optional scheduled tasks (cron), extra Roundcube
   plugins that updates keep, and MySQL or PostgreSQL support for the SynapseMail tables.
 - 🖼️ **Lumen** switches styles faster and takes your own background pictures.
