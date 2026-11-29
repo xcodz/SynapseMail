@@ -24,6 +24,10 @@ Only the latest 3.x release receives fixes. New versions are published on GitHub
     Admin > Security), each bound to its owner. Recovery codes are stored as bcrypt hashes. A TOTP code is
     accepted only once.
   - PIN and 2FA protect webmail access only. IMAP/SMTP clients are not affected.
+- **Signed releases:** updates, the release list and the Docker build accept only files signed with the
+  SynapseCyber release key. The release list names its type and an expiry, and an install refuses a list older than
+  one it has already seen. When the signing key changes, both keys are accepted for at least one release, so installs
+  that update in between keep working.
 - **Rate limits:** sign-in, passcode, 2FA, password change and admin sign-in, per account and per IP. Counters
   are stored as hashes, never as plain addresses or IPs.
 - **Password change:** cPanel UAPI over HTTPS on port 2096 with certificate verification, signed in as the

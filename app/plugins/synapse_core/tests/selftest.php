@@ -128,6 +128,11 @@ $sig = base64_encode(sodium_crypto_sign_detached($man, sodium_crypto_sign_secret
 $check(synapse_update::verify($man, $sig, $pub)['version'] === '9.1', 'signed manifest accepted');
 $check(synapse_update::verify(str_replace('9.1', '9.2', $man), $sig, $pub) === null, 'altered manifest refused');
 $check(synapse_update::verify($man, $sig, synapse_update::PUBLIC_KEY) === null, 'manifest signed by another key refused');
+$otherpub = base64_encode(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+$check(synapse_update::verify($man, $sig, [$otherpub, $pub])['version'] === '9.1' && synapse_update::verify($man, $sig, [$otherpub]) === null
+    && synapse_update::accepted_keys()[0] === synapse_update::PUBLIC_KEY
+    && strpos((string) @file_get_contents(__DIR__ . '/../../../../docker/verify-release.php') ?: 'const PUBLIC_KEYS_EXTRA', 'const PUBLIC_KEYS_EXTRA') !== false,
+    'release keys: a signature by any accepted key is valid during a key change; the signing key comes first');
 $check(!empty(synapse_update::check('file:///etc/passwd', '1.0')['error']), 'non-web update URL refused');
 $check(!empty(synapse_update::check('http://example.com/release.json', '1.0')['error']), 'http update URL refused');
 $check(synapse_update::verify(str_replace('https:', 'http:', $man), base64_encode(sodium_crypto_sign_detached(str_replace('https:', 'http:', $man), sodium_crypto_sign_secretkey($kp))), $pub) === null, 'signed manifest with an http download refused');

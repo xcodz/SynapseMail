@@ -19,8 +19,11 @@
  */
 class synapse_update
 {
-    // release signing public key; the private key never leaves the release machine
+    // release signing public key; the private key never leaves the release machine. The build signs with this one.
     public const PUBLIC_KEY = 'xOVkjBQXNYQw8ER4+vako4ed+cDYrj0LJPYfMqaTyxM=';
+    // further keys accepted while the signing key changes (CORE-009): during the change both keys are listed for at
+    // least one release, so installs that update in between accept releases signed with either
+    public const PUBLIC_KEYS_EXTRA = [];
     public const PACKAGE_MANIFEST = 'SYNAPSEMAIL-RELEASE.json';
     public const PACKAGE_SIG = 'SYNAPSEMAIL-RELEASE.sig';
     public const MAX_ZIP = 64 * 1048576;
@@ -55,7 +58,7 @@ class synapse_update
             return ['error' => 'Could not reach the update server.'];
         }
 
-        return self::judge(self::verify($json, $sig, self::PUBLIC_KEY), $current, $seen);
+        return self::judge(self::verify($json, $sig, self::accepted_keys()), $current, $seen);
     }
 
     /** The answer of check() for a verified manifest (null: not valid) */
@@ -95,13 +98,27 @@ class synapse_update
         return $m;
     }
 
+    /** @return string[] every release key this version accepts, the signing key first */
+    public static function accepted_keys()
+    {
+        return array_values(array_unique(array_merge([self::PUBLIC_KEY], self::PUBLIC_KEYS_EXTRA)));
+    }
+
+    /** @param string|string[] $public_b64 one key, or several of which any may have signed */
     private static function signed($data, $sig_b64, $public_b64)
     {
         $sig = base64_decode(trim((string) $sig_b64), true);
-        $pub = base64_decode((string) $public_b64, true);
+        if ($sig === false || strlen($sig) !== SODIUM_CRYPTO_SIGN_BYTES) {
+            return false;
+        }
+        foreach ((array) $public_b64 as $key) {
+            $pub = base64_decode((string) $key, true);
+            if (strlen((string) $pub) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES && sodium_crypto_sign_verify_detached($sig, (string) $data, (string) $pub)) {
+                return true;
+            }
+        }
 
-        return $sig !== false && strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES && strlen((string) $pub) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
-            && sodium_crypto_sign_verify_detached($sig, (string) $data, (string) $pub);
+        return false;
     }
 
     /** Small GET with certificate checks; https only, and redirects are followed here so none can lead to http */
@@ -166,8 +183,9 @@ class synapse_update
      *
      * @return array ['zip' => ZipArchive, 'version' => string, 'files' => [path => sha256], 'notes' => string]
      */
-    public static function open($file, $current, $public_b64 = self::PUBLIC_KEY)
+    public static function open($file, $current, $public_b64 = null)
     {
+        $public_b64 = $public_b64 ?? self::accepted_keys();
         if (!class_exists('ZipArchive')) {
             throw new RuntimeException('The PHP zip extension is missing: install updates by extracting the zip in File Manager.');
         }
@@ -241,7 +259,7 @@ class synapse_update
      *
      * @return array ['changed' => n, 'added' => n, 'removed' => n, 'rollback' => path]
      */
-    public static function apply(array $pkg, $root, $rollback_zip, $public_b64 = self::PUBLIC_KEY)
+    public static function apply(array $pkg, $root, $rollback_zip, $public_b64 = null)
     {
         $root = rtrim($root, '/') . '/';
         $zip = $pkg['zip'];
@@ -386,8 +404,9 @@ class synapse_update
      * list in $root with a valid signature, only files unchanged since (same SHA-256), never per-install files and
      * never anything under config/, db/, logs/ or temp/.
      */
-    public static function dropped($root, array $new_files, $public_b64 = self::PUBLIC_KEY)
+    public static function dropped($root, array $new_files, $public_b64 = null)
     {
+        $public_b64 = $public_b64 ?? self::accepted_keys();
         $root = rtrim($root, '/') . '/';
         $json = @file_get_contents($root . self::PACKAGE_MANIFEST, false, null, 0, 4 * 1048576);
         $sig = @file_get_contents($root . self::PACKAGE_SIG, false, null, 0, 1024);

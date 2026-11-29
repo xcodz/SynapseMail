@@ -15,8 +15,21 @@
 // files with the signed SHA-256 (no extra files, no links).
 // usage: php verify-release.php <folder> <version>
 
-// SynapseCyber release key (the same key as synapse_update::PUBLIC_KEY)
+// SynapseCyber release key (the same key as synapse_update::PUBLIC_KEY), plus the keys also accepted while the
+// signing key changes (synapse_update::PUBLIC_KEYS_EXTRA)
 const PUBLIC_KEY = 'xOVkjBQXNYQw8ER4+vako4ed+cDYrj0LJPYfMqaTyxM=';
+const PUBLIC_KEYS_EXTRA = [];
+
+function signed_by_release_key($sig, $data)
+{
+    foreach (array_merge([PUBLIC_KEY], PUBLIC_KEYS_EXTRA) as $key) {
+        if (sodium_crypto_sign_verify_detached($sig, $data, base64_decode($key))) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 function fail($msg)
 {
@@ -45,7 +58,7 @@ if ($before) {
 if ($json === false || $sig === false || strlen($sig) !== SODIUM_CRYPTO_SIGN_BYTES) {
     fail('release manifest or signature missing');
 }
-if (!sodium_crypto_sign_verify_detached($sig, $json, base64_decode(PUBLIC_KEY))) {
+if (!signed_by_release_key($sig, $json)) {
     fail('the signature of SYNAPSEMAIL-RELEASE.json is not valid');
 }
 $m = json_decode($json, true);
