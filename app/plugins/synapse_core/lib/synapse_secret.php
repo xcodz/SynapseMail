@@ -18,8 +18,9 @@
  * passwords, so a database copy alone does not reveal them.
  *
  * - sm2:<kid>:<data> (3.6): a key from the install's key ring ($config['synapse_keys'], one id is current), and the
- *   owner of the value (for example "inbox:<user id>") as associated data, so a value moved to another row or user
- *   does not open. seal() and open().
+ *   owner of the value (for example "inbox:<user id>") as associated data, so a value moved to another user or
+ *   another kind of secret does not open. The binding is per user and kind, not per row: a value moved between two
+ *   rows of the same user and kind (two inbox passwords) still opens. seal() and open().
  * - sm1:<data> (3.5): a key derived from des_key, which Roundcube also uses. Still read by open(), written only
  *   while an install has no key ring (config not writable). encrypt() and decrypt().
  * - purpose_key(): separate keys for device cookies, Send As codes and session ids. They come from the install's
