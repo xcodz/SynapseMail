@@ -109,10 +109,20 @@ class synapse_schema
     public static function ddl($db, $name)
     {
         $sql = sprintf(self::TABLES[$name], $db->table_name($name, true));
+        // Roundcube's users table, with the install's table prefix
+        $sql = str_replace('REFERENCES `users`', 'REFERENCES ' . $db->table_name('users', true), $sql);
         switch ($db->db_provider ?? 'sqlite') {
             case 'mysql':
                 $sql = str_replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY', $sql);
                 $sql = preg_replace("/\btext NOT NULL DEFAULT ''/i", 'text NOT NULL', $sql);
+                // MySQL ignores a REFERENCES on the column itself: a table-level FOREIGN KEY, on the same unsigned type
+                // as Roundcube's users.user_id, so deleting a user deletes its rows here too (review DB1)
+                if (preg_match('/`user_id` integer NOT NULL (REFERENCES [^,)]+\(`user_id`\) ON DELETE CASCADE)/', $sql, $fk)) {
+                    $sql = str_replace($fk[0], '`user_id` int UNSIGNED NOT NULL', $sql);
+                    $sql = preg_replace('/\)$/', ', FOREIGN KEY (`user_id`) ' . $fk[1] . ')', $sql);
+                }
+                // text holds 64 KB on MySQL; mediumtext as on the other databases' text
+                $sql = preg_replace('/`(\w+)` text NOT NULL/i', '`$1` mediumtext NOT NULL', $sql);
 
                 return $sql . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
             case 'postgres':

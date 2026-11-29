@@ -1356,4 +1356,11 @@ $check($kinds === ['otp' => 1, 'signin_failed' => 10] && strpos($core_e1, 'rcmai
 array_map('unlink', glob("$edir2/*"));
 rmdir($edir2);
 
+// DB1 (review): on MySQL the user link is a table-level foreign key on Roundcube's unsigned id, so deleting a user
+// deletes its rows (tested on SQLite, MySQL 8.4 and 9, PostgreSQL 16)
+$myf = synapse_schema::ddl($fakedb('mysql'), 'synapse_sendas');
+$check(strpos($myf, '`user_id` int UNSIGNED NOT NULL') !== false && strpos($myf, ', FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE)') !== false
+    && strpos($myf, 'integer NOT NULL REFERENCES') === false && strpos($myf, '`password` mediumtext NOT NULL') !== false,
+    'tables: MySQL gets a real foreign key on the unsigned user id, and mediumtext');
+
 exit($fail ? 1 : 0);
