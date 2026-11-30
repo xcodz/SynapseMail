@@ -1183,8 +1183,9 @@ $check(substr_count($dev_src, 'self::find($db, $uid, $token)') === 3 && strpos($
     && strpos($dev_src, 'UPDATE {$t} SET `id` = ? WHERE `id` = ? AND `user_id` = ?') !== false
     && strpos($dev_src, 'DELETE FROM {$t} WHERE `id` = ? AND `user_id` = ?", $new, $uid)') !== false
     && strpos($keys_a1, "\$add['synapse_hmac_key'] = synapse_secret::new_key();") !== false
+    && preg_match('/\$lock = self::lock\(!\$has_ring, \$opened\);\s*if \(!\$lock\) \{\s*if \(!\$opened\) \{\s*rcube::write_log\(\'errors\'/', $keys_a1) === 1
     && strpos($inst_a1, "\$hmac = \$kept['hmac'] ?? \$hmac;") !== false && strpos($inst_a1, "\$config['synapse_hmac_key'] = \" . var_export(\$hmac, true)") !== false,
-    'devices: a device hashed with an older key is found and moved to the current id; installs and reinstalls keep an HMAC key');
+    'devices: a device hashed with an older key is found and moved to the current id; installs and reinstalls keep an HMAC key; an unopenable key lock is logged');
 $check(substr_count($core_dev, 'synapse_devices::remove(') >= 4
     && strpos($core_dev, "synapse_devices::end_sessions(\$db, \$uid, session_id())") !== false
     && preg_match('/function action_device_remove\(\)\s*\{\s*\$this->require_post\(\);/', $core_dev) === 1

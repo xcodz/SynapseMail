@@ -42,8 +42,12 @@ class synapse_keys
         if (!is_file($file) || !is_writable(dirname($file))) {
             return null; // the 3.5 format stays in use; Admin > Overview says why
         }
-        $lock = self::lock(!$has_ring);
+        $lock = self::lock(!$has_ring, $opened);
         if (!$lock) {
+            if (!$opened) {
+                rcube::write_log('errors', 'SynapseMail: temp/synapse-keys.lock could not be opened, so the missing keys were not created; check that temp/ is writable');
+            }
+
             return null;
         }
         $made = null;
@@ -391,10 +395,11 @@ class synapse_keys
     }
 
     /** The key lock, or null when it cannot be opened, cannot be taken, or (with $wait false) is busy */
-    private static function lock($wait = true)
+    private static function lock($wait = true, &$opened = null)
     {
         $dir = rcube::get_instance()->config->get('temp_dir') ?: INSTALL_PATH . 'temp';
         $lock = @fopen(rtrim($dir, '/') . '/synapse-keys.lock', 'c');
+        $opened = (bool) $lock;
         if ($lock && !flock($lock, $wait ? LOCK_EX : LOCK_EX | LOCK_NB)) {
             fclose($lock);
             $lock = null;
