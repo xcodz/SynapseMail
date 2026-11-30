@@ -433,6 +433,27 @@ $check(!array_filter($routed, static function ($f) use ($router) { return strpos
 $check(strpos($inbox, "config->set('storage_driver'") === false && strpos($inbox, "add_hook('storage_init'") !== false, 'all inboxes: own mailbox keeps the imap_* connection settings');
 $check(strpos($router, 'isset(synapse_inbox::$others[$iid])') !== false && strpos($inbox, 'self::rows($rcmail->user->ID)') !== false, 'all inboxes: only the signed-in user\'s own inboxes can be opened');
 
+// CE-003: list previews of other inboxes come from their own server; next and previous follow the All inboxes order
+$preview3 = (string) file_get_contents(__DIR__ . '/../../synapse_preview/synapse_preview.php');
+$check(strpos($preview3, "method_exists(\$storage, 'sm_conn') && strncmp((string) \$folder, '@sm#', 4) === 0") !== false
+    && strpos($preview3, '$this->fetch_previews($kid_conn, $real, $uids)') !== false
+    && strpos($router, 'public function sm_conn($folder, callable $fn)') !== false && strpos($router, '$k->conn instanceof rcube_imap_generic ? $fn($k->conn, $r) : null') !== false,
+    'all inboxes: a list preview of another inbox is fetched over that inbox\'s own connection, never the own one');
+$check(strpos($router, "if (\$this->sm_raw || !synapse_inbox::\$all || !synapse_inbox::\$others || rcmail::get_instance()->action !== 'pagenav'") !== false
+    && strpos($router, "if (\$nav = \$this->sm_nav(\$folder, \$sort_field, \$sort_order)) {") !== false
+    && substr_count($router, '$this->sm_merged(') === 2 && strpos($router, 'class synapse_merged_index extends rcube_result_multifolder') !== false,
+    'all inboxes: next and previous use the same merged order as the list, only for pagenav, never while the own mailbox is asked directly');
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_result_multifolder.php';
+$mfi = new rcube_result_multifolder(['INBOX', '@sm#2:INBOX']);
+$mfh = [];
+foreach ([[1, 'INBOX'], [1, '@sm#2:INBOX'], [2, 'INBOX']] as [$u, $f]) {
+    $mfh[] = (object) ['uid' => $u, 'folder' => $f];
+}
+$mfi->set_message_index($mfh, '', 'DESC');
+$mfi->folder = '@sm#2:INBOX';
+$check($mfi->exists('1', true) === 1 && $mfi->get_element(0) === '1-INBOX' && $mfi->get_element(2) === '2-INBOX' && $mfi->count() === 0,
+    'all inboxes: core finds the shown message of another inbox in the merged order by its plain uid');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

@@ -164,7 +164,15 @@ trait synapse_router
 
         // the first $page * $size of every inbox, merged and cut to the page
         $page = $page ?: $this->list_page;
-        $need = $page * $size;
+        $all = array_slice($this->sm_merged($folder, $page * $size, $sort_field, $sort_order), ($page - 1) * $size, $size);
+
+        return $slice ? array_slice($all, -$slice, $slice) : $all;
+    }
+
+    /** The first $need messages of the own INBOX and of every other inbox, merged and sorted as the All inboxes list shows them */
+    protected function sm_merged($folder, $need, $sort_field, $sort_order)
+    {
+        $size = $this->page_size;
         $threads = $this->threading;
         $this->threading = false;
         $this->set_pagesize($need);
@@ -200,9 +208,35 @@ trait synapse_router
 
             return $desc ? -$c : $c;
         });
-        $all = array_slice(array_values(array_filter($all)), ($page - 1) * $size, $size);
 
-        return $slice ? array_slice($all, -$slice, $slice) : $all;
+        return array_values(array_filter($all));
+    }
+
+    /**
+     * Next and previous in the message view (core's pagenav) follow the All inboxes list, also for a message of another
+     * inbox: the merged order of the pages up to the one after the current list page, with the merged count.
+     */
+    protected function sm_nav($folder, $sort_field, $sort_order)
+    {
+        $v = self::sm_parse($folder);
+        if ($this->sm_raw || !synapse_inbox::$all || !synapse_inbox::$others || rcmail::get_instance()->action !== 'pagenav' || !empty($this->search_set)
+            || !($folder === 'INBOX' || ($v && $v[1] === 'INBOX' && isset(synapse_inbox::$others[$v[0]])))) {
+            return null;
+        }
+        if (method_exists($this, 'set_sort_order')) {
+            $this->set_sort_order($sort_field, $sort_order);
+        }
+        $page = max(1, (int) ($_SESSION['page'] ?? 1));
+        $folders = ['INBOX'];
+        foreach (array_keys(synapse_inbox::$others) as $iid) {
+            $folders[] = self::sm_folder($iid);
+        }
+        $res = new synapse_merged_index($folders);
+        $res->set_message_index($this->sm_merged('INBOX', ($page + 1) * max(1, (int) $this->page_size), $sort_field, $sort_order), $sort_field, $sort_order);
+        $res->set_count($this->count('INBOX', 'ALL'));
+        $res->folder = $folder; // core asks for the plain uid of the message shown
+
+        return $res;
     }
 
     public function folder_status($folder = null, &$diff = [])
@@ -279,6 +313,9 @@ trait synapse_router
     public function index($folder = null, $sort_field = null, $sort_order = null, $no_threads = false, $no_search = false)
     {
         $folder = $this->sm_f($folder);
+        if ($nav = $this->sm_nav($folder, $sort_field, $sort_order)) {
+            return $nav;
+        }
         if (self::sm_parse($folder)) {
             return $this->sm_on($folder, static function ($k, $r) use ($sort_field, $sort_order) { return $k->index($r, $sort_field, $sort_order, true, true); }, new rcube_result_index($folder));
         }
@@ -388,6 +425,26 @@ trait synapse_router
     public function my_rights($folder)
     {
         return self::sm_parse($folder) ? $this->sm_on($folder, static function ($k, $r) { return $k->my_rights($r); }) : parent::my_rights($folder);
+    }
+
+    /**
+     * For plugins that talk IMAP directly (list previews): $fn($connection, $real_folder) on the server of another
+     * inbox's folder. Null when $folder is not such a folder or that inbox cannot be opened now.
+     */
+    public function sm_conn($folder, callable $fn)
+    {
+        return self::sm_parse($folder) ? $this->sm_on($folder, static function ($k, $r) use ($fn) {
+            return isset($k->conn) && $k->conn instanceof rcube_imap_generic ? $fn($k->conn, $r) : null;
+        }, null) : null;
+    }
+}
+
+/** The merged All inboxes order for next and previous, with the merged message count */
+class synapse_merged_index extends rcube_result_multifolder
+{
+    public function set_count($count)
+    {
+        $this->meta['count'] = (int) $count;
     }
 }
 

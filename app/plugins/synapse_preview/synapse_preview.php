@@ -15,8 +15,9 @@
 
 /**
  * SynapseMail: adds a short body text preview to message list rows ('preview' list column).
- * Two IMAP round-trips per page: BODYSTRUCTURE for all rows, then a partial
- * BODY.PEEK of the first text part (grouped by part number).
+ * Two IMAP round-trips per page and server: BODYSTRUCTURE for all rows, then a partial
+ * BODY.PEEK of the first text part (grouped by part number). In All inboxes, rows of another
+ * inbox are fetched from that inbox's server over the connection the list already opened.
  */
 class synapse_preview extends rcube_plugin
 {
@@ -55,7 +56,14 @@ class synapse_preview extends rcube_plugin
         $previews = [];
         foreach ($folders as $folder => $uids) {
             try {
-                $previews[$folder] = $this->fetch_previews($conn, $folder, $uids);
+                if (method_exists($storage, 'sm_conn') && strncmp((string) $folder, '@sm#', 4) === 0) {
+                    // All inboxes: a row of another inbox is fetched from that inbox's own server
+                    $previews[$folder] = (array) $storage->sm_conn($folder, function ($kid_conn, $real) use ($uids) {
+                        return $this->fetch_previews($kid_conn, $real, $uids);
+                    });
+                } else {
+                    $previews[$folder] = $this->fetch_previews($conn, $folder, $uids);
+                }
             } catch (Throwable $e) {
                 // a preview is cosmetic, never break the list
                 $previews[$folder] = [];
