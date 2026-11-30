@@ -40,6 +40,18 @@ class synapse_inbox
     /** @var bool the own INBOX lists the other inboxes too */
     public static $all = false;
 
+    // CE-002: time limits for the other inboxes, so one slow or dead server cannot hold up the own mail
+    /** seconds for all other inboxes together in one request (lower when PHP's own limit is short) */
+    public const BUDGET = 8;
+    /** connect and read timeout of one other inbox, in seconds */
+    public const ACCOUNT_TIMEOUT = 5;
+    /** seconds an inbox that could not be reached is left out before it is tried again */
+    public const DOWN_FOR = 60;
+    /** @var float seconds spent on other inboxes in this request */
+    private static $spent = 0.0;
+    /** @var array identity id => true for inboxes left out of this request because the time was used up */
+    private static $skipped = [];
+
     public function __construct(rcube_plugin $plugin)
     {
         $this->plugin = $plugin;
@@ -192,7 +204,7 @@ class synapse_inbox
     /* ---------------- IMAP connection ---------------- */
 
     /** Connection options for one server, pinned to the checked IP; error key when the host is not allowed */
-    public static function conn_options($host)
+    public static function conn_options($host, $timeout = 10)
     {
         $ips = synapse_sendas::resolve($host);
         if (is_string($ips)) {
@@ -200,16 +212,16 @@ class synapse_inbox
         }
         $ip = $ips[0];
 
-        return ['host' => strpos($ip, ':') !== false ? "[{$ip}]" : $ip, 'port' => self::PORT, 'ssl_mode' => 'ssl', 'timeout' => 10,
+        return ['host' => strpos($ip, ':') !== false ? "[{$ip}]" : $ip, 'port' => self::PORT, 'ssl_mode' => 'ssl', 'timeout' => max(1, (int) $timeout),
             'auth_type' => null, 'auth_cid' => null, 'auth_pw' => null,
             'socket_options' => ['ssl' => ['peer_name' => rcube_utils::idn_to_ascii($host), 'verify_peer' => true, 'verify_peer_name' => true,
                 'allow_self_signed' => false, 'SNI_enabled' => true]]];
     }
 
     /** Sign in once and read the unread count of INBOX: ['ok' => true, 'unseen' => n] or ['ok' => false, 'error' => key] */
-    public static function test($host, $user, $password)
+    public static function test($host, $user, $password, $timeout = 10)
     {
-        $o = self::conn_options($host);
+        $o = self::conn_options($host, $timeout);
         if (is_string($o)) {
             return ['ok' => false, 'error' => $o];
         }
@@ -298,7 +310,8 @@ class synapse_inbox
         $rcmail = rcmail::get_instance();
         $row = self::$others[$iid] ?? null;
         $pw = $row ? self::password($row) : null;
-        $o = $pw ? self::conn_options($row['host']) : 'failed';
+        $timeout = self::timeout();
+        $o = $pw ? self::conn_options($row['host'], $timeout) : 'failed';
         if (is_string($o)) {
             return null;
         }
@@ -308,7 +321,87 @@ class synapse_inbox
         $kid->set_messages_caching(false);
         $kid->set_charset($rcmail->config->get('default_charset', RCUBE_CHARSET));
 
-        return $kid->connect($o['host'], $row['username'], $pw, self::PORT, 'ssl') ? $kid : null;
+        if ($kid->connect($o['host'], $row['username'], $pw, self::PORT, 'ssl')) {
+            unset($_SESSION['synapse_inbox_down'][$iid]);
+
+            return $kid;
+        }
+        self::failed_within($iid, $timeout);
+
+        return null;
+    }
+
+    /** A sign-in that failed with its full timeout means the server is down; with a shortened one, it was only too slow */
+    private static function failed_within($iid, $timeout)
+    {
+        if ($timeout >= self::ACCOUNT_TIMEOUT) {
+            $_SESSION['synapse_inbox_down'][$iid] = time();
+        } else {
+            self::$skipped[$iid] = true;
+        }
+    }
+
+    /** Seconds this request may still spend on other inboxes */
+    public static function budget_left()
+    {
+        $limit = self::BUDGET;
+        $max = (int) ini_get('max_execution_time');
+        if ($max > 0) {
+            $limit = min($limit, max(2, intdiv($max, 3)));
+        }
+
+        return $limit - self::$spent;
+    }
+
+    /** Connect and read timeout for the next other inbox: its own limit, never more than the time left */
+    public static function timeout()
+    {
+        return max(1, (int) min(self::ACCOUNT_TIMEOUT, ceil(self::budget_left())));
+    }
+
+    /**
+     * Run $fn for another inbox within this request's time for other inboxes. When that time is used up, or the inbox
+     * could not be reached a moment ago, it is left out ($fail) and the list says which inbox was not checked.
+     * An inbox already $connected in this request finishes what it started (its reads keep their own timeout), up to
+     * half a budget more, so its list rows and their details come from the same request.
+     */
+    public static function timed($iid, callable $fn, $fail = null, $connected = false)
+    {
+        $down = (int) ($_SESSION['synapse_inbox_down'][$iid] ?? 0);
+        if ($down > time() - self::DOWN_FOR) {
+            self::unreachable($iid);
+
+            return $fail;
+        }
+        if (isset(self::$skipped[$iid]) || self::budget_left() + ($connected ? self::BUDGET / 2 : 0) <= 0) {
+            self::$skipped[$iid] = true;
+
+            return $fail;
+        }
+        $t = microtime(true);
+        try {
+            return $fn();
+        } finally {
+            self::$spent += microtime(true) - $t;
+        }
+    }
+
+    /** True when an inbox was left out of this request because the time for other inboxes was used up */
+    public static function is_skipped($iid)
+    {
+        return isset(self::$skipped[$iid]);
+    }
+
+    /** The list misses an inbox because the time for other inboxes was used up: say so once */
+    public static function say_skipped($iid)
+    {
+        static $said = [];
+        $rcmail = rcmail::get_instance();
+        if (isset($said[$iid]) || empty($rcmail->output) || $rcmail->action !== 'list') {
+            return;
+        }
+        $said[$iid] = true;
+        $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_skipped', 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? '')]], 'synapse_core'), 'warning');
     }
 
     /** Run $fn with the session caches of another inbox (its namespace, folder stats, capabilities), then put the own ones back */
@@ -540,7 +633,15 @@ class synapse_inbox
                 @set_time_limit(60);
                 foreach ($rows as $iid => $r) {
                     if ($iid !== $active && ($pw = self::password($r))) {
-                        $t = self::test($r['host'], $r['username'], $pw);
+                        $t = self::timed($iid, static function () use ($r, $pw, $iid) {
+                            $timeout = self::timeout();
+                            $t = self::test($r['host'], $r['username'], $pw, $timeout);
+                            if (!$t['ok'] && in_array($t['error'] ?? '', ['unreachable', 'failed'], true)) {
+                                self::failed_within($iid, $timeout);
+                            }
+
+                            return $t;
+                        }, ['ok' => false]);
                         $n[$iid] = $t['ok'] ? $t['unseen'] : null;
                     }
                 }

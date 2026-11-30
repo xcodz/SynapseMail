@@ -54,8 +54,10 @@ trait synapse_router
     protected function sm_kid($iid)
     {
         if (!array_key_exists($iid, $this->sm_kids)) {
-            $this->sm_kids[$iid] = isset(synapse_inbox::$others[$iid]) ? synapse_inbox::in_bag($iid, function () use ($iid) { return $this->sm_open($iid); }) : null;
-            if (!$this->sm_kids[$iid] && isset(synapse_inbox::$others[$iid])) {
+            $this->sm_kids[$iid] = isset(synapse_inbox::$others[$iid]) ? synapse_inbox::timed($iid, function () use ($iid) {
+                return synapse_inbox::in_bag($iid, function () use ($iid) { return $this->sm_open($iid); });
+            }) : null;
+            if (!$this->sm_kids[$iid] && isset(synapse_inbox::$others[$iid]) && !synapse_inbox::is_skipped($iid)) {
                 synapse_inbox::unreachable($iid);
             }
         }
@@ -69,11 +71,13 @@ trait synapse_router
         [$iid, $real] = self::sm_parse($folder);
         $kid = $this->sm_kid($iid);
 
-        return $kid ? synapse_inbox::in_bag($iid, static function () use ($kid, $real, $fn) {
-            $kid->set_folder($real);
+        return $kid ? synapse_inbox::timed($iid, static function () use ($iid, $kid, $real, $fn) {
+            return synapse_inbox::in_bag($iid, static function () use ($kid, $real, $fn) {
+                $kid->set_folder($real);
 
-            return $fn($kid, $real);
-        }) : $fail;
+                return $fn($kid, $real);
+            });
+        }, $fail, true) : $fail;
     }
 
     /** Run against the own mailbox only */
@@ -187,6 +191,9 @@ trait synapse_router
 
                 return $k->list_messages($r, 1, $field, $desc ? 'DESC' : 'ASC');
             }, [])));
+            if (synapse_inbox::is_skipped($iid)) {
+                synapse_inbox::say_skipped($iid); // only when its rows are missing, not for a skipped preview later
+            }
         }
         $key = static function ($h) use ($field) {
             switch ($field) {

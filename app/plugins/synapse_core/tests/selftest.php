@@ -454,6 +454,31 @@ $mfi->folder = '@sm#2:INBOX';
 $check($mfi->exists('1', true) === 1 && $mfi->get_element(0) === '1-INBOX' && $mfi->get_element(2) === '2-INBOX' && $mfi->count() === 0,
     'all inboxes: core finds the shown message of another inbox in the merged order by its plain uid');
 
+// CE-002: time limits for other inboxes; one slow or dead server cannot hold up the list
+$met = ini_get('max_execution_time');
+ini_set('max_execution_time', '0');
+$b0 = [synapse_inbox::budget_left(), synapse_inbox::timeout()];
+ini_set('max_execution_time', '12');
+$b12 = [synapse_inbox::budget_left(), synapse_inbox::timeout()];
+ini_set('max_execution_time', '3');
+$b3 = [synapse_inbox::budget_left(), synapse_inbox::timeout()];
+ini_set('max_execution_time', (string) $met);
+$check($b0 === [8.0, 5] && $b12 === [4.0, 4] && $b3 === [2.0, 2],
+    'all inboxes: other inboxes share 8 s per request (less when PHP\'s limit is short), at most 5 s each');
+$inbox2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php');
+$router2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_router.php');
+$skiplang = true;
+foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
+    $messages = [];
+    include __DIR__ . "/../localization/$l.inc";
+    $skiplang = $skiplang && strpos((string) ($messages['ib_skipped'] ?? ''), '$email') !== false;
+}
+$check($skiplang && strpos($router2, 'synapse_inbox::timed($iid, function () use ($iid) {') !== false && strpos($router2, '}, $fail, true) : $fail;') !== false
+    && strpos($inbox2, "\$timeout = self::timeout();\n        \$o = \$pw ? self::conn_options(\$row['host'], \$timeout) : 'failed';") !== false && strpos($inbox2, "self::test(\$r['host'], \$r['username'], \$pw, \$timeout)") !== false
+    && strpos($inbox2, "if (\$down > time() - self::DOWN_FOR) {") !== false && strpos($router2, 'synapse_inbox::say_skipped($iid); // only when its rows are missing') !== false
+    && substr_count($inbox2, 'self::failed_within($iid, $timeout);') === 2 && strpos($inbox2, 'if ($timeout >= self::ACCOUNT_TIMEOUT) {') !== false,
+    'all inboxes: connecting, every call and the unread counts of other inboxes run within the time limit; a skipped inbox is named, a dead one (failed with its full timeout) rests 60 s');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

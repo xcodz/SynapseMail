@@ -755,6 +755,7 @@ $labels['cmd_inbox_open'] = 'Open inbox: $email';
 $labels['cmd_inbox_open_desc'] = 'Switch the mail screen to this mailbox';
 $messages['ib_lost'] = 'That inbox could not be opened (its password or server may have changed). You are back in your own inbox.';
 $messages['ib_unreachable'] = '$email could not be reached right now, so its mail is not in this list.';
+$messages['ib_skipped'] = '$email was too slow to answer, so its mail is not in this list this time.';
 $messages['ib_err_off'] = 'Reading other inboxes is turned off on this server.';
 $messages['ib_err_notfound'] = 'This address has no verified Send As server yet.';
 $messages['ib_err_fields'] = 'Please enter the server, user name and password.';
