@@ -1181,6 +1181,7 @@ $keys_a1 = (string) file_get_contents(__DIR__ . '/../lib/synapse_keys.php');
 $inst_a1 = (string) file_get_contents(__DIR__ . '/../installer/installer.php');
 $check(substr_count($dev_src, 'self::find($db, $uid, $token)') === 3 && strpos($dev_src, "synapse_secret::purpose_keys('device')") !== false
     && strpos($dev_src, 'UPDATE {$t} SET `id` = ? WHERE `id` = ? AND `user_id` = ?') !== false
+    && strpos($dev_src, 'DELETE FROM {$t} WHERE `id` = ? AND `user_id` = ?", $new, $uid)') !== false
     && strpos($keys_a1, "\$add['synapse_hmac_key'] = synapse_secret::new_key();") !== false
     && strpos($inst_a1, "\$hmac = \$kept['hmac'] ?? \$hmac;") !== false && strpos($inst_a1, "\$config['synapse_hmac_key'] = \" . var_export(\$hmac, true)") !== false,
     'devices: a device hashed with an older key is found and moved to the current id; installs and reinstalls keep an HMAC key');

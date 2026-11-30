@@ -122,7 +122,7 @@ class synapse_devices
             if ($i > 0) {
                 $new = hash_hmac('sha256', (string) $token, $keys[0]);
                 $t = $db->table_name('synapse_devices', true);
-                $db->query("DELETE FROM {$t} WHERE `id` = ?", $new);
+                $db->query("DELETE FROM {$t} WHERE `id` = ? AND `user_id` = ?", $new, $uid);
                 $db->query("UPDATE {$t} SET `id` = ? WHERE `id` = ? AND `user_id` = ?", $new, $id, $uid);
                 $row['id'] = $new;
             }
