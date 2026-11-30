@@ -45,6 +45,8 @@ class synapse_inbox
     public const BUDGET = 8;
     /** connect and read timeout of one other inbox, in seconds */
     public const ACCOUNT_TIMEOUT = 5;
+    /** seconds a sorted UID set of an inbox is kept for the merged list (CE-001) */
+    public const SET_TTL = 60;
     /** seconds an inbox that could not be reached is left out before it is tried again */
     public const DOWN_FOR = 60;
     /** @var float seconds spent on other inboxes in this request */
@@ -341,6 +343,36 @@ class synapse_inbox
         }
     }
 
+    /**
+     * All inboxes (CE-001): the first $need of several sorted lists, as [inbox, uid] pairs. $sets is inbox =>
+     * ['uids' => server order, 'keys' => uid => sort key]. Each inbox keeps its server's order; at each step the inbox
+     * whose next message has the best key goes first (on a tie, the one listed first).
+     */
+    public static function merge(array $sets, $need, $desc)
+    {
+        $pos = array_fill_keys(array_keys($sets), 0);
+        $ids = [];
+        while (count($ids) < $need) {
+            $best = null;
+            foreach ($sets as $a => $s) {
+                $p = $pos[$a];
+                if ($p >= $need || !isset($s['uids'][$p])) {
+                    continue;
+                }
+                $k = $s['keys'][$s['uids'][$p]] ?? 0;
+                if ($best === null || ($desc ? $k > $best[1] : $k < $best[1])) {
+                    $best = [$a, $k];
+                }
+            }
+            if ($best === null) {
+                break;
+            }
+            $ids[] = [$best[0], $sets[$best[0]]['uids'][$pos[$best[0]]++]];
+        }
+
+        return $ids;
+    }
+
     /** Seconds this request may still spend on other inboxes */
     public static function budget_left()
     {
@@ -362,10 +394,11 @@ class synapse_inbox
     /**
      * Run $fn for another inbox within this request's time for other inboxes. When that time is used up, or the inbox
      * could not be reached a moment ago, it is left out ($fail) and the list says which inbox was not checked.
-     * An inbox already $connected in this request finishes what it started (its reads keep their own timeout), up to
-     * half a budget more, so its list rows and their details come from the same request.
+     * An inbox already connected in this request may use $grace seconds more (its reads keep their own timeout), so
+     * its list rows and their details come from the same request; INF when the call must finish (the rows of a page
+     * whose total already counts that inbox).
      */
-    public static function timed($iid, callable $fn, $fail = null, $connected = false)
+    public static function timed($iid, callable $fn, $fail = null, $grace = 0.0)
     {
         $down = (int) ($_SESSION['synapse_inbox_down'][$iid] ?? 0);
         if ($down > time() - self::DOWN_FOR) {
@@ -373,7 +406,7 @@ class synapse_inbox
 
             return $fail;
         }
-        if (isset(self::$skipped[$iid]) || self::budget_left() + ($connected ? self::BUDGET / 2 : 0) <= 0) {
+        if (isset(self::$skipped[$iid]) || self::budget_left() + $grace <= 0) {
             self::$skipped[$iid] = true;
 
             return $fail;

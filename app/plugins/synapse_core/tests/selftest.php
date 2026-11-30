@@ -473,11 +473,30 @@ foreach (['en_US', 'ar_SA', 'fa_IR'] as $l) {
     include __DIR__ . "/../localization/$l.inc";
     $skiplang = $skiplang && strpos((string) ($messages['ib_skipped'] ?? ''), '$email') !== false;
 }
-$check($skiplang && strpos($router2, 'synapse_inbox::timed($iid, function () use ($iid) {') !== false && strpos($router2, '}, $fail, true) : $fail;') !== false
+$check($skiplang && strpos($router2, 'synapse_inbox::timed($iid, function () use ($iid) {') !== false && strpos($router2, '}, $fail, $grace) : $fail;') !== false && strpos($router2, "fetch_headers(\$r, \$uids, false); }, [], INF)") !== false
     && strpos($inbox2, "\$timeout = self::timeout();\n        \$o = \$pw ? self::conn_options(\$row['host'], \$timeout) : 'failed';") !== false && strpos($inbox2, "self::test(\$r['host'], \$r['username'], \$pw, \$timeout)") !== false
     && strpos($inbox2, "if (\$down > time() - self::DOWN_FOR) {") !== false && strpos($router2, 'synapse_inbox::say_skipped($iid); // only when its rows are missing') !== false
     && substr_count($inbox2, 'self::failed_within($iid, $timeout);') === 2 && strpos($inbox2, 'if ($timeout >= self::ACCOUNT_TIMEOUT) {') !== false,
     'all inboxes: connecting, every call and the unread counts of other inboxes run within the time limit; a skipped inbox is named, a dead one (failed with its full timeout) rests 60 s');
+
+// CE-001: All inboxes pages from per-inbox sorted UID sets, merged by sort key; count, rows and next/previous agree
+$ms = [0 => ['uids' => [5, 3, 1], 'keys' => [5 => 100, 3 => 80, 1 => 60]], 2 => ['uids' => [9, 8], 'keys' => [9 => 90, 8 => 70]]];
+$asc = [0 => ['uids' => [1, 3], 'keys' => [1 => 60, 3 => 80]], 2 => ['uids' => [8, 9], 'keys' => [8 => 70, 9 => 90]]];
+$tie = [0 => ['uids' => [4], 'keys' => [4 => 50]], 3 => ['uids' => [6], 'keys' => [6 => 50]]];
+$odd = [0 => ['uids' => [1, 2], 'keys' => [1 => 10, 2 => 50]], 2 => ['uids' => [7], 'keys' => [7 => 30]]];
+$check(synapse_inbox::merge($ms, 4, true) === [[0, 5], [2, 9], [0, 3], [2, 8]] && count(synapse_inbox::merge($ms, 10, true)) === 5
+    && synapse_inbox::merge($asc, 3, false) === [[0, 1], [2, 8], [0, 3]] && synapse_inbox::merge($tie, 2, true) === [[0, 4], [3, 6]]
+    && synapse_inbox::merge($odd, 3, true) === [[2, 7], [0, 1], [0, 2]] && synapse_inbox::merge([], 5, true) === [],
+    'all inboxes: pages merge the inboxes by sort key, each inbox in its server\'s order, ties to the own inbox first');
+$router3 = (string) file_get_contents(__DIR__ . '/../lib/synapse_router.php');
+$check(substr_count($router3, '$this->sm_drop(); // the merged list sets (CE-001) may change') === 5
+    && strpos($router3, "\$c['exists'] !== \$exists || \$c['next'] !== \$next") !== false && strpos($router3, '$c[\'t\'] < time() - synapse_inbox::SET_TTL') !== false
+    && strpos($router3, 'return $this instanceof rcube_imap && self::sm_sortkey($field) !== null;') !== false
+    && strpos($router3, "return (int) \$this->sm_order(max(1, (int) \$this->list_page) * \$this->page_size, \$field, \$order)['count'];") !== false
+    && strpos($router3, '$all = $this->sm_page($page, $size, $field, $sort_order ?? $this->sort_order);') !== false
+    && strpos($router3, '$res->set_ids(array_map(') !== false && strpos($router3, '$conn->fetchHeaderIndex($folder, $missing, $key, false, true, true)') !== false
+    && synapse_inbox::SET_TTL === 60,
+    'all inboxes: count, page rows and next/previous come from the same cached sets; new mail or any change here renews them; the demo keeps the plain merge');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');

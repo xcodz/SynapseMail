@@ -25,6 +25,8 @@ trait synapse_router
     protected $sm_kids = [];
     /** @var bool true while the own mailbox is asked directly (no merging) */
     protected $sm_raw = false;
+    /** @var array merged order of this request, by sort: ['need' => n, 'ids' => [[inbox, uid], ...], 'count' => total] */
+    protected $sm_order_req = [];
 
     /** Connected storage for another inbox, or null */
     abstract protected function sm_open($iid);
@@ -65,8 +67,11 @@ trait synapse_router
         return $this->sm_kids[$iid];
     }
 
-    /** Run $fn($storage, $real_folder) against the inbox of a virtual folder; $fail when it is not available */
-    protected function sm_on($folder, callable $fn, $fail = false)
+    /**
+     * Run $fn($storage, $real_folder) against the inbox of a virtual folder; $fail when it is not available. $grace:
+     * seconds over the request's time for other inboxes this call may still start (synapse_inbox::timed).
+     */
+    protected function sm_on($folder, callable $fn, $fail = false, $grace = synapse_inbox::BUDGET / 2)
     {
         [$iid, $real] = self::sm_parse($folder);
         $kid = $this->sm_kid($iid);
@@ -77,7 +82,7 @@ trait synapse_router
 
                 return $fn($kid, $real);
             });
-        }, $fail, true) : $fail;
+        }, $fail, $grace) : $fail;
     }
 
     /** Run against the own mailbox only */
@@ -140,6 +145,15 @@ trait synapse_router
         if (!$this->sm_all($folder)) {
             return parent::count($folder, $mode, $force, $status);
         }
+        [$field, $order] = self::sm_session_sort();
+        if (($mode === 'ALL' || $mode === 'THREADS') && $this->sm_sets_ok($field)) {
+            // the same per-inbox sets as the rows: an inbox left out for time is left out of the total too
+            if ($force) {
+                $this->sm_drop();
+            }
+
+            return (int) $this->sm_order(max(1, (int) $this->list_page) * $this->page_size, $field, $order)['count'];
+        }
         $mode = $mode === 'THREADS' ? 'ALL' : $mode;
         $n = (int) $this->sm_own(function () use ($folder, $mode, $force, $status) { return parent::count($folder, $mode, $force, $status); });
         foreach (array_keys(synapse_inbox::$others) as $iid) {
@@ -168,6 +182,12 @@ trait synapse_router
 
         // the first $page * $size of every inbox, merged and cut to the page
         $page = $page ?: $this->list_page;
+        $field = $sort_field ?? $this->sort_field;
+        if ($this->sm_sets_ok($field)) {
+            $all = $this->sm_page($page, $size, $field, $sort_order ?? $this->sort_order);
+
+            return $slice ? array_slice($all, -$slice, $slice) : $all;
+        }
         $all = array_slice($this->sm_merged($folder, $page * $size, $sort_field, $sort_order), ($page - 1) * $size, $size);
 
         return $slice ? array_slice($all, -$slice, $slice) : $all;
@@ -239,11 +259,160 @@ trait synapse_router
             $folders[] = self::sm_folder($iid);
         }
         $res = new synapse_merged_index($folders);
-        $res->set_message_index($this->sm_merged('INBOX', ($page + 1) * max(1, (int) $this->page_size), $sort_field, $sort_order), $sort_field, $sort_order);
-        $res->set_count($this->count('INBOX', 'ALL'));
+        $need = ($page + 1) * max(1, (int) $this->page_size);
+        if ($this->sm_sets_ok($sort_field)) {
+            $o = $this->sm_order($need, $sort_field, $sort_order);
+            $res->set_ids(array_map(static function ($id) { return $id[1] . '-' . ($id[0] ? self::sm_folder($id[0]) : 'INBOX'); }, $o['ids']));
+            $res->set_count($o['count']);
+        } else {
+            $res->set_message_index($this->sm_merged('INBOX', $need, $sort_field, $sort_order), $sort_field, $sort_order);
+            $res->set_count($this->count('INBOX', 'ALL'));
+        }
         $res->folder = $folder; // core asks for the plain uid of the message shown
 
         return $res;
+    }
+
+    /* ---------------- CE-001: the merged list from per-inbox sorted UID sets ---------------- */
+
+    /** IMAP sort field (server index and cross-inbox key) for a list sort, null when the sets do not cover it */
+    protected static function sm_sortkey($field)
+    {
+        $map = ['' => 'ARRIVAL', 'arrival' => 'ARRIVAL', 'date' => 'DATE', 'subject' => 'SUBJECT', 'from' => 'FROM', 'to' => 'TO', 'size' => 'SIZE'];
+
+        return $map[strtolower((string) $field)] ?? null;
+    }
+
+    /** The sets need real IMAP (the demo storage keeps the plain merge) and a sort they cover */
+    protected function sm_sets_ok($field)
+    {
+        return $this instanceof rcube_imap && self::sm_sortkey($field) !== null;
+    }
+
+    /** The list sort of the session, as core's list action uses it */
+    protected static function sm_session_sort()
+    {
+        if (class_exists('rcmail_action_mail_index', false)) {
+            return [rcmail_action_mail_index::sort_column(), rcmail_action_mail_index::sort_order()];
+        }
+
+        return [$_SESSION['sort_col'] ?? rcmail::get_instance()->config->get('message_sort_col'), $_SESSION['sort_order'] ?? 'DESC'];
+    }
+
+    /** Forget the cached sets: after any change to messages through this storage, and on a forced refresh */
+    public function sm_drop()
+    {
+        unset($_SESSION['synapse_sets']);
+        $this->sm_order_req = [];
+    }
+
+    /** Comparable value of a sort key from fetchHeaderIndex */
+    protected static function sm_keyval($key, $v)
+    {
+        if (in_array($key, ['ARRIVAL', 'DATE', 'SIZE'], true)) {
+            return (int) $v;
+        }
+
+        return mb_strtolower(trim((string) rcube_mime::decode_header((string) $v, RCUBE_CHARSET)));
+    }
+
+    /**
+     * The sorted UID set of one inbox (0 = the own INBOX), with sort keys for its first $need messages. Kept in the
+     * session for SET_TTL seconds while the mailbox has the same message count and next UID; null when that inbox is
+     * not reachable in this request.
+     */
+    protected function sm_set($a, $need, $field, $order)
+    {
+        $key = self::sm_sortkey($field);
+        $load = static function ($st, $folder) use ($a, $need, $field, $order, $key) {
+            $conn = $st->conn ?? null;
+            if (!$conn instanceof rcube_imap_generic || !$conn->connected() || !$conn->select($folder)) {
+                return null;
+            }
+            $sort = strtolower((string) $field) . ' ' . $order;
+            $exists = (int) ($conn->data['EXISTS'] ?? -1);
+            $next = (int) ($conn->data['UIDNEXT'] ?? 0);
+            $c = $_SESSION['synapse_sets'][$a] ?? null;
+            if (!is_array($c) || $c['sort'] !== $sort || $c['t'] < time() - synapse_inbox::SET_TTL || $c['exists'] !== $exists || $c['next'] !== $next
+                || (count($c['uids']) < $need && count($c['uids']) < $c['n'])) {
+                $index = $st->index_direct($folder, strtolower($key), $order);
+                if (!$index || $index->is_error()) {
+                    return null;
+                }
+                $uids = array_map('intval', $index->get());
+                $c = ['sort' => $sort, 't' => time(), 'exists' => $exists, 'next' => $next, 'n' => count($uids),
+                    'uids' => array_slice($uids, 0, max(2 * $need, 500)), 'keys' => []];
+            }
+            $missing = array_values(array_diff(array_slice($c['uids'], 0, $need), array_keys($c['keys'])));
+            if ($missing) {
+                $got = $conn->fetchHeaderIndex($folder, $missing, $key, false, true, true);
+                if (!is_array($got)) {
+                    return null;
+                }
+                foreach ($missing as $uid) {
+                    $c['keys'][$uid] = self::sm_keyval($key, $got[$uid] ?? null);
+                }
+            }
+            $_SESSION['synapse_sets'][$a] = $c;
+
+            return $c;
+        };
+
+        return $a === 0 ? $this->sm_own(function () use ($load) { return $this->check_connection() ? $load($this, 'INBOX') : null; })
+            : $this->sm_on(self::sm_folder($a), static function ($k, $r) use ($load) { return $load($k, $r); }, null);
+    }
+
+    /**
+     * The first $need messages of All inboxes as [inbox, uid] pairs, and the total of the inboxes that answered. Each
+     * inbox keeps its server's order; the inboxes are interleaved by the sort key (a merge of sorted lists).
+     */
+    protected function sm_order($need, $field, $order)
+    {
+        $order = strtoupper((string) $order) === 'ASC' ? 'ASC' : 'DESC';
+        $rk = strtolower((string) $field) . ' ' . $order;
+        if (isset($this->sm_order_req[$rk]) && $this->sm_order_req[$rk]['need'] >= $need) {
+            return $this->sm_order_req[$rk];
+        }
+        $sets = [];
+        foreach (array_merge([0], array_keys(synapse_inbox::$others)) as $a) {
+            if (($s = $this->sm_set($a, $need, $field, $order)) !== null) {
+                $sets[$a] = $s;
+            }
+        }
+        foreach (array_keys(synapse_inbox::$others) as $iid) {
+            if (!isset($sets[$iid]) && synapse_inbox::is_skipped($iid)) {
+                synapse_inbox::say_skipped($iid);
+            }
+        }
+        $total = 0;
+        foreach ($sets as $s) {
+            $total += $s['n'];
+        }
+
+        return $this->sm_order_req[$rk] = ['need' => $need, 'ids' => synapse_inbox::merge($sets, $need, $order === 'DESC'), 'count' => $total];
+    }
+
+    /** One page of All inboxes: the merged order cut to the page, then full headers for only those messages */
+    protected function sm_page($page, $size, $field, $order)
+    {
+        $slice = array_slice($this->sm_order($page * $size, $field, $order)['ids'], ($page - 1) * $size, $size);
+        $by = [];
+        foreach ($slice as [$a, $uid]) {
+            $by[$a][] = $uid;
+        }
+        $headers = [];
+        foreach ($by as $a => $uids) {
+            $headers[$a] = $a === 0 ? (array) $this->sm_own(function () use ($uids) { return parent::fetch_headers('INBOX', $uids, false); })
+                : self::sm_tag($a, $this->sm_on(self::sm_folder($a), static function ($k, $r) use ($uids) { return $k->fetch_headers($r, $uids, false); }, [], INF));
+        }
+        $out = [];
+        foreach ($slice as [$a, $uid]) {
+            if (isset($headers[$a][$uid])) {
+                $out[] = $headers[$a][$uid];
+            }
+        }
+
+        return $out;
     }
 
     public function folder_status($folder = null, &$diff = [])
@@ -340,6 +509,7 @@ trait synapse_router
 
     public function set_flag($uids, $flag, $folder = null, $skip_cache = false)
     {
+        $this->sm_drop(); // the merged list sets (CE-001) may change
         $folder = $this->sm_f($folder);
         if (self::sm_parse($folder)) {
             return (bool) $this->sm_on($folder, static function ($k, $r) use ($uids, $flag) { return $k->set_flag($uids, $flag, $r); });
@@ -358,6 +528,7 @@ trait synapse_router
     /** Within one other inbox only; its own Trash, Junk and Archive stand in for the own ones */
     public function move_message($uids, $to_mbox, $from_mbox = '')
     {
+        $this->sm_drop(); // the merged list sets (CE-001) may change
         $from = $this->sm_f($from_mbox);
         $src = self::sm_parse($from);
         $dst = self::sm_parse($to_mbox);
@@ -381,6 +552,7 @@ trait synapse_router
 
     public function copy_message($uids, $to_mbox, $from_mbox = '')
     {
+        $this->sm_drop(); // the merged list sets (CE-001) may change
         $src = self::sm_parse($this->sm_f($from_mbox));
         $dst = self::sm_parse($to_mbox);
         if (!$src && !$dst) {
@@ -393,6 +565,7 @@ trait synapse_router
 
     public function delete_message($uids, $folder = null)
     {
+        $this->sm_drop(); // the merged list sets (CE-001) may change
         $folder = $this->sm_f($folder);
 
         return self::sm_parse($folder) ? (bool) $this->sm_on($folder, static function ($k, $r) use ($uids) { return $k->delete_message($uids, $r); })
@@ -401,6 +574,7 @@ trait synapse_router
 
     public function expunge_message($uids, $folder = null, $clear_cache = true)
     {
+        $this->sm_drop(); // the merged list sets (CE-001) may change
         $folder = $this->sm_f($folder);
 
         return self::sm_parse($folder) ? (bool) $this->sm_on($folder, static function ($k, $r) use ($uids) { return $k->expunge_message($uids, $r); })
@@ -452,6 +626,12 @@ class synapse_merged_index extends rcube_result_multifolder
     public function set_count($count)
     {
         $this->meta['count'] = (int) $count;
+    }
+
+    /** The merged order as "uid-folder" ids */
+    public function set_ids(array $ids)
+    {
+        $this->index = array_values($ids);
     }
 }
 
