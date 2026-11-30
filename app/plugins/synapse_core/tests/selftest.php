@@ -495,8 +495,10 @@ $check(substr_count($router3, '$this->sm_drop(); // the merged list sets (CE-001
     && strpos($router3, "return (int) \$this->sm_order(max(1, (int) \$this->list_page) * \$this->page_size, \$field, \$order)['count'];") !== false
     && strpos($router3, '$all = $this->sm_page($page, $size, $field, $sort_order ?? $this->sort_order);') !== false
     && strpos($router3, '$res->set_ids(array_map(') !== false && strpos($router3, '$conn->fetchHeaderIndex($folder, $missing, $key, false, true, true)') !== false
-    && synapse_inbox::SET_TTL === 60,
-    'all inboxes: count, page rows and next/previous come from the same cached sets; new mail or any change here renews them; the demo keeps the plain merge');
+    && synapse_inbox::SET_TTL === 60
+    && strpos($router3, "\$text = !in_array(\$key, ['ARRIVAL', 'DATE', 'SIZE'], true);") !== false
+    && preg_match('/if \(\$text\) \{\s*\$this->sm_text_keys\[\$a\]\[\$sort\] = \$keys;\s*\$c\[\'keys\'\] = \[\];\s*\} else \{\s*\$c\[\'keys\'\] = \$keys;\s*\}\s*\$_SESSION\[\'synapse_sets\'\]\[\$a\] = \$c;/', $router3) === 1,
+    'all inboxes: count, page rows and next/previous come from the same cached sets (UIDs and numeric keys only, never subjects or addresses); new mail or any change here renews them; the demo keeps the plain merge');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');

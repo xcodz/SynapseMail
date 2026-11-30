@@ -27,6 +27,8 @@ trait synapse_router
     protected $sm_raw = false;
     /** @var array merged order of this request, by sort: ['need' => n, 'ids' => [[inbox, uid], ...], 'count' => total] */
     protected $sm_order_req = [];
+    /** @var array text sort keys (subject, from, to) of this request only, by inbox: never kept in the session */
+    protected $sm_text_keys = [];
 
     /** Connected storage for another inbox, or null */
     abstract protected function sm_open($iid);
@@ -324,7 +326,9 @@ trait synapse_router
     protected function sm_set($a, $need, $field, $order)
     {
         $key = self::sm_sortkey($field);
-        $load = static function ($st, $folder) use ($a, $need, $field, $order, $key) {
+        // the session keeps UIDs and numbers only; subjects and addresses would be a stored copy of mail
+        $text = !in_array($key, ['ARRIVAL', 'DATE', 'SIZE'], true);
+        $load = function ($st, $folder) use ($a, $need, $field, $order, $key, $text) {
             $conn = $st->conn ?? null;
             if (!$conn instanceof rcube_imap_generic || !$conn->connected() || !$conn->select($folder)) {
                 return null;
@@ -342,20 +346,28 @@ trait synapse_router
                 $uids = array_map('intval', $index->get());
                 $c = ['sort' => $sort, 't' => time(), 'exists' => $exists, 'next' => $next, 'n' => count($uids),
                     'uids' => array_slice($uids, 0, max(2 * $need, 500)), 'keys' => []];
+                unset($this->sm_text_keys[$a]);
             }
-            $missing = array_values(array_diff(array_slice($c['uids'], 0, $need), array_keys($c['keys'])));
+            $keys = $text ? ($this->sm_text_keys[$a][$sort] ?? []) : $c['keys'];
+            $missing = array_values(array_diff(array_slice($c['uids'], 0, $need), array_keys($keys)));
             if ($missing) {
                 $got = $conn->fetchHeaderIndex($folder, $missing, $key, false, true, true);
                 if (!is_array($got)) {
                     return null;
                 }
                 foreach ($missing as $uid) {
-                    $c['keys'][$uid] = self::sm_keyval($key, $got[$uid] ?? null);
+                    $keys[$uid] = self::sm_keyval($key, $got[$uid] ?? null);
                 }
+            }
+            if ($text) {
+                $this->sm_text_keys[$a][$sort] = $keys;
+                $c['keys'] = [];
+            } else {
+                $c['keys'] = $keys;
             }
             $_SESSION['synapse_sets'][$a] = $c;
 
-            return $c;
+            return ['keys' => $keys] + $c;
         };
 
         return $a === 0 ? $this->sm_own(function () use ($load) { return $this->check_connection() ? $load($this, 'INBOX') : null; })
