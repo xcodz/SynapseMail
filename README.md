@@ -101,8 +101,9 @@ the features are those of 3.6.0. Earlier releases stay under the licence they we
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
 
-### 🎨 [Cyber Screeshots →](#-screenshots)
-
+<div align="center">
+# 🎨 [Cyber Screeshots →](#-screenshots)
+</div>
 <a id="new-356"></a>
 
 ## 🛡️ 3.5.6 and 3.5.5: security updates
