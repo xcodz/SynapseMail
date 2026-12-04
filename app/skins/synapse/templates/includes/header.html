@@ -26,6 +26,7 @@
 		<roundcube:if condition="env:task == 'mail'" />
 			<div class="search-suggest" id="searchSuggest" role="listbox" aria-label="<roundcube:label name="synapse_core.ss_label" />" hidden></div>
 			<span class="voice" id="searchStatus" role="status" aria-live="polite"></span>
+			<button type="button" class="search-stop" id="searchStop" title="<roundcube:label name="synapse_core.ss_stop_title" />" hidden><roundcube:label name="synapse_core.ss_stop" /></button>
 		<roundcube:endif />
 		<kbd>/</kbd>
 		<roundcube:if condition="env:task == 'mail'" />

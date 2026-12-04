@@ -114,6 +114,8 @@ class synapse_search
             }
         }
         if (!empty($rcmail->output) && $rcmail->output->type === 'html') {
+            // the server has a full-text index (a hint only): then the "can be slow" notice stays away (CE-013d)
+            $rcmail->output->set_env('synapse_search_fuzzy', !empty($_SESSION['synapse_search_fuzzy']));
             $rcmail->output->set_env('synapse_recent_searches', array_values(array_filter((array) $rcmail->config->get('synapse_recent_searches', []), 'is_string')));
         }
     }
@@ -191,10 +193,31 @@ class synapse_search
      */
     public static function search_before($args)
     {
+        self::note_fuzzy(rcmail::get_instance()->storage);
         if (is_array($args['folder'] ?? null) && count($args['folder']) > 1 && self::all_scope()) {
             $rcmail = rcmail::get_instance();
             $args['folder'] = self::without_bins($args['folder'], [$rcmail->config->get('trash_mbox'), $rcmail->config->get('junk_mbox')]);
         }
+
+        return $args;
+    }
+
+    /**
+     * SEARCH=FUZZY (RFC 6203) is the only standard sign that an IMAP server searches message text through an index.
+     * It is read at sign-in and on each search, and kept in the session for the mail page; it is a hint, not a
+     * promise (a server may index without saying so, or say so and still be slow).
+     */
+    public static function note_fuzzy($storage)
+    {
+        if ($storage instanceof rcube_imap && $storage->is_connected()) {
+            $_SESSION['synapse_search_fuzzy'] = (bool) $storage->get_capability('SEARCH=FUZZY');
+        }
+    }
+
+    /** Hook login_after: the own server's text-search hint, while the sign-in connection is open */
+    public static function login_after($args)
+    {
+        self::note_fuzzy(rcmail::get_instance()->get_storage());
 
         return $args;
     }

@@ -737,6 +737,24 @@ $check(synapse_search::recent_add(['b', 'A', 'c'], 'a') === ['a', 'b', 'c'] && c
     && strpos((string) file_get_contents($skin13 . '/lumen.css'), '.inbox-panel:not(.settings-list-panel):has(> .inbox-notes > :not([hidden]))') !== false && $ar13,
     'search bar: recent searches (10, newest first, no repeats) kept in the preferences with a clear action; suggestions are a combobox; the open tab goes with text searches; results are announced');
 
+// CE-013d: cost guards. A message-text search outside this folder or in a big folder gets a notice (not when the
+// server says SEARCH=FUZZY); Roundcube's 60-second slices of a search of several folders can be stopped
+$search13 = (string) file_get_contents(__DIR__ . '/../lib/synapse_search.php');
+$labels = [];
+$messages = [];
+include __DIR__ . '/../localization/fa_IR.inc';
+$fa13 = !empty($labels['search_slow']) && !empty($labels['ss_stop']) && !empty($labels['ss_stopped']);
+$check(strpos($search13, "\$_SESSION['synapse_search_fuzzy'] = (bool) \$storage->get_capability('SEARCH=FUZZY');") !== false
+    && strpos($search13, "\$rcmail->output->set_env('synapse_search_fuzzy', !empty(\$_SESSION['synapse_search_fuzzy']));") !== false
+    && strpos($search13, "self::note_fuzzy(rcmail::get_instance()->storage);") !== false
+    && strpos($core13, "\$this->add_hook('login_after', ['synapse_search', 'login_after']);") !== false
+    && strpos($hdr13, 'id="searchStop"') !== false && strpos($tpl13, 'id="sp_slow" role="status" hidden') !== false
+    && strpos($ui13, "if (rc.env.synapse_search_fuzzy || !String(text || '').trim()) return false;") !== false
+    && strpos($ui13, "return scope == 'sub' || scope == 'all' || scope == 'inboxes' || all || folderTotal >= 5000;") !== false
+    && strpos($ui13, "rc.continue_search = function (requestId) {") !== false && strpos($ui13, "clearTimeout(contTimer);") !== false
+    && strpos($ui13, "rc.list_mailbox(rc.env.mailbox, 1);") !== false && $fa13,
+    'search cost: a message-text search across folders or in a big folder is flagged (not with a text index); a long search of several folders can be stopped and shows what was found');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

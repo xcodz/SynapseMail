@@ -1421,8 +1421,12 @@ var UI = (function () {
     closeMenus();
   }
 
+  // CE-013d: would this search text be a slow one (set by initSearchAssist)?
+  var slowSearch = function () { return false; };
+
   function search() {
     if (rc.env.task == 'settings') return false;
+    if (rc.env.task == 'mail' && byId('searchInput') && slowSearch(byId('searchInput').value)) rc.display_message(t('search_slow'), 'notice', 8000);
     // the search text decides the scope: in:sub, in:all or in:inboxes in it (CE-013), else this folder
     if (rc.env.task == 'mail') rc.env.search_scope = 'base';
     var st = byId('searchStatus'); if (st && rc.env.task == 'mail') st.textContent = t('ss_searching');
@@ -1449,6 +1453,7 @@ var UI = (function () {
 
     function showRows() {
       var d = el('date').value;
+      if (byId('sp_slow')) byId('sp_slow').hidden = !slowSearch(S.write(fields(), kept));
       byId('sp_on_row').hidden = d != 'on';
       byId('sp_between_row').hidden = d != 'between';
       byId('sp_scope_note').hidden = el('scope').value != 'all';
@@ -1498,6 +1503,8 @@ var UI = (function () {
       if (narrow() && /INPUT|SELECT/.test(e.target.tagName)) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
     });
         el('date').addEventListener('change', showRows);
+    form.addEventListener('input', function () { if (byId('sp_slow')) byId('sp_slow').hidden = !slowSearch(S.write(fields(), kept)); });
+    mods.addEventListener('change', showRows);
     el('scope').addEventListener('change', showRows);
     mods.addEventListener('change', function () {
       var m = {}; mods.querySelectorAll('input:checked').forEach(function (i) { m[i.value] = 1; });
@@ -1692,14 +1699,57 @@ var UI = (function () {
         if (ops.length) { e.preventDefault(); removeToken(ops[ops.length - 1].i); }
       }
     });
+    /*
+     * CE-013d cost guards. Shared hosting has no search index, so a search in message text is read from every message
+     * on the server. Such a search outside this folder, or in a folder of about 5,000 messages or more, gets a
+     * notice. A server that says it has a text index (SEARCH=FUZZY, a hint) gets none.
+     */
+    var folderTotal = 0;
+    rc.addEventListener('listupdate', function () { if (!rc.env.search_request) folderTotal = +rc.env.messagecount || 0; });
+    slowSearch = function (text) {
+      if (rc.env.synapse_search_fuzzy || !String(text || '').trim()) return false;
+      var ops = S.operators(text), m = (rc.env.search_mods || {})[rc.env.mailbox] || (rc.env.search_mods || {})['*'] || {};
+      var words = S.split(text).some(function (w) { return w != 'OR' && !/^-?[a-z_]+:/i.test(w); });
+      var inText = ops.some(function (o) { return o.op == 'body' || o.op == 'text'; }) || (words && (m.body || m.text));
+      if (!inText) return false;
+      var scope = ops.filter(function (o) { return o.op == 'in'; }).map(function (o) { return o.value.toLowerCase(); }).pop();
+      var all = rc.env.synapse_inbox && rc.env.synapse_inbox.all && rc.env.mailbox == 'INBOX'; // every inbox's server
+      return scope == 'sub' || scope == 'all' || scope == 'inboxes' || all || folderTotal >= 5000;
+    };
+    // Roundcube searches several folders in 60-second slices and asks again for the rest: a Stop button meanwhile.
+    // Stop drops the next slice and lists what was found so far (Roundcube lists an unfinished search like a finished one).
+    var stop = byId('searchStop'), contTimer = null, sliced = false;
+    rc.continue_search = function (requestId) {
+      var lock = rc.set_busy(true, 'stillsearching');
+      sliced = true;
+      if (stop) stop.hidden = false;
+      contTimer = setTimeout(function () {
+        var url = rc.search_params();
+        url._continue = requestId;
+        rc.env.qsearch = { lock: lock, request: rc.http_request('search', url, lock) };
+      }, 100);
+    };
+    if (stop) stop.addEventListener('click', function () {
+      clearTimeout(contTimer);
+      if (rc.env.qsearch) rc.abort_request(rc.env.qsearch);
+      rc.env.qsearch = null;
+      stop.hidden = true;
+      rc.list_mailbox(rc.env.mailbox, 1);
+      rc.display_message(t('ss_stopped'), 'notice');
+      if (status) status.textContent = t('ss_stopped');
+      bar.focus();
+    });
     rc.addEventListener('responseaftersearch', function () {
+      var more = sliced;
+      if (stop && !more) stop.hidden = true;
+      sliced = false;
       var n = +rc.env.messagecount || 0, q = bar.value.trim();
       // the server keeps it (synapse_search::recent_start); the list here follows without a reload
       if (q && q.length <= 200) {
         var r = (rc.env.synapse_recent_searches || []).filter(function (x) { return x.toLowerCase() != q.toLowerCase(); });
         rc.env.synapse_recent_searches = [q].concat(r).slice(0, 10);
       }
-      if (status) status.textContent = n ? t('ss_found', { n: n }) : t('ss_none');
+      if (status) status.textContent = more ? t('ss_searching') : n ? t('ss_found', { n: n }) : t('ss_none');
       renderChips();
     });
     renderChips();

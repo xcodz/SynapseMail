@@ -119,6 +119,7 @@ class synapse_core extends rcube_plugin
         require_once __DIR__ . '/lib/synapse_search.php';
         $this->add_hook('mail_search_option', ['synapse_search', 'option_hook']);
         $this->add_hook('imap_search_before', ['synapse_search', 'search_before']);
+        $this->add_hook('login_after', ['synapse_search', 'login_after']);
         synapse_search::scope();
         synapse_search::recent_start();
         $this->register_action('plugin.synapse-search-recent', ['synapse_search', 'action_recent']);
