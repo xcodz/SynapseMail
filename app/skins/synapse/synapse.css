@@ -750,7 +750,10 @@ body.task-login, body.task-logout { --green: var(--accent); --green-2: var(--acc
 .about-powered:hover b { color: var(--green); }
 .about-core .ghost-btn svg { width: 15px; }
 @media (max-width: 680px) { .about-grid { grid-template-columns: 1fr; } .about-dev { grid-template-columns: 54px 1fr; } .about-dev a.about-powered { grid-column: 1 / -1; text-align: left; } .about-scroll { padding: 20px 18px; } }
-.template-credit { opacity: .6; }
+/* CE-010 R1: the credit reads as text (it carries the version): full strength on the AA dim token, readable size */
+.template-credit { opacity: 1; font-size: 8px; }
+/* on a chip of its own (as in Lumen): it sits over the list, whose text would show through it */
+:root:not([data-look="lumen"]) .template-credit { padding: 1px 6px; background: var(--bg-soft); border: 1px solid var(--line); }
 /* keep the background layer (template topo + HUD canvas) underneath every panel */
 .tactical-atmosphere { z-index: -1; }
 @media (max-width: 680px) {

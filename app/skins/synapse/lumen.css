@@ -281,7 +281,7 @@
 :root[data-look="lumen"] .scrim { background: var(--overlay); }
 :root[data-look="lumen"] .toast { height: auto; min-height: 46px; border: 1px solid var(--glass-edge); border-left: 0; border-radius: 14px; background: var(--pop); box-shadow: var(--shadow-pop);
   font-size: 13px; font-weight: 500; color: var(--text); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
-:root[data-look="lumen"] .template-credit { font-size: 11px; opacity: .8; color: var(--dim); right: calc(var(--gap) + 18px); bottom: 2px; }
+:root[data-look="lumen"] .template-credit { font-size: 11px; opacity: 1; color: var(--muted); right: calc(var(--gap) + 18px); bottom: 2px; }
 @media (max-width: 1100px) { :root[data-look="lumen"] .template-credit { right: 12px; } }
 /* the user's own picture can be any colour: the credit line keeps a glass pill so it stays readable */
 :root[data-look="lumen"]:is([data-bg], :has(#synapseBg)) .template-credit { padding: 1px 8px; border-radius: 999px; background: var(--glass-3); color: var(--muted); opacity: 1; }

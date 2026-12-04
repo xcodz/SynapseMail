@@ -1022,8 +1022,10 @@ $syn10 = (string) file_get_contents($skin10 . '/synapse.css');
 $check(!$low10 && strpos((string) ($meta10['meta']['viewport'] ?? ''), 'maximum-scale') === false && strpos((string) ($meta10['meta']['viewport'] ?? ''), 'user-scalable') === false
     && strpos($syn10, "[contenteditable=\"true\"] { font-size: 16px !important; }") !== false
     && strpos($ui10, "['.theme-popover, .command-palette', function (el) { return el.classList.contains('open'); }]") !== false && strpos($ui10, '    initInert();') !== false
+    && strpos($ui10, 'syncInert(menu); // now, not after this task') !== false && strpos($ui10, 'function focusBack(el, fallback)') !== false
+    && strpos($ui10, "var first = box.querySelector('.compose-footer .attach-btn')") !== false
     && strpos((string) file_get_contents($skin10 . '/styles.css'), '.preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim);') !== false,
-    'accessibility: pinch zoom allowed (16px fields on touch phones), closed menus and drawers inert, text tokens of every Cyber style at least 4.5:1 on its backgrounds' . ($low10 ? ': ' . implode(', ', $low10) : ''));
+    'accessibility: pinch zoom allowed (16px fields on touch phones), closed menus and drawers inert (lifted at once when they open, focus back when they close), text tokens of every Cyber style at least 4.5:1 on its backgrounds' . ($low10 ? ': ' . implode(', ', $low10) : ''));
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');

@@ -414,7 +414,7 @@ var UI = (function () {
   /* ---------- popovers / menus (template .theme-popover) ---------- */
   function closeMenus(except) {
     doc.querySelectorAll('.theme-popover.open').forEach(function (p) {
-      if (p !== except) { p.classList.remove('open'); p.setAttribute('aria-hidden', 'true'); }
+      if (p !== except) { p.classList.remove('open'); p.setAttribute('aria-hidden', 'true'); syncInert(p); }
     });
   }
 
@@ -430,6 +430,7 @@ var UI = (function () {
     }
     menu.classList.toggle('open', open);
     menu.setAttribute('aria-hidden', String(!open));
+    syncInert(menu); // now, not after this task: an opener may focus inside the menu right away
     return false;
   }
 
@@ -527,15 +528,26 @@ var UI = (function () {
     }).join('') : '<div class="command-empty">' + esc(t('palette_empty')) + '</div>';
     icons();
   }
+  // CE-010 R1: when an overlay closes, the focus goes back to what opened it if that can still take it, else to fallback
+  function focusBack(el, fallback) {
+    var ok = function (x) { return x && x !== doc.body && x.focus && doc.contains(x) && !x.closest('[inert]') && x.getClientRects().length > 0; };
+    if (ok(el)) el.focus(); else if (ok(fallback)) fallback.focus();
+  }
   function openPalette() {
     commands = buildCommands(); // mailboxes and other entries can change after the page loaded
     var p = byId('commandPalette'); if (!p) return;
+    if (!p.classList.contains('open')) openPalette.back = doc.activeElement;
     closeMenus();
-    p.classList.add('open'); p.setAttribute('aria-hidden', 'false');
+    p.classList.add('open'); p.setAttribute('aria-hidden', 'false'); syncInert(p);
     byId('commandInput').value = ''; commandIndex = 0; renderCommands();
     setTimeout(function () { byId('commandInput').focus(); }, 80);
   }
-  function closePalette() { var p = byId('commandPalette'); if (p) { p.classList.remove('open'); p.setAttribute('aria-hidden', 'true'); } }
+  function closePalette() {
+    var p = byId('commandPalette'); if (!p || !p.classList.contains('open')) return;
+    var had = p.contains(doc.activeElement) || doc.activeElement === doc.body;
+    p.classList.remove('open'); p.setAttribute('aria-hidden', 'true'); syncInert(p);
+    if (had) focusBack(openPalette.back, byId('searchInput'));
+  }
   function runCommand(c) { if (c) { closePalette(); c.action(); } }
 
   function toggleDensity() {
@@ -1373,6 +1385,7 @@ var UI = (function () {
   function composeWindow() { var f = byId('composeFrame'); try { return f && f.contentWindow; } catch (e) { return null; } }
   function openCompose(url) {
     var drawer = byId('composeDrawer'); if (!drawer) return rc.redirect(url);
+    if (!drawer.contains(doc.activeElement)) openCompose.back = doc.activeElement;
     closeMenus(); closePalette();
     doc.body.classList.remove('mobile-nav-open');
     if (readerOpen() && window.innerWidth <= 1100) closeReader();
@@ -1386,6 +1399,7 @@ var UI = (function () {
     if (!drawer.classList.contains('open')) expandCompose(doc.documentElement.dataset.look == 'lumen'); // Lumen writes in the large window; the button still shrinks it
     drawer.classList.add('open', 'loading');
     drawer.setAttribute('aria-hidden', 'false');
+    syncInert(drawer);
     scrim(true);
   }
   function expandCompose(on) {
@@ -1411,8 +1425,11 @@ var UI = (function () {
       ]);
     }
     // Lumen closes in place (fade); Cyber drops back to the small drawer as before
+    var had = drawer.contains(doc.activeElement) || doc.activeElement === doc.body;
     drawer.classList.remove('open', 'minimized'); if (doc.documentElement.dataset.look != 'lumen') drawer.classList.remove('expanded');
     drawer.setAttribute('aria-hidden', 'true');
+    syncInert(drawer);
+    if (had) focusBack(openCompose.back, byId('composeButton'));
     scrim(false);
     setTimeout(function () {
       byId('composeFrame').src = 'about:blank';
@@ -1421,21 +1438,34 @@ var UI = (function () {
     }, 300);
   }
 
-  /* template-styled confirm (compose drawer chrome) */
-  function confirmBox(title, text, buttons) {
+  /*
+   * template-styled confirm (compose drawer chrome). Focus goes to the first button that is not the main action (Cancel),
+   * Escape closes it like Cancel, and the focus comes back to back (default: what had it) when that can take it (CE-010)
+   */
+  function confirmBox(title, text, buttons, back) {
+    back = back || doc.activeElement;
     var box = byId('synapseConfirm');
-    if (!box) { box = doc.createElement('section'); box.id = 'synapseConfirm'; box.className = 'compose-drawer synapse-dialog'; doc.body.appendChild(box); }
+    if (!box) { box = doc.createElement('section'); box.id = 'synapseConfirm'; box.className = 'compose-drawer synapse-dialog'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true'); doc.body.appendChild(box); }
+    box.setAttribute('aria-label', title);
     box.innerHTML = '<div class="drawer-header"><div><span>' + esc(t('confirm_kicker')) + '</span><h2>' + esc(title) + '</h2></div><div><button data-close aria-label="' + esc(rc.gettext('close')) + '"><i data-lucide="x"></i></button></div></div>'
       + '<div class="dialog-copy">' + esc(text) + '</div><div class="compose-footer">' + buttons.map(function (b, i) {
         return '<button type="button" data-i="' + i + '" class="' + (b.primary ? 'transmit-btn' : 'attach-btn') + '">' + esc(b.label) + '</button>';
       }).join('') + '</div>';
     box.classList.add('open');
+    syncInert(box);
     icons();
+    var close = function () {
+      box.classList.remove('open'); box.onkeydown = null; syncInert(box);
+      if (back && back.focus && doc.contains(back) && !back.closest('[inert]')) back.focus();
+    };
     box.onclick = function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      box.classList.remove('open');
+      close();
       if (b.dataset.i) buttons[b.dataset.i].action();
     };
+    box.onkeydown = function (e) { if (e.key == 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    var first = box.querySelector('.compose-footer .attach-btn') || box.querySelector('.compose-footer button');
+    if (first) first.focus();
     return false;
   }
 
@@ -1444,7 +1474,7 @@ var UI = (function () {
     if (!d) { rc.goto_url('settings/about'); return false; }
     open = open !== false && !d.classList.contains('open');
     closeMenus();
-    d.classList.toggle('open', open); d.setAttribute('aria-hidden', String(!open));
+    d.classList.toggle('open', open); d.setAttribute('aria-hidden', String(!open)); syncInert(d);
     scrim(open);
     return false;
   }
@@ -1853,7 +1883,7 @@ var UI = (function () {
       + '<div class="compose-footer"><button type="button" class="attach-btn" data-close>' + esc(rc.gettext('cancel')) + '</button><button type="submit" class="transmit-btn">' + esc(saveLabel) + '</button></div></form>';
     var input = byId('synapseNameInput'), err = byId('synapseNameError'), form = box.querySelector('form'), busy = false;
     input.value = value;
-    var close = function () { box.classList.remove('open'); box.onkeydown = null; if (back && back.focus && doc.contains(back)) back.focus(); };
+    var close = function () { box.classList.remove('open'); box.onkeydown = null; syncInert(box); if (back && back.focus && doc.contains(back) && !back.closest('[inert]')) back.focus(); };
     box.onkeydown = function (e) { if (e.key == 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
     box.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
     form.addEventListener('submit', function (e) {
@@ -1866,6 +1896,7 @@ var UI = (function () {
       onSave(name, function (text) { if (text) fail(text); else { busy = false; close(); } });
     });
     box.classList.add('open');
+    syncInert(box);
     icons();
     setTimeout(function () { input.focus(); input.select(); }, 30);
   }
@@ -1984,19 +2015,23 @@ var UI = (function () {
       var b = holder && holder.querySelector('.saved-more[data-id="' + menuFor + '"]');
       if (back && b) b.focus();
     }
+    // the menu button of a saved search (where the focus returns: the menu item that started an action is inert by then)
+    function moreButton(id) { return holder && holder.querySelector('.saved-more[data-id="' + id + '"]'); }
     function renameSaved(id) {
       var s = savedList().filter(function (x) { return x.id == id; })[0]; if (!s) return;
       nameBox(t('saved_rename_title'), s.name, t('saved_rename'), function (name, done) {
         savedCall({ _act: 'rename', _id: id, _name: name }).then(function (r) {
           if (!r.ok) { done(savedError(r.error)); return; }
           done(null);
-          var b = holder.querySelector('.saved-more[data-id="' + id + '"]'); if (b) b.focus();
+          var b = moreButton(id); if (b) b.focus();
         }).catch(function () { done(t('saved_err_failed')); });
-      });
+      }, moreButton(id));
     }
     function deleteSaved(id) {
       var s = savedList().filter(function (x) { return x.id == id; })[0]; if (!s) return;
       var open = current(), wasOpen = open && open.saved == id;
+      // after a delete its entry is gone: the focus goes to the nearest saved search left, else the first view
+      var ids = savedList().map(function (x) { return x.id; }), at = ids.indexOf(id), near = ids[at + 1] || ids[at - 1];
       confirmBox(t('saved_delete_title'), t('saved_delete_text', { name: s.name }), [
         { label: rc.gettext('cancel'), action: function () { } },
         { label: t('saved_delete'), primary: true, action: function () {
@@ -2004,9 +2039,10 @@ var UI = (function () {
             if (!r.ok) { rc.display_message(savedError(r.error), 'error'); return; }
             rc.display_message(t('saved_deleted', { name: s.name }), 'confirmation');
             if (wasOpen) mark();
+            var to = (near && holder.querySelector('[data-saved="' + near + '"]')) || nav.querySelector('[data-view]'); if (to) to.focus();
           }).catch(function () { rc.display_message(t('saved_err_failed'), 'error'); });
         } }
-      ]);
+      ], moreButton(id));
     }
     // the list under the views (hidden while there is none)
     function draw() {
