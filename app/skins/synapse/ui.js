@@ -1481,7 +1481,8 @@ var UI = (function () {
       fill();
       toggleMenu('searchMenu', byId('searchForm'), true);
       button.setAttribute('aria-expanded', 'true');
-      setTimeout(function () { el('from').focus(); }, 30);
+      // phones: the title, so the keyboard does not open over half the sheet before a field is chosen
+      setTimeout(function () { (narrow() ? byId('searchPanelTitle') : el('from')).focus(); }, 30);
     }
     function close(back) {
       toggleMenu('searchMenu', null, false);
@@ -1489,7 +1490,12 @@ var UI = (function () {
       if (back) button.focus();
     }
 
-    el('date').addEventListener('change', showRows);
+    function narrow() { return window.matchMedia('(max-width: 680px)').matches; }
+    // phones: a field chosen in the sheet scrolls into view once the keyboard is open
+    form.addEventListener('focusin', function (e) {
+      if (narrow() && /INPUT|SELECT/.test(e.target.tagName)) setTimeout(function () { e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
+    });
+        el('date').addEventListener('change', showRows);
     el('scope').addEventListener('change', showRows);
     mods.addEventListener('change', function () {
       var m = {}; mods.querySelectorAll('input:checked').forEach(function (i) { m[i.value] = 1; });

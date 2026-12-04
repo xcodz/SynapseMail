@@ -680,6 +680,25 @@ $check(strpos($tpl13, '<form id="searchPanelForm" novalidate>') !== false && str
     && synapse_search::without_bins(['INBOX', 'Trash', 'Trash/Old', 'Trashy', 'Junk', 'INBOX.Junk', 'Sent'], ['Trash', 'Junk', null]) === ['INBOX', 'Trashy', 'INBOX.Junk', 'Sent']
     && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('imap_search_before', ['synapse_search', 'search_before']);") !== false,
     'search panel: in both designs from one template and script, on phones too; labels in en, fa and ar; "All folders" leaves out Trash and Junk and their subfolders');
+// b-R1: on phones the sheet scrolls under a fixed Search/Clear row, sits above notices, and starts on its title;
+// every skin stylesheet has balanced braces (one stray "}" silently drops the rule after it)
+$css13 = [];
+foreach (['styles.css', 'synapse.css', 'lumen.css', 'login.css'] as $f13) {
+    $src13 = preg_replace('~/\*.*?\*/~s', '', (string) file_get_contents($skin13 . '/' . $f13));
+    $depth13 = 0;
+    $low13 = 0;
+    foreach (str_split($src13) as $c13) {
+        $depth13 += ($c13 === '{') - ($c13 === '}');
+        $low13 = min($low13, $depth13);
+    }
+    $css13[$f13] = [$depth13, $low13];
+}
+$syn13 = (string) file_get_contents($skin13 . '/synapse.css');
+$check($css13 === ['styles.css' => [0, 0], 'synapse.css' => [0, 0], 'lumen.css' => [0, 0], 'login.css' => [0, 0]]
+    && strpos($syn13, '.search-panel .popover-actions { position: sticky; bottom: 0;') !== false && strpos($syn13, '.theme-popover.search-panel.open { transform: none; z-index: 150; }') !== false
+    && strpos($syn13, '.search-panel #searchPanelForm { flex: 1 1 auto; min-height: 0; overflow-y: auto;') !== false
+    && strpos($tpl13, '<span id="searchPanelTitle" tabindex="-1">') !== false && strpos($ui13, "(narrow() ? byId('searchPanelTitle') : el('from')).focus();") !== false,
+    'search panel on phones: the fields scroll, Search and Clear stay at the bottom above notices, focus starts on the title; skin stylesheets have balanced braces');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');

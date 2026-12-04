@@ -162,15 +162,18 @@ a.theme-choice.disabled { display: none; }
 .sp-more[open] summary::before { transform: rotate(45deg); }
 .sp-more .option-grid { border-bottom: 0; }
 [data-theme="soft"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { background: var(--field); color-scheme: light; }
-/* phones: the panel is a sheet from the bottom, the fields stack under their labels */
+/* phones: the panel is a sheet from the bottom (above notices and toasts); the fields scroll, Search and Clear stay */
 @media (max-width: 680px) {
-  .theme-popover.search-panel { top: auto !important; bottom: 0; left: 0 !important; right: 0; width: 100vw; max-height: 86dvh; padding-bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateY(16px); }
-  .theme-popover.search-panel.open { transform: none; }
+  .theme-popover.search-panel { top: auto !important; bottom: 0; left: 0 !important; right: 0; width: 100vw; max-height: 86dvh; display: flex; flex-direction: column; overflow: hidden; padding: 10px 10px 0; transform: translateY(16px); }
+  .theme-popover.search-panel.open { transform: none; z-index: 150; }
+  .search-panel > .popover-heading { flex: 0 0 auto; }
+  .search-panel #searchPanelForm { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .search-panel .popover-actions { position: sticky; bottom: 0; z-index: 1; margin-top: 4px; padding: 10px 7px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-soft); border-top: 1px solid var(--line); }
   .search-panel .field-row { grid-template-columns: 1fr; gap: 4px; padding-block: 8px; }
   .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 40px; font-size: 16px; }
   .sp-checks { grid-template-columns: 1fr; }
   .sp-checks .secure-option, .sp-more .secure-option { min-height: 40px; }
-  .search-panel .popover-actions button { min-height: 44px; flex: 1; }
+  .search-panel .popover-actions button { min-height: 44px; flex: 1; justify-content: center; }
 }
 .ghost-btn, .solid-btn { height: 34px; border: 1px solid var(--line-strong); display: inline-flex; align-items: center; gap: 8px; padding: 0 13px; cursor: pointer; font: 600 9px IBM Plex Mono, monospace; letter-spacing: .08em; text-transform: uppercase; background: transparent; color: var(--muted); }
 .ghost-btn:hover { color: var(--green); border-color: var(--green); }
@@ -1028,7 +1031,7 @@ html.iframe body.action-preview .reader-body { height: 100%; }
 .sa-tip a { color: var(--green); }
 .sa-modes { grid-template-columns: 1fr 1fr; margin-bottom: 16px; }
 .sa-certs { display: flex; flex-wrap: wrap; gap: 8px; }
-.sa-message { min-height: 1.4em; text-align: left; font: 500 12px/1.6 inherit; letter-spacing: 0; }
+.sa-message { min-height: 1.4em; text-align: left; font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.6; letter-spacing: 0; }
 .sa-message.ok { color: var(--green); }
 .sa-resend { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
 .sa-check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
