@@ -433,6 +433,42 @@ var UI = (function () {
     return false;
   }
 
+  /*
+   * CE-010: a closed menu, panel, dialog, drawer or reader only fades out (opacity 0, no pointer events), so it stayed
+   * in the keyboard order and the accessibility tree: Tab walked through invisible menus and the closed search panel.
+   * Closed ones are inert now (out of both), open ones not; the fade is untouched. A browser without inert keeps
+   * today's behaviour.
+   */
+  var INERT = [
+    ['.theme-popover, .command-palette', function (el) { return el.classList.contains('open'); }],
+    ['.compose-drawer', function (el) { return el.classList.contains('open') || el.classList.contains('minimized'); }],
+    ['#mailStage:not(.settings-stage) > #readerDrawer', function (el) { var st = el.parentElement; return st.classList.contains('reader-active') || st.classList.contains('reader-full'); }]
+  ];
+  function syncInert(el) {
+    for (var i = 0; i < INERT.length; i++) {
+      if (!el.matches(INERT[i][0])) continue;
+      var open = INERT[i][1](el);
+      if (open && el.hasAttribute('inert')) el.removeAttribute('inert');
+      else if (!open && !el.hasAttribute('inert')) el.setAttribute('inert', '');
+      return;
+    }
+  }
+  function initInert() {
+    // the rail item of the open section is the current page, not a disabled link (Roundcube disables its command)
+    doc.querySelectorAll('.rail-item.active').forEach(function (a) { a.setAttribute('aria-current', 'page'); });
+    if (!('inert' in HTMLElement.prototype) || !window.MutationObserver) return;
+    var all = INERT.map(function (x) { return x[0]; }).join(', ');
+    doc.querySelectorAll(all).forEach(syncInert);
+    new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        if (m.type == 'childList') { m.addedNodes.forEach(function (n) { if (n.nodeType == 1 && n.matches(all)) syncInert(n); }); return; }
+        var t = m.target;
+        if (t.matches(all)) syncInert(t);
+        else if (t.id == 'mailStage' && byId('readerDrawer')) syncInert(byId('readerDrawer'));
+      });
+    }).observe(doc.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
+  }
+
   /* ---------- command palette ---------- */
   var commands = [], commandIndex = 0;
   function buildCommands() {
@@ -3394,6 +3430,7 @@ var UI = (function () {
     enhanceButtons();
     rc.add_label({ refreshing: t('autocheck'), checkingmail: t('autocheck') });
     initSelects();
+    initInert();
     initNoAutofill();
     if (rc.env.task != 'login' && rc.env.task != 'logout') mirrorMessages();
     doc.addEventListener('click', function (e) { if (!e.target.closest('.theme-popover, .synapse-dialog')) closeMenus(); });

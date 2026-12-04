@@ -151,8 +151,9 @@ class synapse_contacts
         }
         $label = $rcmail->gettext(['name' => 'synapse_core.collect_label', 'vars' => ['book' => $rcmail->gettext('collectedrecipients')]]);
         $options = ['synapse_collect' => [
-            'title' => html::label($id, rcube::Q($label)),
-            'content' => (new html_checkbox($attrs))->show($on ? '1' : '') . $keep . html::p(['class' => 'hint', 'id' => $id . '_hint'], $hint),
+            // the help text under the label, so the box sits on the label's line (CE-010)
+            'title' => html::label($id, rcube::Q($label)) . html::p(['class' => 'hint', 'id' => $id . '_hint'], $hint),
+            'content' => (new html_checkbox($attrs))->show($on ? '1' : '') . $keep,
         ]];
         $rest = (array) ($args['blocks']['collected']['options'] ?? []);
         unset($rest['collected_recipients']);

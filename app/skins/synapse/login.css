@@ -12,13 +12,13 @@
  */
 :root {
   --bg: #080b09; --bg-soft: #0d110e; --panel: rgba(14,18,14,.95); --panel-2: rgba(22,27,21,.94);
-  --line: rgba(188,206,151,.16); --line-strong: rgba(188,206,151,.34); --text: #e7eadf; --muted: #899084; --dim: #5c655b;
+  --line: rgba(188,206,151,.16); --line-strong: rgba(188,206,151,.34); --text: #e7eadf; --muted: #899084; --dim: #7d847a;
   --accent: #b4cc77; --accent-2: #80994e; --amber: #e5aa4f; --red: #e26b56; --cyan: #69b3ad;
   color-scheme: dark;
 }
-:root[data-theme="blackops"] { --bg:#090806; --bg-soft:#15100c; --panel:rgba(21,16,11,.95); --panel-2:rgba(31,23,16,.94); --line:rgba(236,151,73,.16); --line-strong:rgba(236,151,73,.36); --text:#f0e7dd; --muted:#9d8b7b; --dim:#695d53; --accent:#ef9549; --accent-2:#b96127; --amber:#ffc06a; --cyan:#d47b55; }
-:root[data-theme="night"] { --bg:#020704; --bg-soft:#061009; --panel:rgba(4,15,8,.95); --panel-2:rgba(7,23,12,.94); --line:rgba(93,242,128,.15); --line-strong:rgba(93,242,128,.36); --text:#d8ffe0; --muted:#72a97e; --dim:#476b4f; --accent:#66f08a; --accent-2:#35b65a; --amber:#a7f6b5; --cyan:#69e69d; }
-:root[data-theme="agency"] { --bg:#061016; --bg-soft:#0a171e; --panel:rgba(8,22,29,.95); --panel-2:rgba(13,31,39,.94); --line:rgba(117,175,194,.16); --line-strong:rgba(117,175,194,.36); --text:#e4edf0; --muted:#829ba4; --dim:#526872; --accent:#79b6c9; --accent-2:#4f8799; --amber:#d9ad62; --cyan:#74c2d4; }
+:root[data-theme="blackops"] { --bg:#090806; --bg-soft:#15100c; --panel:rgba(21,16,11,.95); --panel-2:rgba(31,23,16,.94); --line:rgba(236,151,73,.16); --line-strong:rgba(236,151,73,.36); --text:#f0e7dd; --muted:#9d8b7b; --dim:#8b8076; --accent:#ef9549; --accent-2:#b96127; --amber:#ffc06a; --cyan:#d47b55; }
+:root[data-theme="night"] { --bg:#020704; --bg-soft:#061009; --panel:rgba(4,15,8,.95); --panel-2:rgba(7,23,12,.94); --line:rgba(93,242,128,.15); --line-strong:rgba(93,242,128,.36); --text:#d8ffe0; --muted:#72a97e; --dim:#64896c; --accent:#66f08a; --accent-2:#35b65a; --amber:#a7f6b5; --cyan:#69e69d; }
+:root[data-theme="agency"] { --bg:#061016; --bg-soft:#0a171e; --panel:rgba(8,22,29,.95); --panel-2:rgba(13,31,39,.94); --line:rgba(117,175,194,.16); --line-strong:rgba(117,175,194,.36); --text:#e4edf0; --muted:#829ba4; --dim:#758890; --accent:#79b6c9; --accent-2:#4f8799; --amber:#d9ad62; --cyan:#74c2d4; }
 
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }

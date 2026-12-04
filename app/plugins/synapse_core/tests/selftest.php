@@ -981,6 +981,50 @@ if (is_file($tool9)) {
         'frontend weight: the Lucide subset holds every icon the code names (also run-time and editor names) and warns once per unknown name; ui.min.js keeps every token and line break, risky code runs the same before and after, what it cannot read stops the step before anything is written; the release build runs the step' . ($node13 === '' ? ' (Node not found: parse and run checks not run)' : ''));
 }
 
+// accessibility (CE-010): zoom allowed, closed overlays inert, readable text tokens in every Cyber style
+$skin10 = __DIR__ . '/../../../skins/synapse';
+$meta10 = json_decode((string) file_get_contents($skin10 . '/meta.json'), true);
+$hex10 = static function ($h) { $h = ltrim($h, '#'); return [hexdec(substr($h, 0, 2)), hexdec(substr($h, 2, 2)), hexdec(substr($h, 4, 2))]; };
+$lum10 = static function ($c) { $r = array_map(static function ($v) { $v /= 255; return $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4; }, $c); return 0.2126 * $r[0] + 0.7152 * $r[1] + 0.0722 * $r[2]; };
+$ratio10 = static function ($a, $b) use ($lum10) { $x = $lum10($a); $y = $lum10($b); return (max($x, $y) + 0.05) / (min($x, $y) + 0.05); };
+$low10 = [];
+foreach (['styles.css', 'synapse.css', 'login.css'] as $css10) {
+    preg_match_all('/:root(?:\[data-theme="(\w+)"\])?\s*\{([^}]*)\}/', (string) file_get_contents("$skin10/$css10"), $blocks10, PREG_SET_ORDER);
+    $base10 = [];
+    foreach ($blocks10 as $b10) {
+        preg_match_all('/--(bg|bg-soft|text|muted|dim):\s*(#[0-9a-fA-F]{6})\b/', $b10[2], $t10);
+        $tok10 = array_combine($t10[1], $t10[2]);
+        if ($b10[1] === '') {
+            $base10 += $tok10;
+            continue;
+        }
+        $tok10 += $base10;
+        foreach (['text', 'muted', 'dim'] as $fg10) {
+            foreach (['bg', 'bg-soft'] as $bgk10) {
+                if (isset($tok10[$fg10], $tok10[$bgk10]) && $ratio10($hex10($tok10[$fg10]), $hex10($tok10[$bgk10])) < 4.5) {
+                    $low10[] = "$css10 {$b10[1]} --$fg10 on --$bgk10";
+                }
+            }
+        }
+    }
+    if ($css10 !== 'synapse.css') {
+        foreach (['text', 'muted', 'dim'] as $fg10) {
+            foreach (['bg', 'bg-soft'] as $bgk10) {
+                if (isset($base10[$fg10], $base10[$bgk10]) && $ratio10($hex10($base10[$fg10]), $hex10($base10[$bgk10])) < 4.5) {
+                    $low10[] = "$css10 :root --$fg10 on --$bgk10";
+                }
+            }
+        }
+    }
+}
+$ui10 = (string) file_get_contents($skin10 . '/ui.js');
+$syn10 = (string) file_get_contents($skin10 . '/synapse.css');
+$check(!$low10 && strpos((string) ($meta10['meta']['viewport'] ?? ''), 'maximum-scale') === false && strpos((string) ($meta10['meta']['viewport'] ?? ''), 'user-scalable') === false
+    && strpos($syn10, "[contenteditable=\"true\"] { font-size: 16px !important; }") !== false
+    && strpos($ui10, "['.theme-popover, .command-palette', function (el) { return el.classList.contains('open'); }]") !== false && strpos($ui10, '    initInert();') !== false
+    && strpos((string) file_get_contents($skin10 . '/styles.css'), '.preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim);') !== false,
+    'accessibility: pinch zoom allowed (16px fields on touch phones), closed menus and drawers inert, text tokens of every Cyber style at least 4.5:1 on its backgrounds' . ($low10 ? ': ' . implode(', ', $low10) : ''));
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

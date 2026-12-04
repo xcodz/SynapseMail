@@ -575,6 +575,8 @@
 :root[data-look="lumen"] .sec-card-head span { font-size: 12px; font-weight: 500; color: var(--muted); }
 :root[data-look="lumen"] .sec-card-head b { font-size: 18px; font-weight: 650; color: var(--text); }
 :root[data-look="lumen"] .sec-card.ok .sec-card-head b { color: var(--unread); }
+/* CE-010: on the light styles the green as text was 3.6:1; darker for the words, same hue */
+:root[data-look="lumen"]:not([data-lumen="dusk"]) .sec-card.ok .sec-card-head b { color: color-mix(in srgb, var(--unread) 72%, #000); }
 :root[data-look="lumen"] .sec-card-head svg { width: 22px; height: 22px; color: var(--accent); }
 :root[data-look="lumen"] .sec-card .data-block { font-size: 13px; line-height: 1.7; border-radius: 12px; border-color: var(--line); background: color-mix(in srgb, var(--text) 4%, transparent); }
 :root[data-look="lumen"] .sec-card p { font-size: 14px; }
@@ -849,6 +851,7 @@
   :root[data-look="lumen"] .theme-popover.search-panel { width: 100vw; max-height: 86dvh; border-radius: var(--r-card) var(--r-card) 0 0; }
   :root[data-look="lumen"] .search-panel .popover-actions { background: var(--pop); border-top-color: var(--line); }
   :root[data-look="lumen"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 42px; font-size: 16px; }
+  :root[data-look="lumen"] .search-panel .field-row .sx-select { height: 42px; }
 }
 :root[data-look="lumen"] .theme-choice em:empty { display: none; }
 

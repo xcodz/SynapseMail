@@ -19,7 +19,7 @@
   --line-strong: rgba(188, 206, 151, .32);
   --text: #e7eadf;
   --muted: #899084;
-  --dim: #626a60;
+  --dim: #7d847a;
   --green: #b4cc77;
   --green-2: #80994e;
   --amber: #e5aa4f;
@@ -35,17 +35,17 @@
 
 :root[data-theme="blackops"] {
   --bg: #0a0806; --bg-soft: #15100c; --panel: rgba(22, 17, 12, .95); --panel-2: rgba(31, 23, 16, .92);
-  --line: rgba(236, 151, 73, .16); --line-strong: rgba(236, 151, 73, .34); --text: #f0e7dd; --muted: #9d8b7b; --dim: #695d53;
+  --line: rgba(236, 151, 73, .16); --line-strong: rgba(236, 151, 73, .34); --text: #f0e7dd; --muted: #9d8b7b; --dim: #8b8076;
   --green: #ef9549; --green-2: #b96127; --amber: #ffc06a; --red: #ef6355; --cyan: #d47b55;
 }
 :root[data-theme="night"] {
   --bg: #020704; --bg-soft: #061009; --panel: rgba(4, 15, 8, .95); --panel-2: rgba(7, 23, 12, .92);
-  --line: rgba(93, 242, 128, .15); --line-strong: rgba(93, 242, 128, .34); --text: #d8ffe0; --muted: #72a97e; --dim: #476b4f;
+  --line: rgba(93, 242, 128, .15); --line-strong: rgba(93, 242, 128, .34); --text: #d8ffe0; --muted: #72a97e; --dim: #64896c;
   --green: #66f08a; --green-2: #35b65a; --amber: #a7f6b5; --red: #f16c65; --cyan: #69e69d;
 }
 :root[data-theme="agency"] {
   --bg: #061016; --bg-soft: #0a171e; --panel: rgba(8, 22, 29, .95); --panel-2: rgba(13, 31, 39, .92);
-  --line: rgba(117, 175, 194, .16); --line-strong: rgba(117, 175, 194, .34); --text: #e4edf0; --muted: #829ba4; --dim: #526872;
+  --line: rgba(117, 175, 194, .16); --line-strong: rgba(117, 175, 194, .34); --text: #e4edf0; --muted: #829ba4; --dim: #758890;
   --green: #79b6c9; --green-2: #4f8799; --amber: #d9ad62; --red: #e06e62; --cyan: #74c2d4;
 }
 
@@ -223,7 +223,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .channel-badge { flex: none; padding: 2px 5px; border: 1px solid var(--line-strong); color: var(--green); font: 600 8px IBM Plex Mono, monospace; letter-spacing: .08em; }
 .channel-badge.CYBER { color: var(--red); border-color: rgba(229,108,85,.34); }.channel-badge.COMMAND { color: var(--amber); border-color: rgba(229,170,79,.34); }.channel-badge.LOGISTICS { color: #a8ada5; }.channel-badge.PERSONAL { color: #d6d8d2; }
 .subject { color: #c9cdc5; font-size: 12px; font-weight: 500; flex: none; }.unread .subject { color: var(--text); font-weight: 700; }
-.preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #737b72; font-size: 11px; }
+.preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 11px; }
 .message-time { text-align: right; color: #8b9288; font: 500 9px IBM Plex Mono, monospace; }.unread .message-time { color: var(--green); font-weight: 600; }
 .attachment-mark { display: inline-flex; color: var(--dim); }.attachment-mark svg { width: 12px; }
 .empty-state { z-index: 3; position: absolute; inset: 142px 0 0; background: var(--panel); place-items: center; align-content: center; text-align: center; }

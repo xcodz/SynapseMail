@@ -19,7 +19,7 @@
 /* Soft Light: a calm grey-blue light theme (not stark white) for daylight rooms; WCAG AA text contrast */
 :root[data-theme="soft"] {
   --bg: #e3e7ed; --bg-soft: #edf0f4; --panel: rgba(246, 248, 251, .97); --panel-2: rgba(237, 241, 245, .96);
-  --line: rgba(30, 44, 60, .12); --line-strong: rgba(30, 44, 60, .26); --text: #1c2430; --muted: #4c5764; --dim: #66707c;
+  --line: rgba(30, 44, 60, .12); --line-strong: rgba(30, 44, 60, .26); --text: #1c2430; --muted: #4c5764; --dim: #57616d;
   --green: #1f63ab; --green-2: #174f8a; --amber: #8c5a07; --red: #b03930; --cyan: #156b84;
   --accent: #1f63ab; --accent-2: #174f8a; --field: #fbfcfd; --on-accent: #fff; --text-2: #2f3946;
   --shade: rgba(30, 44, 60, .16); --overlay: rgba(30, 44, 60, .32);
@@ -62,6 +62,8 @@
 [data-theme="soft"] :is(.star-btn, .pin-btn) { color: var(--dim); }
 [data-theme="soft"] .sender-name, [data-theme="soft"] .subject { color: var(--text-2); }
 [data-theme="soft"] .preview { color: var(--dim); }
+/* CE-010: the send button: light text on the dark blue (dark text was 3:1) */
+[data-theme="soft"] .transmit-btn { color: var(--on-accent); }
 [data-theme="soft"] .message-time { color: var(--muted); }
 [data-theme="soft"] .channel-badge.LOGISTICS { color: var(--muted); }
 [data-theme="soft"] .channel-badge.PERSONAL { color: var(--text); }
@@ -171,6 +173,8 @@ a.theme-choice.disabled { display: none; }
   .search-panel .popover-actions { position: sticky; bottom: 0; z-index: 1; margin-top: 4px; padding: 10px 7px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-soft); border-top: 1px solid var(--line); }
   .search-panel .field-row { grid-template-columns: 1fr; gap: 4px; padding-block: 8px; }
   .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 40px; font-size: 16px; }
+  /* the dropdowns as tall as the fields beside them (CE-010: the size box stood taller than its two selects) */
+  .search-panel .field-row .sx-select { height: 40px; }
   .sp-checks { grid-template-columns: 1fr; }
   .sp-checks .secure-option, .sp-more .secure-option { min-height: 40px; }
   .search-panel .popover-actions button { min-height: 44px; flex: 1; justify-content: center; }
@@ -1282,3 +1286,36 @@ label:has(> input:is([type=checkbox], [type=radio])) { cursor: pointer; }
 .ap-bg-add.busy { cursor: progress; opacity: .6; pointer-events: none; }
 .ap-bg-msg { min-height: 1.2em; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .ap-bg-msg:empty { display: none; }
+
+/* CE-010: pinch zoom is allowed again (no maximum-scale in meta.json). iPhones zoom into a field whose text is smaller
+   than 16px when it gets focus, so fields on touch phones use 16px */
+@media (max-width: 680px) and (pointer: coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]), select, textarea,
+  [contenteditable="true"] { font-size: 16px !important; }
+}
+
+/* CE-010: a setting with its help text under the label (automatic contacts): the box on the label's line; a box the
+   administrator locked stays readable (the dimmed default made it look missing) */
+tr:has(> td > #rcmfd_synapse_collect) > td { vertical-align: top; }
+td.title .hint { margin: 4px 0 0; font-weight: 400; }
+#rcmfd_synapse_collect { margin-top: 2px; }
+#rcmfd_synapse_collect:disabled { opacity: .75; filter: grayscale(.5); }
+
+/* CE-010: the search bar's focus was a 6% ring; a ring that shows in every Cyber style (Lumen has its own) */
+:root:not([data-look="lumen"]) .search-command:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 55%, transparent); }
+
+/* CE-010: Cyber phones: the search column would not shrink below the search form's own width, so the buttons on the
+   right were squeezed (the avatar cut at the edge, the gear under the search field); the search column gives way, the
+   buttons keep their size, and a gutter like the left side */
+@media (max-width: 680px) {
+  :root:not([data-look="lumen"]) .topbar { grid-template-columns: 46px minmax(0, 1fr) auto; }
+  :root:not([data-look="lumen"]) .header-actions { padding-right: max(6px, env(safe-area-inset-right)); }
+  :root:not([data-look="lumen"]) .header-actions > * { flex-shrink: 0; }
+}
+
+/* CE-010: the unread badge on the rail: white on the dark styles' light red was 3:1; the same red, darker (Soft Light's
+   red already passes, Lumen has its own badge) */
+:root:not([data-look="lumen"]):not([data-theme="soft"]) .rail-item span { background: color-mix(in srgb, var(--red) 74%, #000); }
+/* CE-010: the rail item of the open section: Roundcube disables its command there, and the disabled fade (38%) made the
+   current place look unavailable; full strength, marked as the current page (ui.js) */
+.rail-item.active { opacity: 1; }
