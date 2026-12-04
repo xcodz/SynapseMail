@@ -96,7 +96,9 @@ echo "== file lists"
 expect_reject "unlisted file" 'not in SYNAPSEMAIL-FILES.txt or the Roundcube list: plugins/extra/extra.php' release put app/plugins/extra/extra.php '<?php'
 expect_reject "listed Roundcube file missing" 'listed Roundcube file missing: program/js/app.js' release rm "$R/app/program/js/app.js"
 expect_reject "Roundcube file changed" 'differs from the pinned list' release append app/program/lib/Roundcube/rcube.php '// changed'
-expect_reject "listed SynapseMail file missing" 'listed in SYNAPSEMAIL-FILES.txt but missing: plugins/synapse_preview' release rm -r "$R/app/plugins/synapse_preview"
+# a listed file the self test does not read (since CE-003 the self test reads plugins/synapse_preview, so removing that
+# plugin stopped the build at the self test, before the file lists)
+expect_reject "listed SynapseMail file missing" 'listed in SYNAPSEMAIL-FILES.txt but missing: vendor/pear/net_socket/README.md' release rm "$R/app/vendor/pear/net_socket/README.md"
 
 echo "== Docker build context"
 expect_reject "context file missing" 'build context file missing: php.ini' release rm "$R/docker/php.ini"
