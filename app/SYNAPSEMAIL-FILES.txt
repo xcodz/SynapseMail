@@ -25,6 +25,9 @@ plugins/synapse_editor
 plugins/synapse_preview
 public_html/admin.php
 public_html/install.php
+public_html/manifest.json
+public_html/offline.html
+public_html/sw.js
 skins/synapse
 vendor/pear/net_socket/LICENSE
 vendor/pear/net_socket/README.md

@@ -470,6 +470,18 @@ var UI = (function () {
     }).observe(doc.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
   }
 
+  /*
+   * Installable app (CE-011): the worker (public_html/sw.js) keeps only versioned static files and the offline page; it
+   * never stores pages, mail or answers. Registered from the top window, over HTTPS (or on this computer), with the
+   * version in its address: an update gets a new worker and a new cache.
+   */
+  function initPwa() {
+    if (!('serviceWorker' in navigator) || window.top !== window) return;
+    if (location.protocol != 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+    var v = (rc && rc.env.synapse_version) || '0';
+    navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(v), { scope: './' }).catch(function () { });
+  }
+
   /* ---------- command palette ---------- */
   var commands = [], commandIndex = 0;
   function buildCommands() {
@@ -3467,6 +3479,7 @@ var UI = (function () {
     rc.add_label({ refreshing: t('autocheck'), checkingmail: t('autocheck') });
     initSelects();
     initInert();
+    initPwa();
     initNoAutofill();
     if (rc.env.task != 'login' && rc.env.task != 'logout') mirrorMessages();
     doc.addEventListener('click', function (e) { if (!e.target.closest('.theme-popover, .synapse-dialog')) closeMenus(); });

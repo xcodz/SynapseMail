@@ -1027,6 +1027,30 @@ $check(!$low10 && strpos((string) ($meta10['meta']['viewport'] ?? ''), 'maximum-
     && strpos((string) file_get_contents($skin10 . '/styles.css'), '.preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim);') !== false,
     'accessibility: pinch zoom allowed (16px fields on touch phones), closed menus and drawers inert (lifted at once when they open, focus back when they close), text tokens of every Cyber style at least 4.5:1 on its backgrounds' . ($low10 ? ': ' . implode(', ', $low10) : ''));
 
+// installable app (CE-011): manifest, icons, a worker that keeps only versioned static files, the offline page
+$pub11 = __DIR__ . '/../../../public_html';
+$man11 = json_decode((string) file_get_contents($pub11 . '/manifest.json'), true);
+$sw11 = (string) file_get_contents($pub11 . '/sw.js');
+$icons11 = array_column((array) ($man11['icons'] ?? []), 'src');
+$iconsOk11 = $icons11 && !array_filter($icons11, static function ($src) { return !is_file(__DIR__ . '/../../../' . preg_replace('#^static\.php/#', '', $src)); });
+$list11 = (string) file_get_contents(__DIR__ . '/../../../SYNAPSEMAIL-FILES.txt');
+$layout11 = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/templates/includes/layout.html');
+$swParse11 = true;
+if ($node13 !== '') {
+    exec(escapeshellarg($node13) . ' --check ' . escapeshellarg($pub11 . '/sw.js') . ' 2>&1', $o11, $rc11);
+    $swParse11 = $rc11 === 0;
+}
+$check(is_array($man11) && ($man11['start_url'] ?? '') === './?_task=mail' && ($man11['scope'] ?? '') === './' && ($man11['display'] ?? '') === 'standalone'
+    && in_array('maskable', array_column($man11['icons'], 'purpose'), true) && $iconsOk11 && is_file(__DIR__ . '/../../../skins/synapse/assets/pwa/apple-touch-icon.png')
+    && strpos($sw11, "var STATIC_PATH = /\\/static\\.php\\/(skins|plugins|program)\\/") !== false && strpos($sw11, "/^\\d+$/.test(url.searchParams.get('s') || '')") !== false
+    && strpos($sw11, "if (request.method !== 'GET') return false;") !== false && strpos($sw11, "if (request.mode === 'navigate' && request.method === 'GET')") !== false
+    && strpos($sw11, 'cache.put(') !== false && substr_count($sw11, 'cache.put(') === 1 && strpos($sw11, "if (!keepable(request)) return;") !== false
+    && is_file($pub11 . '/offline.html') && strpos((string) file_get_contents($pub11 . '/offline.html'), '<script src') === false
+    && strpos($list11, "public_html/manifest.json\npublic_html/offline.html\npublic_html/sw.js\n") !== false
+    && strpos($layout11, '<link rel="manifest" href="manifest.json#app">') !== false && strpos((string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js'), "register('sw.js?v=' + encodeURIComponent(v), { scope: './' })") !== false
+    && $swParse11,
+    'installable app: manifest with icons that exist, a worker that stores only GET static.php files with a numeric version (one put, nothing else), an offline page without outside files, all listed for the package');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

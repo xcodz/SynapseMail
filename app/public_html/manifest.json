@@ -1,0 +1,16 @@
+{
+  "name": "SynapseMail",
+  "short_name": "SynapseMail",
+  "description": "Secure webmail",
+  "id": "./?_task=mail",
+  "start_url": "./?_task=mail",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a0d0b",
+  "theme_color": "#0a0d0b",
+  "icons": [
+    { "src": "static.php/skins/synapse/assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "static.php/skins/synapse/assets/pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "static.php/skins/synapse/assets/pwa/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

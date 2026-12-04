@@ -35,6 +35,12 @@
 	// core compose redirects to ?_id=… and drops _framed: restore it when running inside the compose drawer
 	try { if (window.parent !== window && parent.UI && /[?&]_action=compose\b/.test(location.search) && !/[?&]_framed=1/.test(location.search)) location.replace(location.href + '&_framed=1'); } catch (e) { }</script>
 	<link rel="icon" type="image/svg+xml" href="/assets/synapse-cyber-logo.svg">
+	<!-- installable app (CE-011): manifest and worker in public_html, beside index.php. The "#app" keeps Roundcube from
+	     routing the address through static.php (it rewrites plain relative addresses), so it stays next to index.php -->
+	<link rel="manifest" href="manifest.json#app">
+	<link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-title" content="SynapseMail">
 	<link rel="stylesheet" href="/vendor/fonts.css">
 	<roundcube:if condition="template:name == 'login' || template:name == 'logout'" />
 		<link rel="stylesheet" href="/login.css">

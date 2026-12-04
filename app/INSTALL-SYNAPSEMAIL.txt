@@ -143,6 +143,12 @@ Collected recipients
   To also hide the book and its suggestions, use $config['collected_recipients'] = ''; in place of the first line
   and 'collected_recipients' in the second.
 
+Installable app
+  Over HTTPS, browsers offer to install SynapseMail as an app (Add to Home Screen, Install). A small worker
+  (sw.js, next to index.php) keeps only the versioned skin files and an offline page; it never stores pages,
+  mail, attachments or anything a user sends or receives. Each SynapseMail version starts a new cache and
+  deletes the old one.
+
 Sign-in protection
   Besides the core limit (3 failures per minute per known account), SynapseMail blocks sign-in for
   15 minutes after 5 failed attempts for one account from one IP, 20 from one IP for any accounts,

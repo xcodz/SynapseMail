@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!--
+ SynapseMail
+ Copyright (c) 2026 SynapseCyber.io.
+ Developed by Milad Ahmadipour (https://milad.io).
+
+ This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+
+ SPDX-License-Identifier: GPL-3.0-or-later
+
+ The installable app's offline page (CE-011): the worker (sw.js) shows it when a page cannot be loaded because there is
+ no connection. Self-contained: no file of its own to load, no mail on it.
+-->
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0a0d0b">
+<title>SynapseMail</title>
+<style>
+  :root { --bg: #0a0d0b; --panel: #121713; --text: #e7eadf; --muted: #a7ad9f; --line: #2a3229; --accent: #b4cc77; --on-accent: #11150e; color-scheme: dark; }
+  @media (prefers-color-scheme: light) { :root { --bg: #eef1f5; --panel: #ffffff; --text: #1c2430; --muted: #4c5764; --line: #d3d9e1; --accent: #1f63ab; --on-accent: #ffffff; color-scheme: light; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Tahoma, sans-serif; }
+  main { width: min(440px, 100%); padding: 28px 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); text-align: center; }
+  .mark { width: 52px; height: 52px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--accent); color: var(--accent); }
+  .mark svg { width: 26px; height: 26px; }
+  h1 { margin: 0 0 8px; font-size: 21px; font-weight: 650; }
+  p { margin: 0 0 22px; color: var(--muted); }
+  button { min-height: 44px; padding: 0 22px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  small { display: block; margin-top: 18px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.8a15 15 0 0 1 4.2-2.6"/><path d="M10.7 5.1A15 15 0 0 1 22 8.8"/><path d="M5 12.9a10 10 0 0 1 5.2-2.7"/><path d="M19 12.9a10 10 0 0 0-2.3-1.6"/><path d="M12 20h.01"/></svg></div>
+  <h1 id="title">You are offline</h1>
+  <p id="text">SynapseMail needs a connection to show your mail. Nothing from your mailbox is kept on this device.</p>
+  <button type="button" id="retry" onclick="location.reload()">Try again</button>
+  <small>SynapseMail</small>
+</main>
+<script>
+  (function () {
+    var T = {
+      fa: { dir: 'rtl', title: 'شما آفلاین هستید', text: 'SynapseMail برای نشان دادن ایمیل‌ها به اتصال نیاز دارد. چیزی از صندوق شما روی این دستگاه نگه داشته نمی‌شود.', retry: 'دوباره تلاش کنید' },
+      ar: { dir: 'rtl', title: 'أنت غير متصل', text: 'يحتاج SynapseMail إلى اتصال لعرض بريدك. لا يُحفظ شيء من صندوق بريدك على هذا الجهاز.', retry: 'حاول مرة أخرى' }
+    };
+    var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']);
+    for (var i = 0; i < langs.length; i++) {
+      var l = String(langs[i]).slice(0, 2).toLowerCase();
+      if (l === 'en') break;
+      if (T[l]) {
+        document.documentElement.lang = l; document.documentElement.dir = T[l].dir;
+        document.getElementById('title').textContent = T[l].title;
+        document.getElementById('text').textContent = T[l].text;
+        document.getElementById('retry').textContent = T[l].retry;
+        break;
+      }
+    }
+    // back by itself when the connection returns
+    window.addEventListener('online', function () { location.reload(); });
+  })();
+</script>
+</body>
+</html>
