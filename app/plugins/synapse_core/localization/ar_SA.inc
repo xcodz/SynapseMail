@@ -354,6 +354,7 @@ $labels['ch_larger'] = 'أكبر من $v';
 $labels['ch_smaller'] = 'أصغر من $v';
 $labels['ch_not'] = 'ليس $v';
 $labels['ss_searching'] = 'جارٍ البحث...';
+$labels['ss_searching_hint'] = 'تظهر النتائج هنا عند انتهاء البحث؛ «إيقاف» يعرض ما وُجد حتى الآن.';
 $labels['ss_found'] = 'تم العثور على $n رسالة';
 $labels['ss_none'] = 'لم يتم العثور على رسائل';
 $labels['search_slow'] = 'قد يكون البحث في نص الرسائل بطيئًا على هذا الخادم.';

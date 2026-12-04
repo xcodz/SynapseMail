@@ -191,6 +191,8 @@ a.theme-choice.disabled { display: none; }
 .search-stop[hidden] { display: none; }
 .search-stop:hover, .search-stop:focus-visible { background: color-mix(in srgb, var(--red) 14%, transparent); outline: 0; }
 .sp-slow { color: var(--amber); }
+.searching-state svg { animation: sm-spin 1.1s linear infinite; }
+@keyframes sm-spin { to { transform: rotate(360deg); } }
 /* the bar shows focus on the whole field (:focus-within), not a second ring on the input inside it */
 .search-command input:focus-visible { outline: 0; }
 .ss-head { padding: 8px 8px 4px; color: var(--dim); font: 600 9px IBM Plex Mono, monospace; letter-spacing: .11em; text-transform: uppercase; }

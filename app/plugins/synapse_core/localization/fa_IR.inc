@@ -354,6 +354,7 @@ $labels['ch_larger'] = 'بزرگ‌تر از $v';
 $labels['ch_smaller'] = 'کوچک‌تر از $v';
 $labels['ch_not'] = 'بدون $v';
 $labels['ss_searching'] = 'در حال جستجو...';
+$labels['ss_searching_hint'] = 'نتیجه‌ها پس از پایان جستجو اینجا نمایش داده می‌شود؛ «توقف» یافته‌های تا اینجا را نشان می‌دهد.';
 $labels['ss_found'] = '$n پیام پیدا شد';
 $labels['ss_none'] = 'پیامی پیدا نشد';
 $labels['search_slow'] = 'جستجو در متن پیام‌ها در این سرور ممکن است کند باشد.';

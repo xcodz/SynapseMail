@@ -754,6 +754,17 @@ $check(strpos($search13, "\$_SESSION['synapse_search_fuzzy'] = (bool) \$storage-
     && strpos($ui13, "rc.continue_search = function (requestId) {") !== false && strpos($ui13, "clearTimeout(contTimer);") !== false
     && strpos($ui13, "rc.list_mailbox(rc.env.mailbox, 1);") !== false && $fa13,
     'search cost: a message-text search across folders or in a big folder is flagged (not with a text index); a long search of several folders can be stopped and shows what was found');
+// d-R1: ui.js replaces Roundcube's rcmail.continue_search with a copy it can stop; the copy must match core's
+$appjs13 = (string) file_get_contents(__DIR__ . '/../../../program/js/app.js');
+$pin13 = "    this.continue_search = function (request_id) {\n        var lock = this.set_busy(true, 'stillsearching');\n\n        setTimeout(function () {\n"
+    . "            var url = ref.search_params();\n            url._continue = request_id;\n"
+    . "            ref.env.qsearch = { lock: lock, request: ref.http_request('search', url, lock) };\n        }, 100);\n    };\n";
+$ui13 = (string) file_get_contents($skin13 . '/ui.js');
+$check(strpos($appjs13, $pin13) !== false
+    && strpos($ui13, "var lock = contLock = rc.set_busy(true, 'stillsearching');") !== false && strpos($ui13, "rc.set_busy(false, null, contLock);") !== false
+    && strpos($ui13, "if (empty) empty.hidden = !!(rc.message_list && rc.message_list.rowcount) || searchBusy;") !== false
+    && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="searchingState" hidden') !== false,
+    'search Stop: Roundcube\'s continue_search is still the code ui.js copies (a Roundcube upgrade that changes it fails here); an early Stop releases its busy lock; the list says Searching while slices continue');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');

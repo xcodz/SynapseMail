@@ -353,6 +353,7 @@ $labels['ch_larger'] = 'Larger than $v';
 $labels['ch_smaller'] = 'Smaller than $v';
 $labels['ch_not'] = 'Not $v';
 $labels['ss_searching'] = 'Searching...';
+$labels['ss_searching_hint'] = 'Results show here when the search is done; Stop shows what was found so far.';
 $labels['ss_found'] = '$n messages found';
 $labels['ss_none'] = 'No messages found';
 $labels['search_slow'] = 'Searching message text can be slow on this server.';

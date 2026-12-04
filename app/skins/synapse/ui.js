@@ -1121,7 +1121,7 @@ var UI = (function () {
     var p2 = rc.env.synapse_labels == 'lumen' ? String : pad; // Lumen: 1–15 of 15, Cyber: 01–15 of 15
     label.textContent = count ? t('rangeof', { a: p2(first) + '–' + p2(last), b: count.toLocaleString('en-US') }) : t('rangeof', { a: p2(0), b: 0 });
     var empty = byId('emptyState');
-    if (empty) empty.hidden = !!(rc.message_list && rc.message_list.rowcount);
+    if (empty) empty.hidden = !!(rc.message_list && rc.message_list.rowcount) || searchBusy;
   }
 
   function setFilter(filter) {
@@ -1423,6 +1423,8 @@ var UI = (function () {
 
   // CE-013d: would this search text be a slow one (set by initSearchAssist)?
   var slowSearch = function () { return false; };
+  // CE-013d R1: true while Roundcube is still searching more folders (the list shows "Searching", not "No emails found")
+  var searchBusy = false;
 
   function search() {
     if (rc.env.task == 'settings') return false;
@@ -1718,21 +1720,34 @@ var UI = (function () {
     };
     // Roundcube searches several folders in 60-second slices and asks again for the rest: a Stop button meanwhile.
     // Stop drops the next slice and lists what was found so far (Roundcube lists an unfinished search like a finished one).
-    var stop = byId('searchStop'), contTimer = null, sliced = false;
+    // (core's own function is pinned by the self test: a Roundcube upgrade that changes it fails there)
+    var stop = byId('searchStop'), contTimer = null, contLock = null, sliced = false;
+    function busy(on) {
+      var rows = !!(rc.message_list && rc.message_list.rowcount), s = byId('searchingState'), e = byId('emptyState');
+      searchBusy = on;
+      if (s) s.hidden = !on || rows;
+      if (e) e.hidden = on || rows;
+    }
     rc.continue_search = function (requestId) {
-      var lock = rc.set_busy(true, 'stillsearching');
+      var lock = contLock = rc.set_busy(true, 'stillsearching');
       sliced = true;
+      busy(true);
       if (stop) stop.hidden = false;
       contTimer = setTimeout(function () {
+        contTimer = null;
         var url = rc.search_params();
         url._continue = requestId;
         rc.env.qsearch = { lock: lock, request: rc.http_request('search', url, lock) };
       }, 100);
     };
     if (stop) stop.addEventListener('click', function () {
-      clearTimeout(contTimer);
-      if (rc.env.qsearch) rc.abort_request(rc.env.qsearch);
+      if (contTimer) {
+        // the next slice has not started: its busy lock is released here (no request will release it)
+        clearTimeout(contTimer); contTimer = null;
+        rc.set_busy(false, null, contLock);
+      } else if (rc.env.qsearch) rc.abort_request(rc.env.qsearch);
       rc.env.qsearch = null;
+      busy(false);
       stop.hidden = true;
       rc.list_mailbox(rc.env.mailbox, 1);
       rc.display_message(t('ss_stopped'), 'notice');
@@ -1742,6 +1757,7 @@ var UI = (function () {
     rc.addEventListener('responseaftersearch', function () {
       var more = sliced;
       if (stop && !more) stop.hidden = true;
+      if (!more && searchBusy) busy(false);
       sliced = false;
       var n = +rc.env.messagecount || 0, q = bar.value.trim();
       // the server keeps it (synapse_search::recent_start); the list here follows without a reload
