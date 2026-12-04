@@ -482,6 +482,72 @@ var UI = (function () {
     navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(v), { scope: './' }).catch(function () { });
   }
 
+  /*
+   * In-session notifications (CE-012), when the user turned them on (Settings > Mailbox View) and the browser allows
+   * them: after a check for new mail (the regular refresh or "check now"), new unread mail in the Inbox (all inboxes in
+   * All inboxes) shows one notification, only while SynapseMail is not in view. The count comes from the Inbox's unread
+   * count before and after the check; sender and subject (if the user wants them) from the rows the check added.
+   * Marking mail as unread is not a check, so it never notifies. No push: with SynapseMail closed, nothing is shown.
+   */
+  function notifyShow(title, body, onclick) {
+    var opts = { body: body || '', tag: 'synapsemail-newmail', icon: 'static.php/skins/synapse/assets/pwa/icon-192.png', lang: doc.documentElement.lang || '', dir: 'auto' };
+    try {
+      var n = new Notification(title, opts);
+      n.onclick = function () { window.focus(); if (onclick) onclick(); n.close(); };
+    } catch (e) {
+      // Android browsers show notifications only through the app's worker (CE-011); a click there focuses this window
+      if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { return r.showNotification(title, opts); }).catch(function () { });
+    }
+  }
+  function initNotify() {
+    var cfg = rc.env.synapse_notify;
+    if (window.top !== window || rc.env.task != 'mail' || !cfg || !cfg.on || !('Notification' in window)) return;
+    var before = null, fresh = [], known = {};
+    var inbox = function () { return (rc.env.unread_counts || {}).INBOX || 0; };
+    // the rows already listed: a check that finds new mail lists the page again, and every row comes back
+    var start = function () { before = inbox(); fresh = []; known = {}; if (rc.message_list) Object.keys(rc.message_list.rows).forEach(function (u) { known[u] = 1; }); };
+    var done = function () {
+      if (before === null) return;
+      var added = inbox() - before, uids = fresh;
+      before = null; fresh = []; known = {};
+      // how many: the Inbox's unread count went up by (all inboxes, also rows not on this page); else the new rows
+      var n = added > 0 ? added : uids.length;
+      if (n <= 0 || Notification.permission != 'granted' || (!doc.hidden && doc.hasFocus())) return;
+      var row = uids.length && rc.message_list && rc.message_list.rows[uids[0]], tr = row && row.obj, from = '', subject = '';
+      if (tr) { from = ((tr.querySelector('.sender-name') || {}).textContent || '').trim(); subject = ((tr.querySelector('.subject') || {}).textContent || '').trim(); }
+      var body = cfg.details && from ? t('notify_from', { from: from }) + (subject ? '\n' + subject : '') : '';
+      notifyShow(n == 1 ? t('notify_new_one') : t('notify_new_many', { n: n }), body, function () {
+        if (uids.length && rc.message_list && rc.message_list.rows[uids[0]]) rc.message_list.select(uids[0]);
+      });
+    };
+    rc.addEventListener('requestrefresh', start);
+    rc.addEventListener('requestcheck-recent', start);
+    rc.addEventListener('insertrow', function (e) {
+      if (before !== null && e && e.uid && !known[e.uid] && fresh.indexOf(e.uid) < 0 && ((rc.env.messages || {})[e.uid] || {}).unread) fresh.push(e.uid);
+    });
+    rc.addEventListener('responseafterrefresh', done);
+    rc.addEventListener('responseaftercheck-recent', done);
+  }
+  // Settings > Mailbox View: ticking "Notify me" asks the browser (only then, on the user's click); a refusal unticks it
+  function initNotifySetting() {
+    var box = byId('rcmfd_synapse_notify'), state = byId('rcmfd_synapse_notify_state');
+    if (!box || box.disabled) return;
+    var say = function (key) { if (state) state.textContent = key ? t(key) : ''; };
+    if (!('Notification' in window)) { say('notify_unsupported'); if (!box.checked) box.disabled = true; return; }
+    if (box.checked) say(Notification.permission == 'granted' ? 'notify_on' : Notification.permission == 'denied' ? 'notify_blocked' : '');
+    var granted = function () { say('notify_on'); notifyShow('SynapseMail', t('notify_test')); };
+    box.addEventListener('change', function () {
+      if (!box.checked) { say(''); return; }
+      if (Notification.permission == 'granted') { granted(); return; }
+      if (Notification.permission == 'denied') { box.checked = false; say('notify_blocked'); return; }
+      var asked = Notification.requestPermission();
+      Promise.resolve(asked).then(function (r) {
+        r = r || Notification.permission;
+        if (r == 'granted') granted(); else { box.checked = false; say(r == 'denied' ? 'notify_blocked' : ''); }
+      });
+    });
+  }
+
   /* ---------- command palette ---------- */
   var commands = [], commandIndex = 0;
   function buildCommands() {
@@ -1195,8 +1261,20 @@ var UI = (function () {
     rc.filter_mailbox(filter);
   }
 
+  /*
+   * CE-012: the Inbox's unread count in the window title and on the installed app's icon (Badging API, where the
+   * browser has it). Top window only; other tasks keep the last count.
+   */
+  var unreadShown = 0;
+  function showUnreadCount(n) {
+    if (window.top !== window || n === unreadShown) return;
+    unreadShown = n;
+    rc.set_pagetitle(doc.title);
+    try { var p = n ? navigator.setAppBadge && navigator.setAppBadge(n) : navigator.clearAppBadge && navigator.clearAppBadge(); if (p && p.catch) p.catch(function () { }); } catch (e) { }
+  }
   function updateUnread() {
     var n = (rc.env.unread_counts || {}).INBOX || 0, badge = byId('railUnread'), status = byId('statusUnread'), info = byId('tabUnreadInfo');
+    if (rc.env.unread_counts && 'INBOX' in rc.env.unread_counts) showUnreadCount(n);
     if (badge) { badge.hidden = !n; badge.textContent = n > 99 ? '99+' : n; }
     if (status) status.textContent = n;
     var cur = (rc.env.unread_counts || {})[rc.env.mailbox] || 0;
@@ -3480,6 +3558,8 @@ var UI = (function () {
     initSelects();
     initInert();
     initPwa();
+    initNotify();
+    initNotifySetting();
     initNoAutofill();
     if (rc.env.task != 'login' && rc.env.task != 'logout') mirrorMessages();
     doc.addEventListener('click', function (e) { if (!e.target.closest('.theme-popover, .synapse-dialog')) closeMenus(); });
@@ -3495,7 +3575,11 @@ var UI = (function () {
     // server pref wins once signed in; the cookie carries it to the login page
     // titles set later by the app (open message, folder) use " - " like the first page load
     var setTitle = rc.set_pagetitle;
-    rc.set_pagetitle = function (title) { return setTitle.call(rc, String(title || '').replace(' :: ', ' - ')); };
+    // CE-012: the count in front is the Inbox's unread count (all inboxes in All inboxes), whichever folder is open
+    rc.set_pagetitle = function (title) {
+      title = String(title || '').replace(' :: ', ' - ').replace(/^\(\d+\)\s+/, '');
+      return setTitle.call(rc, (unreadShown ? '(' + unreadShown + ') ' : '') + title);
+    };
 
     // v2 keys: earlier versions stored the theme on every visit, so old values are not a user's choice
     if (rc.env.synapse_labels) html.dataset.labels = rc.env.synapse_labels; // lumen.css: texts already in sentence case

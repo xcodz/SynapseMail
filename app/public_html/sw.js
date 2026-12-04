@@ -73,3 +73,13 @@ self.addEventListener('fetch', function (event) {
     });
   }));
 });
+
+// a new-mail notification shown through the worker (Android, CE-012): a click brings SynapseMail to the front (no push
+// is received here; the open page decides when to notify)
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) { if (list[i].url.indexOf(self.registration.scope) === 0 && 'focus' in list[i]) return list[i].focus(); }
+    return self.clients.openWindow ? self.clients.openWindow(self.registration.scope + '?_task=mail') : null;
+  }));
+});

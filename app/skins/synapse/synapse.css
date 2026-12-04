@@ -1297,11 +1297,11 @@ label:has(> input:is([type=checkbox], [type=radio])) { cursor: pointer; }
   [contenteditable="true"] { font-size: 16px !important; }
 }
 
-/* CE-010: a setting with its help text under the label (automatic contacts): the box on the label's line; a box the
+/* CE-010: a setting with its help text under the label (automatic contacts, notifications): the box on the label's line; a box the
    administrator locked stays readable (the dimmed default made it look missing) */
-tr:has(> td > #rcmfd_synapse_collect) > td { vertical-align: top; }
+tr:has(> td.title > .hint) > td { vertical-align: top; }
 td.title .hint { margin: 4px 0 0; font-weight: 400; }
-#rcmfd_synapse_collect { margin-top: 2px; }
+tr:has(> td.title > .hint) > td > input[type=checkbox] { margin-top: 2px; }
 #rcmfd_synapse_collect:disabled { opacity: .75; filter: grayscale(.5); }
 
 /* CE-010: the search bar's focus was a 6% ring; a ring that shows in every Cyber style (Lumen has its own) */

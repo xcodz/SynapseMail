@@ -1051,6 +1051,29 @@ $check(is_array($man11) && ($man11['start_url'] ?? '') === './?_task=mail' && ($
     && $swParse11,
     'installable app: manifest with icons that exist, a worker that stores only GET static.php files with a numeric version (one put, nothing else), an offline page without outside files, all listed for the package');
 
+// in-session notifications (CE-012): off by default, permission only on the user's tick, no push, count in the title
+$ui12 = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js');
+$set12 = substr($ui12, (int) strpos($ui12, 'function initNotifySetting()'), 2000);
+$core12 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$sw12 = (string) file_get_contents(__DIR__ . '/../../../public_html/sw.js');
+$labels12 = true;
+foreach (['en_US', 'fa_IR', 'ar_SA'] as $l12) {
+    $labels = [];
+    include __DIR__ . '/../localization/' . $l12 . '.inc';
+    foreach (['notify_title', 'notify_label', 'notify_hint', 'notify_details_label', 'notify_details_hint', 'notify_blocked', 'notify_on', 'notify_test', 'notify_new_one', 'notify_new_many', 'notify_from'] as $k12) {
+        $labels12 = $labels12 && !empty($labels[$k12]);
+    }
+}
+require_once __DIR__ . '/../lib/synapse_notify.php';
+$check(substr_count($ui12, 'Notification.requestPermission(') === 1 && strpos($set12, "box.addEventListener('change', function () {") !== false && strpos($set12, 'Notification.requestPermission(') !== false
+    && strpos($ui12, "if (n <= 0 || Notification.permission != 'granted' || (!doc.hidden && doc.hasFocus())) return;") !== false
+    && strpos($ui12, "rc.addEventListener('requestrefresh', start);") !== false && strpos($ui12, '!known[e.uid]') !== false
+    && strpos($ui12, "navigator.setAppBadge && navigator.setAppBadge(n)") !== false && strpos($ui12, "replace(/^\\(\\d+\\)\\s+/, '')") !== false
+    && strpos($sw12, "addEventListener('push'") === false && strpos($sw12, "addEventListener('notificationclick'") !== false
+    && strpos($core12, "\$this->add_hook('preferences_list', ['synapse_notify', 'preferences_list']);") !== false && strpos($core12, 'synapse_notify::page_env();') !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_notify.php'), "get('synapse_notify', false)") !== false && $labels12,
+    'in-session notifications: off until the user ticks the box (the browser is asked only then), only while SynapseMail is open and not in view, no push; the Inbox count in the title and on the app icon');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

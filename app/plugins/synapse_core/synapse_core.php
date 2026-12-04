@@ -137,6 +137,10 @@ class synapse_core extends rcube_plugin
         $this->add_hook('contact_exists', ['synapse_contacts', 'contact_exists']);
         $this->add_hook('preferences_list', ['synapse_contacts', 'preferences_list']);
         $this->add_hook('preferences_save', ['synapse_contacts', 'preferences_save']);
+        require_once __DIR__ . '/lib/synapse_notify.php';
+        $this->add_hook('preferences_list', ['synapse_notify', 'preferences_list']);
+        $this->add_hook('preferences_save', ['synapse_notify', 'preferences_save']);
+        synapse_notify::page_env();
         // the RTF body of an Outlook winmail.dat as a download (Roundcube's RTF converter is not shipped, B3)
         require_once __DIR__ . '/lib/synapse_tnef.php';
         $this->add_hook('message_load', ['synapse_tnef', 'message_load']);
