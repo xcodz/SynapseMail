@@ -806,7 +806,9 @@ $check(synapse_vip::clean(' <Anna@Example.ORG> ') === 'anna@example.org' && syna
     && strpos($core6, "\$this->add_hook('preferences_list', ['synapse_vip', 'preferences_list']);") !== false && strpos($core6, "\$this->register_action('plugin.synapse-vip', ['synapse_vip', 'action_set']);") !== false
     && strpos($side6, 'data-view="attach"') !== false && strpos($side6, 'data-view="vip"') !== false
     && strpos((string) file_get_contents($skin13 . '/templates/includes/reader-body.html'), 'id="readerVip" aria-pressed="false" hidden') !== false
-    && strpos((string) file_get_contents($skin13 . '/ui.js'), "attach: 'has:attachment in:all', vip: 'is:vip in:all' };") !== false,
+    && strpos((string) file_get_contents($skin13 . '/ui.js'), "attach: 'has:attachment in:all', vip: 'is:vip in:all' };") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php'), "class_exists('rcube', false) ? rcube_utils::check_email(\$email, false)") !== false
+    && !in_array('synapse_vip', synapse_backup::SKIP_TABLES, true),
     'VIP senders: own table (schema 6, removed with the user); is:vip is one bracketed OR chain of escaped FROM tests, and no VIP matches nothing; views With attachments and VIP; the crown in the reader');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not

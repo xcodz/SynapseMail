@@ -45,7 +45,10 @@ class synapse_vip
         [$local, $domain] = explode('@', $email, 2);
         $email = $local . '@' . rcube_utils::idn_to_ascii($domain);
 
-        return filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : null;
+        // Roundcube's own address check in the app; PHP's where Roundcube is not loaded (the self test)
+        $ok = class_exists('rcube', false) ? rcube_utils::check_email($email, false) : filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+
+        return $ok ? $email : null;
     }
 
     /** The user's VIP addresses, sorted */
@@ -114,7 +117,9 @@ class synapse_vip
 
     /**
      * IMAP criteria for is:vip: one bracketed OR chain of FROM tests, each value escaped by Roundcube. No VIP at all
-     * matches nothing (NOT ALL), never every message.
+     * matches nothing (NOT ALL), never every message. IMAP FROM is a substring test (RFC 3501), so ann@x.com also
+     * matches joann@x.com; servers have no exact-address search. Measured cost: 200 addresses add next to nothing;
+     * the time of the VIP view is the folder round trips of in:all (CE-006 report).
      */
     public static function criteria(array $emails)
     {
