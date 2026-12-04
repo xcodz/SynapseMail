@@ -759,6 +759,7 @@ $messages['ib_unreachable'] = 'فعلاً به $email دسترسی نبود، ب
 $messages['ib_skipped'] = '$email دیر پاسخ داد، برای همین این بار نامه‌های آن در این فهرست نیست.';
 $messages['ib_search_failed'] = 'جستجو در $email انجام نشد، برای همین نامه‌های آن در این نتیجه‌ها نیست.';
 $messages['ib_search_capped'] = 'فقط در $n پوشهٔ اول $email جستجو شد.';
+$messages['ib_search_partial'] = '$email دیر پاسخ داد، برای همین فقط در بخشی از نامه‌های آن جستجو شد.';
 $messages['ib_err_off'] = 'خواندن صندوق‌های دیگر روی این سرور خاموش است.';
 $messages['ib_err_notfound'] = 'این نشانی هنوز سرور Send As تأییدشده ندارد.';
 $messages['ib_err_fields'] = 'لطفاً سرور، نام کاربری و رمز را وارد کنید.';

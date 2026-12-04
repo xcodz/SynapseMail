@@ -468,7 +468,7 @@ trait synapse_router
             return null;
         }
         $rcmail = rcmail::get_instance();
-        $scope = count($out) > 1 && $rcmail->action === 'search' ? rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) : 'base';
+        $scope = $rcmail->action === 'search' ? rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) : 'base';
         foreach (array_keys(synapse_inbox::$others) as $iid) {
             $names = ['INBOX'];
             if ($scope === 'all' || $scope === 'sub') {
@@ -516,7 +516,7 @@ trait synapse_router
         $found = [];
         foreach ($by as $iid => $folders) {
             if ($iid === 0) {
-                $found += $this->sm_own(function () use ($folders, $search, $charset, $sort) {
+                $own = $this->sm_own(function () use ($folders, $search, $charset, $sort) {
                     $out = [];
                     foreach ($folders as $name => $real) {
                         $out[$name] = parent::search($real, $search, $charset, $sort);
@@ -524,11 +524,22 @@ trait synapse_router
 
                     return $out;
                 });
+                foreach ($own as $name => $r) {
+                    if ($r->is_error()) {
+                        synapse_inbox::say_search(0, 'ib_search_failed');
+                    } else {
+                        $found[$name] = $r;
+                    }
+                }
                 continue;
             }
             $got = $this->sm_on(self::sm_folder($iid), static function ($k) use ($folders, $search, $charset, $sort) {
+                $t0 = microtime(true);
                 $out = [];
                 foreach ($folders as $name => $real) {
+                    if ($out && synapse_inbox::over($t0, synapse_inbox::BUDGET / 2)) {
+                        break; // the time for other inboxes is used up: the folders searched so far count
+                    }
                     $out[$name] = $k->search($real, $search, $charset, $sort);
                 }
 
@@ -536,6 +547,9 @@ trait synapse_router
             }, null);
             if ($got === null && synapse_inbox::is_skipped($iid)) {
                 synapse_inbox::say_skipped($iid);
+            }
+            if (is_array($got) && count($got) < count($folders)) {
+                synapse_inbox::say_search($iid, 'ib_search_partial');
             }
             $failed = false;
             foreach (array_keys($folders) as $name) {
@@ -551,11 +565,10 @@ trait synapse_router
                 synapse_inbox::say_search($iid, 'ib_search_failed');
             }
         }
-        $result = new rcube_result_multifolder(array_keys($targets));
+        // the result names only the folders searched, so a later refresh asks the same ones again
+        $result = new rcube_result_multifolder(array_keys($found));
         foreach ($found as $r) {
-            if (!$r->is_error()) {
-                $result->add($r);
-            }
+            $result->add($r);
         }
         $this->set_search_set([$search, $result, $charset, $sort, true]);
 
@@ -637,18 +650,23 @@ trait synapse_router
         // numeric keys (arrival, date, size) of the current search are kept in the session, like the list's (CE-001);
         // a message's key never changes. Subjects and addresses are read again for each request and never kept.
         $numeric = in_array($key, ['ARRIVAL', 'DATE', 'SIZE'], true);
-        $sig = md5(serialize([$this->search_string, $this->search_set->get_parameters('MAILBOX'), $key]));
+        $sig = md5(serialize([$this->search_string, $key]));
         $cache = $numeric && ($_SESSION['synapse_search_keys']['sig'] ?? '') === $sig ? (array) $_SESSION['synapse_search_keys']['keys'] : [];
         $sets = [];
         foreach ($by as $iid => $folders) {
-            $run = static function ($st) use ($folders, $need, $key, $order, &$cache) {
+            $run = static function ($st) use ($iid, $folders, $need, $key, $order, &$cache) {
+                $t0 = microtime(true);
                 $out = [];
                 $sorted = $st->get_capability('SORT');
                 foreach ($folders as $name => [$real, $uids]) {
                     if ($sorted) {
                         $uids = $order === 'DESC' ? array_reverse($uids) : $uids;
                         $have = $cache[$name] ?? [];
-                        $got = self::sm_keys_of($st, $real, array_values(array_diff(array_slice($uids, 0, $need), array_keys($have))), $key);
+                        $missing = array_values(array_diff(array_slice($uids, 0, $need), array_keys($have)));
+                        if ($iid && $missing && $out && synapse_inbox::over($t0, synapse_inbox::BUDGET / 2)) {
+                            continue; // no time left to read this folder's keys: it leaves the result below
+                        }
+                        $got = self::sm_keys_of($st, $real, $missing, $key);
                         $keys = is_array($got) ? $have + $got : null;
                         if (is_array($keys)) {
                             $cache[$name] = $keys;
@@ -673,11 +691,39 @@ trait synapse_router
                 : $this->sm_on(self::sm_folder($iid), static function ($k) use ($run) { return $run($k); }, [], INF);
             $sets += (array) $got;
         }
+        $drop = [];
+        foreach ($by as $folders) {
+            $drop = array_merge($drop, array_diff(array_keys($folders), array_keys($sets)));
+        }
+        if ($drop) {
+            $this->sm_search_drop($drop);
+        }
         if ($numeric) {
             $_SESSION['synapse_search_keys'] = ['sig' => $sig, 'keys' => $cache];
         }
 
         return $this->sm_search_req[$rk] = ['need' => $need, 'ids' => synapse_inbox::merge($sets, $need, $order === 'DESC'), 'count' => $this->search_set->count()];
+    }
+
+    /**
+     * Folders whose sort keys could not be read in time (or whose server failed) leave the current search, so its total
+     * always matches the rows that can be paged; their inbox is named as partly searched.
+     */
+    protected function sm_search_drop(array $names)
+    {
+        $keep = array_values(array_diff((array) $this->search_set->get_parameters('MAILBOX'), $names));
+        $res = new rcube_result_multifolder($keep);
+        foreach ($this->search_set->sets as $set) {
+            if (!in_array($set->get_parameters('MAILBOX'), $names, true)) {
+                $res->add($set);
+            }
+        }
+        $this->set_search_set([$this->search_string, $res, $this->search_charset ?? null, $this->search_sort_field, true]);
+        $_SESSION['search'] = $this->get_search_set();
+        foreach ($names as $name) {
+            $v = self::sm_parse($name);
+            synapse_inbox::say_search($v ? $v[0] : 0, $v ? 'ib_search_partial' : 'ib_search_failed');
+        }
     }
 
     /** One page of the current All inboxes search: the merged order cut to the page, then headers for those only */

@@ -759,6 +759,7 @@ $messages['ib_unreachable'] = 'تعذّر الوصول إلى $email الآن، 
 $messages['ib_skipped'] = 'تأخّر $email في الرد، لذلك بريده ليس في هذه القائمة هذه المرة.';
 $messages['ib_search_failed'] = 'تعذّر البحث في $email، لذلك بريده ليس في هذه النتائج.';
 $messages['ib_search_capped'] = 'تم البحث في أول $n مجلدًا فقط من $email.';
+$messages['ib_search_partial'] = 'تأخّر $email في الرد، لذلك تم البحث في جزء من بريده فقط.';
 $messages['ib_err_off'] = 'قراءة الصناديق الأخرى معطّلة على هذا الخادم.';
 $messages['ib_err_notfound'] = 'ليس لهذا العنوان خادم Send As موثّق بعد.';
 $messages['ib_err_fields'] = 'يرجى إدخال الخادم واسم المستخدم وكلمة المرور.';

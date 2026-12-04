@@ -558,6 +558,24 @@ $check(strpos($router4, '$targets = $search && $search !== \'ALL\' ? $this->sm_s
     && synapse_inbox::SEARCH_FOLDERS === 20 && substr_count($inbox4, "!in_array(\$rcmail->action, ['list', 'search'], true)") === 2 && $labels4,
     'search: All inboxes searches every inbox (INBOX, subfolders or all folders, at most 20 each); a skipped, failed or capped inbox is named; count, pages and next/previous share one result; only UIDs and numeric keys stay in the session');
 
+// CE-004 R1: a search over many folders of a slow inbox stops when the time for other inboxes is used up; the folders
+// not searched or not sorted in time leave the result (its total still matches the rows) and the inbox is named
+$partial4 = true;
+foreach (['en_US', 'fa_IR', 'ar_SA'] as $lang4) {
+    $messages = [];
+    include __DIR__ . '/../localization/' . $lang4 . '.inc';
+    $partial4 = $partial4 && !empty($messages['ib_search_partial']) && strpos($messages['ib_search_partial'], '$email') !== false;
+}
+$check(!synapse_inbox::over(microtime(true), 0) && synapse_inbox::over(microtime(true) - 100, 0) && synapse_inbox::over(microtime(true) - 100, 60) === (synapse_inbox::budget_left() - 40 <= 0)
+    && strpos($router4, "if (\$out && synapse_inbox::over(\$t0, synapse_inbox::BUDGET / 2)) {\n                        break; // the time for other inboxes is used up") !== false
+    && strpos($router4, "if (\$iid && \$missing && \$out && synapse_inbox::over(\$t0, synapse_inbox::BUDGET / 2)) {\n                            continue;") !== false
+    && strpos($router4, "if (\$drop) {\n            \$this->sm_search_drop(\$drop);") !== false
+    && strpos($router4, "\$_SESSION['search'] = \$this->get_search_set();\n        foreach (\$names as \$name) {") !== false
+    && strpos($router4, '$result = new rcube_result_multifolder(array_keys($found));') !== false
+    && strpos($router4, "\$scope = \$rcmail->action === 'search' ? rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) : 'base';") !== false
+    && strpos($router4, "synapse_inbox::say_search(0, 'ib_search_failed');") !== false && $partial4,
+    'search: a slow inbox\'s folders are searched and sorted only within the time limit; what is left out leaves the total and is named; the scope also applies when the own INBOX has no subfolders');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

@@ -758,6 +758,7 @@ $messages['ib_unreachable'] = '$email could not be reached right now, so its mai
 $messages['ib_skipped'] = '$email was too slow to answer, so its mail is not in this list this time.';
 $messages['ib_search_failed'] = '$email could not be searched, so its mail is not in these results.';
 $messages['ib_search_capped'] = 'Only the first $n folders of $email were searched.';
+$messages['ib_search_partial'] = '$email answered too slowly, so only part of its mail was searched.';
 $messages['ib_err_off'] = 'Reading other inboxes is turned off on this server.';
 $messages['ib_err_notfound'] = 'This address has no verified Send As server yet.';
 $messages['ib_err_fields'] = 'Please enter the server, user name and password.';

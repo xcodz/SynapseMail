@@ -458,18 +458,30 @@ class synapse_inbox
 
     /**
      * A search of All inboxes misses part of an inbox: its server answered the search with an error ('ib_search_failed'),
-     * or only its first SEARCH_FOLDERS folders were read ('ib_search_capped'). Said once per inbox, on the search.
+     * only its first SEARCH_FOLDERS folders were read ('ib_search_capped'), or the time ran out before all its folders
+     * were searched or sorted ('ib_search_partial'). Said once per inbox and kind, on the search or a later page.
      */
     public static function say_search($iid, $name)
     {
         static $said = [];
         $rcmail = rcmail::get_instance();
-        if (isset($said[$iid]) || empty($rcmail->output) || $rcmail->action !== 'search') {
+        if (isset($said[$iid . $name]) || empty($rcmail->output) || !in_array($rcmail->action, ['search', 'list'], true)) {
             return;
         }
-        $said[$iid] = true;
-        $rcmail->output->show_message($rcmail->gettext(['name' => $name, 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? ''),
+        $said[$iid . $name] = true;
+        $email = $iid ? (self::$others[$iid]['email'] ?? '') : (string) $rcmail->get_user_email(); // 0: the own mailbox
+        $rcmail->output->show_message($rcmail->gettext(['name' => $name, 'vars' => ['email' => rcube_utils::idn_to_utf8($email),
             'n' => self::SEARCH_FOLDERS]], 'synapse_core'), 'warning');
+    }
+
+    /**
+     * Inside a timed() call that started at $t0: true when this request's time for other inboxes, with $grace seconds
+     * more, is used up. timed() checks the time only before its call; a call that loops over folders asks this
+     * before each further folder (CE-004 R1).
+     */
+    public static function over($t0, $grace)
+    {
+        return self::budget_left() - (microtime(true) - $t0) + $grace <= 0;
     }
 
     /** Run $fn with the session caches of another inbox (its namespace, folder stats, capabilities), then put the own ones back */
