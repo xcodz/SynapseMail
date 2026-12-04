@@ -700,6 +700,43 @@ $check($css13 === ['styles.css' => [0, 0], 'synapse.css' => [0, 0], 'lumen.css' 
     && strpos($tpl13, '<span id="searchPanelTitle" tabindex="-1">') !== false && strpos($ui13, "(narrow() ? byId('searchPanelTitle') : el('from')).focus();") !== false,
     'search panel on phones: the fields scroll, Search and Clear stay at the bottom above notices, focus starts on the title; skin stylesheets have balanced braces');
 
+// CE-013c: chips, suggestions, recent searches, the open tab kept for text searches, status line
+if ($node13 !== '') {
+    $js13c = sys_get_temp_dir() . '/sm-assist-' . bin2hex(random_bytes(4)) . '.js';
+    file_put_contents($js13c, 'var fs = require("fs"), m = { exports: {} }; new Function("module", fs.readFileSync(process.argv[2], "utf8"))(m); var S = m.exports;
+console.log(JSON.stringify({ ops: S.operators("report from:\"Anna S\" -text:x has:attachment").map(function (o) { return [o.i, o.op, o.neg, o.value]; }),
+  rm: [S.remove("from:x OR to:y", 2), S.remove("from:x OR to:y", 0), S.remove("a from:x OR to:y OR c", 3), S.remove("from:a b", 0)],
+  cur: [S.current("report fr"), S.current("report "), S.current("subject:\"hello wo")],
+  rep: [S.replaceCurrent("report fr", "from:"), S.replaceCurrent("report ", "has:attachment"), S.replaceCurrent("", "is:unread")],
+  hints: [S.hints("report ha"), S.hints("a"), S.hints("from:anna"), S.hints("is:").length] }));');
+    $r13c = json_decode((string) shell_exec(escapeshellarg($node13) . ' ' . escapeshellarg($js13c) . ' ' . escapeshellarg($skin13 . '/search-tokens.js') . ' 2>&1'), true);
+    unlink($js13c);
+    $check(is_array($r13c) && $r13c['ops'] === [[1, 'from', false, 'Anna S'], [2, 'text', true, 'x'], [3, 'has', false, 'attachment']]
+        && $r13c['rm'] === ['from:x', 'to:y', 'a from:x OR c', 'b'] && $r13c['cur'] === ['fr', '', '']
+        && $r13c['rep'] === ['report from:', 'report has:attachment ', 'is:unread '] && $r13c['hints'] === [['has:attachment', 'has:noattachment'], [], [], 4],
+        'search chips: each operator is a chip, removing one takes the OR that joined it; suggestions complete the word being typed');
+} else {
+    echo "ok   search chips: token helpers not run here (Node is not installed); CI runs them\n";
+}
+$hdr13 = (string) file_get_contents($skin13 . '/templates/includes/header.html');
+$tpl13 = (string) file_get_contents($skin13 . '/templates/mail.html');
+$ui13 = (string) file_get_contents($skin13 . '/ui.js');
+$core13 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$labels = [];
+$messages = [];
+include __DIR__ . '/../localization/ar_SA.inc';
+$ar13 = !empty($labels['ss_clear_recent']) && !empty($labels['ch_from']) && strpos($labels['ss_found'], '$n') !== false;
+$check(synapse_search::recent_add(['b', 'A', 'c'], 'a') === ['a', 'b', 'c'] && count(synapse_search::recent_add(array_map('strval', range(1, 20)), 'x')) === synapse_search::RECENT && synapse_search::recent_add([3, null, 'z'], 'q') === ['q', 'z']
+    && synapse_search::recent_add([], 'q') === ['q'] && synapse_search::RECENT === 10
+    && strpos($core13, "synapse_search::recent_start();") !== false && strpos($core13, "\$this->register_action('plugin.synapse-search-recent', ['synapse_search', 'action_recent']);") !== false
+    && strpos($hdr13, 'id="searchSuggest" role="listbox"') !== false && strpos($hdr13, 'id="searchStatus" role="status"') !== false
+    && strpos($tpl13, 'id="searchChips" role="group"') !== false && strpos($tpl13, '<span class="sx-native" hidden><select id="searchFilter"') !== false
+    && strpos($ui13, "rc.gui_objects.search_filter = filter;") !== false && strpos($ui13, "bar.setAttribute('role', 'combobox');") !== false
+    && strpos($ui13, "doc.body.appendChild(box);") !== false && strpos($ui13, "rc.addEventListener('responseaftersearch'") !== false
+    && strpos((string) file_get_contents($skin13 . '/synapse.css'), '.inbox-panel:has(> .inbox-notes > :not([hidden])) { grid-template-rows: auto 48px 67px 26px minmax(0, 1fr); }') !== false
+    && strpos((string) file_get_contents($skin13 . '/lumen.css'), '.inbox-panel:not(.settings-list-panel):has(> .inbox-notes > :not([hidden]))') !== false && $ar13,
+    'search bar: recent searches (10, newest first, no repeats) kept in the preferences with a clear action; suggestions are a combobox; the open tab goes with text searches; results are announced');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

@@ -90,6 +90,58 @@ class synapse_search
         return null;
     }
 
+    /** recent searches kept per user (CE-013): count and longest text */
+    public const RECENT = 10;
+    public const RECENT_LEN = 200;
+
+    /**
+     * Recent searches: the text of each search the user runs is kept in their preferences (the newest first, no
+     * repeats, at most RECENT), and the mail page gets the list for the search bar's suggestions. Not the results.
+     */
+    public static function recent_start()
+    {
+        $rcmail = rcmail::get_instance();
+        if ($rcmail->task !== 'mail' || !$rcmail->user || !$rcmail->user->ID) {
+            return;
+        }
+        if ($rcmail->action === 'search' && !isset($_GET['_continue'])) {
+            $q = trim((string) rcube_utils::get_input_string('_q', rcube_utils::INPUT_GET, true));
+            if ($q !== '' && mb_strlen($q) <= self::RECENT_LEN) {
+                $list = self::recent_add((array) $rcmail->config->get('synapse_recent_searches', []), $q);
+                if ($list !== (array) $rcmail->config->get('synapse_recent_searches', [])) {
+                    $rcmail->user->save_prefs(['synapse_recent_searches' => $list]);
+                }
+            }
+        }
+        if (!empty($rcmail->output) && $rcmail->output->type === 'html') {
+            $rcmail->output->set_env('synapse_recent_searches', array_values(array_filter((array) $rcmail->config->get('synapse_recent_searches', []), 'is_string')));
+        }
+    }
+
+    /** $q first, without an earlier copy (case-insensitive), at most RECENT entries */
+    public static function recent_add(array $list, $q)
+    {
+        $out = [$q];
+        foreach ($list as $old) {
+            if (is_string($old) && mb_strtolower($old) !== mb_strtolower($q) && count($out) < self::RECENT) {
+                $out[] = $old;
+            }
+        }
+
+        return $out;
+    }
+
+    /** POST plugin.synapse-search-recent (_clear=1): forget the recent searches */
+    public static function action_recent()
+    {
+        $plugin = rcmail::get_instance()->plugins->get_plugin('synapse_core');
+        $plugin->require_post();
+        if (!empty($_POST['_clear'])) {
+            rcmail::get_instance()->user->save_prefs(['synapse_recent_searches' => []]);
+        }
+        $plugin->json(['ok' => true]);
+    }
+
     /** in: values and the search scope each one sets */
     public const SCOPES = ['this' => 'base', 'sub' => 'sub', 'all' => 'all', 'inboxes' => 'base'];
 

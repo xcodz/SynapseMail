@@ -120,7 +120,54 @@
     return out.join(' ');
   }
 
-  var api = { split: split, read: read, write: write, invalid: invalid, empty: empty };
+  // CE-013c: chips and suggestions
+
+  // the operator tokens of the text, with their place: [{ i, raw, neg, op, value }]
+  function operators(text) {
+    var out = [];
+    split(text).forEach(function (raw, i) {
+      var m = /^(-?)([a-z_]+):(.+)$/i.exec(raw);
+      if (m) out.push({ i: i, raw: raw, neg: m[1] == '-', op: m[2].toLowerCase(), value: unquote(m[3]) });
+    });
+    return out;
+  }
+
+  // the text without token number i
+  function remove(text, i) {
+    var t = split(text);
+    // "a OR b" without b is a: the OR that joined the token goes with it
+    if (t[i - 1] == 'OR') t.splice(i - 1, 2);
+    else if (t[i + 1] == 'OR') t.splice(i, 2);
+    else t.splice(i, 1);
+    return t.join(' ');
+  }
+
+  // the word being typed at the end of the text ('' after a space or inside open quotes)
+  function current(text) {
+    var s = String(text || ''), q = (s.match(/"/g) || []).length % 2 == 1;
+    return q || /\s$/.test(s) ? '' : s.split(/\s+/).pop();
+  }
+
+  // the text with the word being typed replaced by token, and a space to go on typing (none after "from:", whose
+  // value comes next)
+  function replaceCurrent(text, token) {
+    var s = String(text || ''), w = current(s);
+    return (w ? s.slice(0, s.length - w.length) : s.replace(/\s*$/, s.trim() ? ' ' : '')) + token + (/:$/.test(token) ? '' : ' ');
+  }
+
+  var HINTS = ['from:', 'to:', 'subject:', 'has:attachment', 'has:noattachment', 'is:unread', 'is:flagged', 'is:starred', 'is:replied',
+    'newer_than:7d', 'newer_than:30d', 'older_than:1y', 'on:', 'after:', 'until:', 'before:', 'larger:', 'smaller:', 'text:', 'body:',
+    'in:sub', 'in:all', 'in:inboxes'];
+
+  // operator hints for the word being typed: letters that start an operator name (at least 2, or "name:")
+  function hints(text, max) {
+    var w = current(text).replace(/^-/, '').toLowerCase();
+    if (w.length < 2 || !/^[a-z_]+:?[a-z0-9]*$/.test(w)) return [];
+    return HINTS.filter(function (h) { return h.indexOf(w) === 0 && h != w; }).slice(0, max || 6);
+  }
+
+  var api = { split: split, read: read, write: write, invalid: invalid, empty: empty, operators: operators, remove: remove,
+    current: current, replaceCurrent: replaceCurrent, hints: hints };
   if (typeof module == 'object' && module.exports) module.exports = api;
   else root.SMSearch = api;
 })(this);

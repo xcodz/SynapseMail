@@ -1125,6 +1125,7 @@ var UI = (function () {
   }
 
   function setFilter(filter) {
+    var f = byId('searchFilter'); if (f) f.value = filter; // Roundcube sends it with text searches too (CE-013c)
     doc.querySelectorAll('.category-tab').forEach(function (t) { t.classList.toggle('active', t.dataset.filter == filter); });
     rc.filter_mailbox(filter);
   }
@@ -1424,6 +1425,7 @@ var UI = (function () {
     if (rc.env.task == 'settings') return false;
     // the search text decides the scope: in:sub, in:all or in:inboxes in it (CE-013), else this folder
     if (rc.env.task == 'mail') rc.env.search_scope = 'base';
+    var st = byId('searchStatus'); if (st && rc.env.task == 'mail') st.textContent = t('ss_searching');
     rc.command('search');
     return false;
   }
@@ -1522,6 +1524,187 @@ var UI = (function () {
     new MutationObserver(function () { if (!panel.classList.contains('open')) button.setAttribute('aria-expanded', 'false'); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
   }
 
+  /*
+   * Search bar help (CE-013c): a chip under the bar for each operator in it (removing one runs the search again),
+   * suggestions under the bar (quick filters and recent searches when it is empty, operator hints while typing,
+   * contacts after from: or to:), the open Unread or Flagged tab kept for text searches, and a status line that
+   * screen readers announce. The bar text stays the query; all of this only edits it.
+   */
+  function initSearchAssist() {
+    var bar = byId('searchInput'), box = byId('searchSuggest'), chips = byId('searchChips'), status = byId('searchStatus'), filter = byId('searchFilter');
+    var S = window.SMSearch;
+    if (!bar || !box || !chips || !S || rc.env.task != 'mail') return;
+    var QUICK = [['is:unread', 'ch_unread'], ['has:attachment', 'sp_attach'], ['newer_than:7d', 'sp_date_7d'], ['is:flagged', 'ch_flagged']];
+    var FIXED = { 'is:unread': 'ch_unread', 'is:unseen': 'ch_unread', 'is:read': 'ch_read', 'is:seen': 'ch_read', 'is:flagged': 'ch_flagged', 'is:starred': 'ch_flagged',
+      'is:unflagged': 'ch_unflagged', 'is:unstarred': 'ch_unflagged', 'is:answered': 'ch_replied', 'is:replied': 'ch_replied', 'is:unanswered': 'ch_unreplied',
+      'is:unreplied': 'ch_unreplied', 'has:attachment': 'sp_attach', 'has:noattachment': 'ch_noattach', 'in:this': 'sp_scope_this', 'in:sub': 'sp_scope_sub',
+      'in:all': 'sp_scope_all', 'in:inboxes': 'sp_scope_inboxes', 'newer_than:7d': 'sp_date_7d', 'newer_than:30d': 'sp_date_30d', 'newer_than:12m': 'sp_date_12m',
+      'older_than:1y': 'sp_date_older1y' };
+    var NAMED = { from: 'ch_from', to: 'ch_to', subject: 'ch_subject', body: 'ch_body', newer_than: 'ch_newer', older_than: 'ch_older', on: 'ch_on',
+      after: 'ch_after', until: 'ch_until', before: 'ch_before', since: 'ch_since', larger: 'ch_larger', smaller: 'ch_smaller' };
+    var opts = [], active = -1, contactTimer = null, contactFor = '';
+
+    // the open tab goes with every search: Roundcube reads its search filter object (a hidden select here)
+    if (filter) {
+      rc.gui_objects.search_filter = filter;
+      filter.value = rc.env.search_filter || 'ALL';
+      $(filter).on('change', function () { doc.querySelectorAll('.category-tab').forEach(function (x) { x.classList.toggle('active', x.dataset.filter == filter.value); }); });
+    }
+
+    function chipLabel(o) {
+      var key = FIXED[o.op + ':' + o.value.toLowerCase()];
+      if (o.op == 'text') return t(o.neg ? 'ch_nottext' : 'ch_text', { v: o.value });
+      var text = key ? t(key) : NAMED[o.op] ? t(NAMED[o.op], { v: o.value }) : o.op + ': ' + o.value;
+      return o.neg ? t('ch_not', { v: text }) : text;
+    }
+    function renderChips() {
+      var ops = S.operators(bar.value);
+      chips.textContent = '';
+      ops.forEach(function (o) {
+        var b = doc.createElement('button'), label = chipLabel(o), x = doc.createElement('i'), span = doc.createElement('span');
+        b.type = 'button'; b.className = 'search-chip';
+        span.textContent = label; x.setAttribute('aria-hidden', 'true'); x.textContent = '×';
+        b.appendChild(span); b.appendChild(x);
+        b.setAttribute('aria-label', t('sc_remove', { name: label }));
+        b.addEventListener('click', function () { removeToken(o.i); bar.focus(); });
+        chips.appendChild(b);
+      });
+      chips.hidden = !ops.length;
+    }
+    function runOrClear() {
+      if (bar.value.trim()) search();
+      else if (filter && filter.value != 'ALL') rc.filter_mailbox(filter.value);
+      else if (rc.env.search_request) rc.command('reset-search');
+    }
+    function removeToken(i) {
+      bar.value = S.remove(bar.value, i);
+      renderChips();
+      runOrClear();
+    }
+
+    // suggestions: a listbox under the bar (WAI-ARIA combobox), options picked with the arrows and Enter, or a click
+    // the list leaves the bar's form: Cyber cuts the bar's corner with clip-path, which would cut the list too
+    doc.body.appendChild(box);
+    function place() {
+      var r = byId('searchForm').getBoundingClientRect();
+      box.style.top = Math.round(r.bottom + 4) + 'px'; box.style.left = Math.round(r.left) + 'px'; box.style.width = Math.round(r.width) + 'px';
+    }
+    window.addEventListener('resize', function () { if (!box.hidden) place(); });
+    bar.setAttribute('role', 'combobox');
+    bar.setAttribute('aria-autocomplete', 'list');
+    bar.setAttribute('aria-controls', 'searchSuggest');
+    bar.setAttribute('aria-expanded', 'false');
+    function close() { opts = []; active = -1; render(); }
+    function render() {
+      box.textContent = '';
+      var heads = { quick: 'ss_quick', recent: 'ss_recent', hint: 'ss_hints', contact: 'ss_contacts' }, last = null, row = null;
+      opts.forEach(function (o, i) {
+        if (o.kind != last && heads[o.kind]) {
+          var h = doc.createElement('div'); h.className = 'ss-head'; h.setAttribute('role', 'presentation'); h.textContent = t(heads[o.kind]);
+          box.appendChild(h);
+          row = o.kind == 'quick' ? box.appendChild(doc.createElement('div')) : null;
+          if (row) { row.className = 'ss-quick'; row.setAttribute('role', 'presentation'); }
+        }
+        last = o.kind;
+        var el = doc.createElement('div');
+        el.id = 'ss-opt-' + i; el.className = 'ss-opt ss-' + o.kind + (i == active ? ' active' : '');
+        el.setAttribute('role', 'option'); el.setAttribute('aria-selected', String(i == active));
+        el.textContent = o.text;
+        el.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        el.addEventListener('click', function () { choose(i); });
+        (o.kind == 'quick' && row ? row : box).appendChild(el);
+      });
+      box.hidden = !opts.length;
+      if (!box.hidden) place();
+      bar.setAttribute('aria-expanded', String(!box.hidden));
+      if (active >= 0) { bar.setAttribute('aria-activedescendant', 'ss-opt-' + active); var a = byId('ss-opt-' + active); a && a.scrollIntoView({ block: 'nearest' }); }
+      else bar.removeAttribute('aria-activedescendant');
+    }
+    function compute() {
+      var v = bar.value, list = [], w = S.current(v);
+      if (!v.trim()) {
+        QUICK.forEach(function (q) { list.push({ kind: 'quick', value: q[0], text: t(q[1]) }); });
+        var recent = rc.env.synapse_recent_searches || [];
+        recent.forEach(function (r) { list.push({ kind: 'recent', value: r, text: r }); });
+        if (recent.length) list.push({ kind: 'clear', text: t('ss_clear_recent') });
+      } else {
+        S.hints(v).forEach(function (h) { var x = (w.charAt(0) == '-' ? '-' : '') + h; list.push({ kind: 'hint', value: x, text: x }); });
+      }
+      opts = list; active = -1; render();
+      contacts(w);
+    }
+    // contacts after from: or to: (two letters at least), through Roundcube's own address autocomplete
+    function contacts(w) {
+      clearTimeout(contactTimer);
+      var m = /^(-?)(from|to):"?([^"]{2,})$/i.exec(w);
+      if (!m) { contactFor = ''; return; }
+      contactFor = w;
+      contactTimer = setTimeout(function () {
+        rc.multi_thread_http_request({ items: [''], threads: 1, action: 'mail/autocomplete', postdata: { _search: m[3], _source: '%s' },
+          onresponse: function (data) {
+            if (contactFor != w || S.current(bar.value) != w) return;
+            var seen = {};
+            opts = opts.filter(function (o) { return o.kind != 'contact'; });
+            (data || []).forEach(function (c) {
+              var email = c && (c.email || (c.fields && c.fields.email)); // groups have no address: left out
+              if (!email || typeof email != 'string' || seen[email] || opts.length > 12) return;
+              seen[email] = 1;
+              opts.push({ kind: 'contact', value: m[1] + m[2].toLowerCase() + ':' + email, text: typeof c.name == 'string' ? c.name : email });
+            });
+            render();
+          } });
+      }, 250);
+    }
+    function choose(i) {
+      var o = opts[i]; if (!o) return;
+      if (o.kind == 'quick') { bar.value = (bar.value.trim() ? bar.value.trim() + ' ' : '') + o.value; close(); renderChips(); search(); }
+      else if (o.kind == 'recent') { bar.value = o.value; close(); renderChips(); search(); }
+      else if (o.kind == 'clear') {
+        rc.env.synapse_recent_searches = [];
+        api('search-recent', { _clear: 1 }, rc.env.request_token).catch(function () { });
+        compute();
+      } else { bar.value = S.replaceCurrent(bar.value, o.value); renderChips(); compute(); }
+      bar.focus();
+    }
+
+    bar.addEventListener('focus', compute);
+    bar.addEventListener('click', function () { if (box.hidden) compute(); }); // already focused (Roundcube focuses the bar)
+    bar.addEventListener('blur', function () { setTimeout(function () { if (doc.activeElement !== bar) close(); }, 120); });
+    bar.addEventListener('input', function () { renderChips(); compute(); });
+    bar.addEventListener('keydown', function (e) {
+      var open = !box.hidden && opts.length;
+      if (e.key == 'ArrowDown' || e.key == 'ArrowUp') {
+        if (!open) compute();
+        if (!opts.length) return;
+        e.preventDefault();
+        active = e.key == 'ArrowDown' ? (active + 1) % opts.length : (active <= 0 ? opts.length - 1 : active - 1);
+        render();
+      } else if (e.key == 'Enter') {
+        if (open && active >= 0) { e.preventDefault(); choose(active); } else close();
+      } else if (e.key == 'Escape') {
+        // first Escape closes the list, a second one clears the query
+        e.preventDefault(); e.stopPropagation();
+        if (open) close();
+        else if (bar.value) { bar.value = ''; renderChips(); runOrClear(); }
+      } else if (e.key == 'Backspace' && bar.selectionStart === 0 && bar.selectionEnd === 0) {
+        // nothing left of the caret: Backspace takes the last chip
+        var ops = S.operators(bar.value);
+        if (ops.length) { e.preventDefault(); removeToken(ops[ops.length - 1].i); }
+      }
+    });
+    rc.addEventListener('responseaftersearch', function () {
+      var n = +rc.env.messagecount || 0, q = bar.value.trim();
+      // the server keeps it (synapse_search::recent_start); the list here follows without a reload
+      if (q && q.length <= 200) {
+        var r = (rc.env.synapse_recent_searches || []).filter(function (x) { return x.toLowerCase() != q.toLowerCase(); });
+        rc.env.synapse_recent_searches = [q].concat(r).slice(0, 10);
+      }
+      if (status) status.textContent = n ? t('ss_found', { n: n }) : t('ss_none');
+      renderChips();
+    });
+    renderChips();
+  }
+
   function initMailList() {
     var list = rc.message_list;
 
@@ -1566,6 +1749,7 @@ var UI = (function () {
     if (rc.env.search_filter && rc.env.search_filter != 'ALL') doc.querySelectorAll('.category-tab').forEach(function (t) { t.classList.toggle('active', t.dataset.filter == rc.env.search_filter); });
     byId('mailNode').textContent = location.hostname.toUpperCase();
     initSearchMenu();
+    initSearchAssist();
   }
 
   function initCompose() {

@@ -549,7 +549,19 @@
 :root[data-look="lumen"] .attachment-size { font-size: 12px; }
 :root[data-look="lumen"] .ib-text small { font-size: 12px; }
 :root[data-look="lumen"] :is(.data-block) { border-radius: 12px; }
-:root[data-look="lumen"] .inbox-panel:not(.settings-list-panel):has(> .ib-bar:not([hidden])) { grid-template-rows: auto 54px 58px minmax(0, 1fr); }
+:root[data-look="lumen"] .inbox-panel:not(.settings-list-panel):has(> .inbox-notes > :not([hidden])) { grid-template-rows: auto 54px 58px minmax(0, 1fr); }
+:root[data-look="lumen"] .search-chips { background: transparent; border-color: var(--line); padding: 8px 14px; }
+:root[data-look="lumen"] .search-chip { min-height: 30px; border-radius: 999px; border-color: var(--line-strong); background: var(--field); font: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; padding: 0 8px 0 12px; }
+:root[data-look="lumen"] .search-chip:hover, :root[data-look="lumen"] .search-chip:focus-visible { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); box-shadow: 0 0 0 3px var(--pick); }
+:root[data-look="lumen"] .search-chip:hover i, :root[data-look="lumen"] .search-chip:focus-visible i { color: var(--accent); }
+:root[data-look="lumen"] .search-suggest { border: 1px solid var(--glass-edge); border-radius: var(--r-card); background: var(--pop); box-shadow: var(--shadow-pop); padding: 8px;
+  -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
+:root[data-look="lumen"] .search-command input:focus-visible { outline: 0; }
+:root[data-look="lumen"] .ss-head { font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+:root[data-look="lumen"] .ss-opt { border-radius: 10px; min-height: 36px; }
+:root[data-look="lumen"] .ss-opt.ss-quick { border-radius: 999px; font: inherit; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--text-2); min-height: 30px; }
+:root[data-look="lumen"] .ss-opt:hover, :root[data-look="lumen"] .ss-opt.active { background: var(--hover); }
+:root[data-look="lumen"] .ss-opt.ss-quick:hover, :root[data-look="lumen"] .ss-opt.ss-quick.active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
 :root[data-look="lumen"] .ib-bar { border-radius: var(--r-card) var(--r-card) 0 0; font-size: 13px; }
 
 /* ---------- Settings › Security, Send As, other inboxes: cards ---------- */

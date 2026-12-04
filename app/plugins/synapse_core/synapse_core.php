@@ -120,6 +120,8 @@ class synapse_core extends rcube_plugin
         $this->add_hook('mail_search_option', ['synapse_search', 'option_hook']);
         $this->add_hook('imap_search_before', ['synapse_search', 'search_before']);
         synapse_search::scope();
+        synapse_search::recent_start();
+        $this->register_action('plugin.synapse-search-recent', ['synapse_search', 'action_recent']);
         // the RTF body of an Outlook winmail.dat as a download (Roundcube's RTF converter is not shipped, B3)
         require_once __DIR__ . '/lib/synapse_tnef.php';
         $this->add_hook('message_load', ['synapse_tnef', 'message_load']);

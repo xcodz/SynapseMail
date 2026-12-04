@@ -23,6 +23,10 @@
 		<roundcube:else />
 			<input id="searchInput" type="search" autocomplete="off" placeholder="<roundcube:label name="synapse_core.searchsettings" />" aria-label="<roundcube:label name="synapse_core.searchsettings" />">
 		<roundcube:endif />
+		<roundcube:if condition="env:task == 'mail'" />
+			<div class="search-suggest" id="searchSuggest" role="listbox" aria-label="<roundcube:label name="synapse_core.ss_label" />" hidden></div>
+			<span class="voice" id="searchStatus" role="status" aria-live="polite"></span>
+		<roundcube:endif />
 		<kbd>/</kbd>
 		<roundcube:if condition="env:task == 'mail'" />
 			<button class="search-filter" id="searchOptionsButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="searchMenu" aria-label="<roundcube:label name="synapse_core.searchoptions" />" title="<roundcube:label name="synapse_core.searchoptions" />"><i data-lucide="sliders-horizontal"></i></button>
