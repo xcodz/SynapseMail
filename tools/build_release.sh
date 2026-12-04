@@ -15,6 +15,8 @@
 #   1. source: a clean snapshot of the commit (git archive into a temporary folder), never the working folder.
 #      The tree must be clean and the commit on a branch or tag, unless DEV=1.
 #   2. code: every SynapseMail PHP file parses and the self test passes, on the snapshot.
+#   2b. assets: the Lucide icon subset and ui.min.js are written into the staged package (tools/build-assets.php),
+#      so they are listed, checked and signed with everything else; the repository keeps the full sources.
 #   3. file lists: every packaged file is in app/SYNAPSEMAIL-FILES.txt or in tools/roundcube-files.txt (pinned
 #      Roundcube files with SHA-256), every listed file is there, and unmodified Roundcube files match their hash.
 #   4. reject classes: other-edition paths, per-install files (local configs, lock, setup key, databases),
@@ -74,6 +76,11 @@ cp "$SNAP/CHANGELOG.md" "$OUT/CHANGELOG-SYNAPSEMAIL.md"
 for doc in LICENSE LICENSE-ADDITIONAL-PERMISSION.md COPYRIGHT.md NOTICE.md CREDITS.md THIRD-PARTY-LICENSES.md TRADEMARK.md; do
   cp "$SNAP/$doc" "$OUT/$doc"
 done
+
+# frontend weight (CE-009), in the package only: the Lucide subset the release names and ui.min.js (comments and
+# indentation out; Roundcube serves it in place of ui.js, which stays as the source)
+"$PHP" "$SNAP/tools/build-assets.php" "$OUT" | sed 's/^/assets: /' || die "asset build failed"
+[[ -s $OUT/skins/synapse/ui.min.js ]] || die "asset build failed"
 
 # 3. and 4. file lists and reject classes, before anything is signed
 "$PHP" "$RL_CHECK" package "$OUT" "$APP/SYNAPSEMAIL-FILES.txt" "$SNAP/tools/roundcube-files.txt" || die "package check failed"

@@ -890,6 +890,43 @@ $check(!empty($own_hit['abort']) && $own_hit['result'] === true && !empty($idn_h
     && strpos($core14, "\$this->add_hook('message_sent', ['synapse_contacts', 'message_sent']);") !== false,
     'automatic contacts: after a send, nothing is collected when switched off, own addresses (identities, IDN in any form) never, and every writable book is checked; remote-image, receipt and add-contact checks are left alone');
 
+// frontend weight (CE-009): the build step (tools/build-assets.php; only in a checkout, the package has no tools/)
+$tool9 = __DIR__ . '/../../../../tools/build-assets.php';
+if (is_file($tool9)) {
+    require_once $tool9;
+    $app9 = realpath(__DIR__ . '/../../..');
+    $luc9 = (string) file_get_contents($app9 . '/skins/synapse/vendor/lucide.min.js');
+    [$sub9, $kept9, $all9] = synapse_build_assets::lucide_subset($luc9, $app9);
+    // names built at run time or in the editor bundle must be in the subset
+    $need9 = ['eye-off', 'minimize-2', 'maximize-2', 'shield-alert', 'smartphone-nfc', 'circle-help', 'undo-2', 'pilcrow-left', 'align-justify', 'crown', 'ellipsis', 'trash-2', 'x'];
+    $miss9 = array_filter($need9, static function ($n) use ($sub9) { return strpos($sub9, '"' . synapse_build_assets::pascal($n) . '":') === false; });
+    $ui9 = (string) file_get_contents($app9 . '/skins/synapse/ui.js');
+    $min9 = synapse_build_assets::js_min($ui9);
+    $edge9 = "/*! keep */\nvar a = b / c / d, r = /[/\"']+/g; // x\nfunction f(s) { return /a b\\/c/.test(s) ? a + +b - -c : `t \${a + 1} u`; }\n/* gone */ x = (y) / 2\n++i\n";
+    $edgeMin9 = synapse_build_assets::js_min($edge9);
+    $twice9 = false;
+    try {
+        synapse_build_assets::lucide_subset($sub9, $app9);
+    } catch (RuntimeException $e) {
+        $twice9 = true;
+    }
+    $parse9 = true;
+    if ($node13 !== '') {
+        foreach (['l' => $sub9, 'u' => $min9] as $k => $code) {
+            $f9 = sys_get_temp_dir() . '/smtest9-' . $k . bin2hex(random_bytes(3)) . '.js';
+            file_put_contents($f9, $code);
+            exec(escapeshellarg($node13) . ' --check ' . escapeshellarg($f9) . ' 2>&1', $o9, $rc9);
+            $parse9 = $parse9 && $rc9 === 0;
+            @unlink($f9);
+        }
+    }
+    $check($kept9 > 100 && $kept9 < $all9 / 4 && !$miss9 && strpos($sub9, '@license lucide v') !== false && $twice9
+        && synapse_build_assets::js_texts($min9) === synapse_build_assets::js_texts($ui9) && strlen($min9) < strlen($ui9) * 0.85
+        && $edgeMin9 === "/*! keep */\nvar a=b/c/d,r=/[/\"']+/g;\nfunction f(s){return/a b\\/c/.test(s)?a+ +b- -c:`t \${a + 1} u`;}\nx=(y)/2\n++i\n"
+        && $parse9 && strpos((string) file_get_contents(__DIR__ . '/../../../../tools/build_release.sh'), '"$PHP" "$SNAP/tools/build-assets.php" "$OUT"') !== false,
+        'frontend weight: the Lucide subset holds every icon the code names (also run-time and editor names), ui.min.js keeps every token and line break, licence comments stay, and the release build runs the step' . ($node13 === '' ? ' (Node not found: output parse not checked)' : ''));
+}
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;
