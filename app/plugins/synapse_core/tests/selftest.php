@@ -500,6 +500,25 @@ $check(substr_count($router3, '$this->sm_drop(); // the merged list sets (CE-001
     && preg_match('/if \(\$text\) \{\s*\$this->sm_text_keys\[\$a\]\[\$sort\] = \$keys;\s*\$c\[\'keys\'\] = \[\];\s*\} else \{\s*\$c\[\'keys\'\] = \$keys;\s*\}\s*\$_SESSION\[\'synapse_sets\'\]\[\$a\] = \$c;/', $router3) === 1,
     'all inboxes: count, page rows and next/previous come from the same cached sets (UIDs and numeric keys only, never subjects or addresses); new mail or any change here renews them; the demo keeps the plain merge');
 
+// All inboxes: one moved, deleted, flagged or copied message keeps INBOX as the request folder (core would switch it)
+$kept = static function ($action, array $post, array $get = []) {
+    [$p0, $g0, $r0] = [$_POST, $_GET, $_REQUEST];
+    [$_POST, $_GET] = [$post, $get];
+    synapse_inbox::keep_list_folder($action);
+    $out = $_POST['_uid'] ?? null;
+    [$_POST, $_GET, $_REQUEST] = [$p0, $g0, $r0];
+
+    return $out;
+};
+$check($kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['4-@sm#2:INBOX'] && $kept('delete', ['_uid' => '7-INBOX', '_mbox' => 'INBOX']) === ['7-INBOX']
+    && $kept('mark', ['_uid' => '12-@sm#3:INBOX', '_mbox' => 'INBOX']) === ['12-@sm#3:INBOX'] && $kept('copy', ['_uid' => '1-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['1-@sm#2:INBOX']
+    && $kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => '@sm#2:INBOX']) === '4-@sm#2:INBOX' && $kept('move', ['_uid' => '4', '_mbox' => 'INBOX']) === '4'
+    && $kept('show', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX']) === '4-@sm#2:INBOX' && $kept('move', ['_uid' => '4-Archive', '_mbox' => 'INBOX']) === '4-Archive'
+    && $kept('move', ['_uid' => ['4-@sm#2:INBOX', '5-INBOX'], '_mbox' => 'INBOX']) === ['4-@sm#2:INBOX', '5-INBOX']
+    && $kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX'], ['_uid' => '4-@sm#2:INBOX']) === '4-@sm#2:INBOX'
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php'), "\$p->add_hook('message_read', [\$this, 'message_read']);\n                    self::keep_list_folder(\$rcmail->action);") !== false,
+    'all inboxes: one message moved, deleted, flagged or copied from the list keeps the count and fill-in rows of All inboxes');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

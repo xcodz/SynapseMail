@@ -82,6 +82,7 @@ class synapse_inbox
                 if (self::$all) {
                     $p->add_hook('render_response', [$this, 'render_response']);
                     $p->add_hook('message_read', [$this, 'message_read']);
+                    self::keep_list_folder($rcmail->action);
                 }
             } else {
                 self::$others = [];
@@ -304,6 +305,21 @@ class synapse_inbox
     public static function parse_folder($folder)
     {
         return is_string($folder) && strncmp($folder, '@sm#', 4) === 0 && preg_match('/^@sm#(\d+):(.+)$/s', $folder, $m) ? [(int) $m[1], $m[2]] : null;
+    }
+
+    /**
+     * All inboxes: a move, delete, flag or copy of one message from the merged list keeps INBOX as the request folder.
+     * The client sends one message as "<uid>-<folder>", and core then makes that message's folder the request folder
+     * (and $_SESSION['mbox']), so the answer's count and the rows that fill the page came from that one inbox. As a
+     * list of one id, the same as a selection of several, core leaves the folder alone and reads the folder per id.
+     */
+    public static function keep_list_folder($action)
+    {
+        $uid = $_POST['_uid'] ?? null;
+        if (in_array($action, ['move', 'delete', 'mark', 'copy'], true) && !isset($_GET['_uid']) && ($_POST['_mbox'] ?? null) === 'INBOX'
+            && is_string($uid) && preg_match('/^\d+-([^,]+)$/', $uid, $m) && ($m[1] === 'INBOX' || self::parse_folder($m[1]))) {
+            $_POST['_uid'] = $_REQUEST['_uid'] = [$uid];
+        }
     }
 
     /** Connected IMAP storage of another inbox for All inboxes, or null */
