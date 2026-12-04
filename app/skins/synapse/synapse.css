@@ -141,6 +141,37 @@ a.theme-choice.disabled { display: none; }
 .field-row select, .synapse-select { height: 32px; min-width: 0; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); padding: 0 8px; outline: 0; }
 .field-row select:focus, .synapse-select:focus { border-color: var(--line-strong); }
 .popover-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 7px 4px; }
+/* search panel (CE-013): the same rows as the other popovers, with text, date and number fields */
+.search-panel { width: 440px; }
+.search-panel .field-row { grid-template-columns: 128px 1fr; }
+.search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 0 8px; outline: 0; font-family: inherit; font-size: 13px; font-weight: 500; color-scheme: dark; }
+.search-panel .field-row :is(input, select):focus-visible, .sp-more summary:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.search-panel .field-row input[aria-invalid=true] { border-color: var(--red); }
+.sp-pair { display: flex; gap: 6px; min-width: 0; }
+.sp-pair input { flex: 1 1 0; }
+.sp-size { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(52px, 1fr) minmax(64px, .8fr); gap: 6px; min-width: 0; }
+.sp-size > * { min-width: 0; }
+.sp-checks { grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 14px; padding-top: 6px; }
+.sp-note, .sp-error { margin: 0; padding: 7px 7px 0; font-size: 12px; line-height: 1.4; }
+.sp-note { color: var(--dim); }
+.sp-error { color: var(--red); font-weight: 600; }
+.sp-more { border-bottom: 1px solid var(--line); }
+.sp-more summary { min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 7px; cursor: pointer; color: var(--muted); font: 600 9px IBM Plex Mono, monospace; letter-spacing: .11em; text-transform: uppercase; list-style: none; }
+.sp-more summary::-webkit-details-marker { display: none; }
+.sp-more summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
+.sp-more[open] summary::before { transform: rotate(45deg); }
+.sp-more .option-grid { border-bottom: 0; }
+[data-theme="soft"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { background: var(--field); color-scheme: light; }
+/* phones: the panel is a sheet from the bottom, the fields stack under their labels */
+@media (max-width: 680px) {
+  .theme-popover.search-panel { top: auto !important; bottom: 0; left: 0 !important; right: 0; width: 100vw; max-height: 86dvh; padding-bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateY(16px); }
+  .theme-popover.search-panel.open { transform: none; }
+  .search-panel .field-row { grid-template-columns: 1fr; gap: 4px; padding-block: 8px; }
+  .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 40px; font-size: 16px; }
+  .sp-checks { grid-template-columns: 1fr; }
+  .sp-checks .secure-option, .sp-more .secure-option { min-height: 40px; }
+  .search-panel .popover-actions button { min-height: 44px; flex: 1; }
+}
 .ghost-btn, .solid-btn { height: 34px; border: 1px solid var(--line-strong); display: inline-flex; align-items: center; gap: 8px; padding: 0 13px; cursor: pointer; font: 600 9px IBM Plex Mono, monospace; letter-spacing: .08em; text-transform: uppercase; background: transparent; color: var(--muted); }
 .ghost-btn:hover { color: var(--green); border-color: var(--green); }
 .solid-btn { background: var(--green); border-color: var(--green); color: var(--on-accent); }

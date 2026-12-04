@@ -133,6 +133,42 @@ class synapse_search
         return $in === null ? null : ['in' => $in, 'q' => $negated ? implode(' ', $parts) : null];
     }
 
+    /**
+     * Hook imap_search_before: "All folders" leaves out Trash and Junk and their subfolders (CE-013), as the search
+     * panel says. Roundcube's own search of several folders; All inboxes does the same in its router.
+     */
+    public static function search_before($args)
+    {
+        if (is_array($args['folder'] ?? null) && count($args['folder']) > 1 && self::all_scope()) {
+            $rcmail = rcmail::get_instance();
+            $args['folder'] = self::without_bins($args['folder'], [$rcmail->config->get('trash_mbox'), $rcmail->config->get('junk_mbox')]);
+        }
+
+        return $args;
+    }
+
+    /** This request is a search of all folders */
+    public static function all_scope()
+    {
+        return rcmail::get_instance()->action === 'search' && rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) === 'all';
+    }
+
+    /** The folders that are not one of $bins (Trash, Junk) or below one of them */
+    public static function without_bins(array $folders, array $bins)
+    {
+        $bins = array_values(array_filter($bins, static function ($b) { return is_string($b) && $b !== ''; }));
+
+        return array_values(array_filter($folders, static function ($f) use ($bins) {
+            foreach ($bins as $b) {
+                if ($f === $b || strncmp((string) $f, $b . '/', strlen($b) + 1) === 0 || strncmp((string) $f, $b . '.', strlen($b) + 1) === 0) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+    }
+
     /** "<keyword> 31-Jan-2026" for a day IMAP servers accept (years 1970 to 9999), or null: then the token is plain text */
     private static function imap_day($keyword, DateTimeImmutable $day)
     {

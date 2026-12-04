@@ -469,6 +469,11 @@ trait synapse_router
         }
         $rcmail = rcmail::get_instance();
         $scope = $rcmail->action === 'search' ? rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) : 'base';
+        if ($scope === 'all') {
+            // "All folders" leaves out Trash and Junk (CE-013), the own ones here and each other inbox's below
+            $own = synapse_search::without_bins(array_keys($out), [$rcmail->config->get('trash_mbox'), $rcmail->config->get('junk_mbox')]);
+            $out = array_intersect_key($out, array_flip($own));
+        }
         foreach (array_keys(synapse_inbox::$others) as $iid) {
             $names = ['INBOX'];
             if ($scope === 'all' || $scope === 'sub') {
@@ -481,6 +486,9 @@ trait synapse_router
                 }, null);
                 if (is_array($got) && $got) {
                     $names = array_values(array_unique(array_merge(['INBOX'], $got)));
+                    if ($scope === 'all' && ($kid = $this->sm_kid($iid))) {
+                        $names = synapse_search::without_bins($names, [synapse_inbox::special_of($iid, $kid, 'trash'), synapse_inbox::special_of($iid, $kid, 'junk')]);
+                    }
                     if (count($names) > synapse_inbox::SEARCH_FOLDERS) {
                         $names = array_slice($names, 0, synapse_inbox::SEARCH_FOLDERS);
                         synapse_inbox::say_search($iid, 'ib_search_capped');

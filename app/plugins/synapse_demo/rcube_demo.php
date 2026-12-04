@@ -333,32 +333,132 @@ class rcube_demo extends rcube_storage
 
     /* ---------------- search ---------------- */
 
-    /** Small IMAP SEARCH subset: quoted terms match headers and text; UNSEEN / FLAGGED / UNANSWERED / DELETED filters */
+    /**
+     * IMAP SEARCH criteria, as Roundcube and SynapseMail's search operators write them (CE-013), on one sample message:
+     * ALL, the flags, NOT, OR, brackets, HEADER, SUBJECT/FROM/TO/CC/BCC, BODY, TEXT, SINCE/BEFORE/ON (and SENT...),
+     * LARGER/SMALLER, KEYWORD/UNKEYWORD and CHARSET. Text matches without case, like IMAP. A criterion it does not know
+     * matches, so the sample mail is never hidden by mistake.
+     */
     protected function match($folder, $uid, $str)
     {
-        $msg = $this->messages($folder)[$uid];
-        $s = strtoupper($str);
-        foreach (['UNSEEN' => ['SEEN', false], 'FLAGGED' => ['FLAGGED', true], 'UNANSWERED' => ['ANSWERED', false], 'UNDELETED' => ['DELETED', false]] as $kw => [$flag, $want]) {
-            if (preg_match('/(^|[\s(])' . $kw . '([\s)]|$)/', $s) && !empty($msg['flags'][$flag]) !== $want) {
-                return false;
-            }
+        $t = self::criteria_tokens((string) $str);
+        $i = 0;
+        $ok = true;
+        while ($i < count($t)) {
+            $ok = $this->criterion($t, $i, $folder, $uid) && $ok;
         }
-        if (!preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"/', $str, $m)) {
-            return true;
-        }
-        $terms = array_unique(array_filter(array_map('stripslashes', $m[1]), 'strlen'));
-        if (!$terms) {
-            return true;
-        }
-        $h = $this->get_message_headers($uid, $folder);
-        $hay = mb_strtolower(rcube_mime::decode_header($h->subject . ' ' . $h->from . ' ' . $h->to . ' ' . $h->cc) . ' ' . $this->text_of($this->parsed($folder, $uid)));
-        foreach ($terms as $t) {
-            if (mb_strpos($hay, mb_strtolower($t)) !== false) {
-                return true; // Roundcube ORs the selected fields
+
+        return $ok;
+    }
+
+    /** Atoms (strings), quoted strings and literals (['s' => value]), and brackets */
+    protected static function criteria_tokens($str)
+    {
+        $out = [];
+        $n = strlen($str);
+        for ($i = 0; $i < $n;) {
+            $c = $str[$i];
+            if (ctype_space($c)) {
+                $i++;
+            } elseif ($c === '(' || $c === ')') {
+                $out[] = $c;
+                $i++;
+            } elseif ($c === '"') {
+                $v = '';
+                for ($i++; $i < $n && $str[$i] !== '"'; $i++) {
+                    if ($str[$i] === '\\' && $i + 1 < $n) {
+                        $i++;
+                    }
+                    $v .= $str[$i];
+                }
+                $i++;
+                $out[] = ['s' => $v];
+            } elseif ($c === '{' && preg_match('/\G\{(\d+)\+?\}\r\n/', $str, $m, 0, $i)) {
+                $out[] = ['s' => (string) substr($str, $i + strlen($m[0]), (int) $m[1])];
+                $i += strlen($m[0]) + (int) $m[1];
+            } else {
+                preg_match('/\G[^\s()"]+/', $str, $m, 0, $i);
+                $out[] = $m[0];
+                $i += strlen($m[0]);
             }
         }
 
-        return false;
+        return $out;
+    }
+
+    /** One criterion from $t at $i (moves $i past it): does the message match? */
+    protected function criterion(array $t, &$i, $folder, $uid)
+    {
+        $tok = $t[$i++] ?? null;
+        $val = static function () use ($t, &$i) { $v = $t[$i++] ?? ''; return is_array($v) ? $v['s'] : (string) $v; };
+        if ($tok === '(') {
+            $ok = true;
+            while (isset($t[$i]) && $t[$i] !== ')') {
+                $ok = $this->criterion($t, $i, $folder, $uid) && $ok;
+            }
+            $i++;
+
+            return $ok;
+        }
+        if (!is_string($tok) || $tok === ')') {
+            return true;
+        }
+        $flags = $this->messages($folder)[$uid]['flags'] ?? [];
+        $h = $this->get_message_headers($uid, $folder);
+        $has = static function ($hay, $needle) { return $needle === '' || mb_stripos((string) $hay, (string) $needle) !== false; };
+        $day = static function ($v) { $d = DateTime::createFromFormat('!j-M-Y', $v, new DateTimeZone('UTC')); return $d ? $d->format('Y-m-d') : null; };
+        $mine = $h ? gmdate('Y-m-d', (int) $h->timestamp) : '';
+        $u = strtoupper($tok);
+        switch ($u) {
+            case 'NOT':
+                return !$this->criterion($t, $i, $folder, $uid);
+            case 'OR':
+                $a = $this->criterion($t, $i, $folder, $uid);
+                $b = $this->criterion($t, $i, $folder, $uid);
+
+                return $a || $b;
+            case 'CHARSET':
+                $i++;
+
+                return true;
+            case 'SEEN': case 'UNSEEN': case 'FLAGGED': case 'UNFLAGGED': case 'ANSWERED': case 'UNANSWERED': case 'DELETED': case 'UNDELETED':
+                $flag = preg_replace('/^UN/', '', $u);
+
+                return !empty($flags[$flag]) === (strpos($u, 'UN') !== 0);
+            case 'KEYWORD':
+            case 'UNKEYWORD':
+                $k = strtoupper(str_replace(['\\', '$'], '', $val())); // flags are kept that way (see load)
+
+                return !empty($flags[$k]) === ($u === 'KEYWORD');
+            case 'HEADER':
+                $name = strtolower($val());
+                $v = $val();
+                $hd = $this->parsed($folder, $uid)->headers[$name] ?? '';
+
+                return $has(rcube_mime::decode_header(is_array($hd) ? implode(' ', $hd) : (string) $hd), $v);
+            case 'SUBJECT': case 'FROM': case 'TO': case 'CC': case 'BCC':
+                $v = $val();
+
+                return $h && $has(rcube_mime::decode_header((string) ($h->{strtolower($u)} ?? '')), $v);
+            case 'BODY':
+                return $has($this->text_of($this->parsed($folder, $uid)), $val());
+            case 'TEXT':
+                $v = $val();
+
+                return $h && ($has(rcube_mime::decode_header($h->subject . ' ' . $h->from . ' ' . $h->to . ' ' . $h->cc), $v) || $has($this->text_of($this->parsed($folder, $uid)), $v));
+            case 'SINCE': case 'SENTSINCE':
+                return ($d = $day($val())) === null || $mine >= $d;
+            case 'BEFORE': case 'SENTBEFORE':
+                return ($d = $day($val())) === null || $mine < $d;
+            case 'ON': case 'SENTON':
+                return ($d = $day($val())) === null || $mine === $d;
+            case 'LARGER':
+                return $h && $h->size > (int) $val();
+            case 'SMALLER':
+                return $h && $h->size < (int) $val();
+        }
+
+        return true;
     }
 
     protected function text_of($part)

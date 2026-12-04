@@ -25,7 +25,7 @@
 		<roundcube:endif />
 		<kbd>/</kbd>
 		<roundcube:if condition="env:task == 'mail'" />
-			<button class="search-filter" id="searchOptionsButton" type="button" aria-label="<roundcube:label name="synapse_core.searchoptions" />" title="<roundcube:label name="synapse_core.searchoptions" />"><i data-lucide="sliders-horizontal"></i></button>
+			<button class="search-filter" id="searchOptionsButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="searchMenu" aria-label="<roundcube:label name="synapse_core.searchoptions" />" title="<roundcube:label name="synapse_core.searchoptions" />"><i data-lucide="sliders-horizontal"></i></button>
 		<roundcube:endif />
 	</form>
 

@@ -1422,23 +1422,98 @@ var UI = (function () {
 
   function search() {
     if (rc.env.task == 'settings') return false;
+    // the search text decides the scope: in:sub, in:all or in:inboxes in it (CE-013), else this folder
+    if (rc.env.task == 'mail') rc.env.search_scope = 'base';
     rc.command('search');
     return false;
   }
 
+  /*
+   * Search panel (CE-013): the text in the search bar is the query. Opening the panel reads its operator tokens into
+   * the fields (search-tokens.js); Search writes them back into the bar and runs that text. Words the panel has no
+   * field for stay in the bar as they are.
+   */
   function initSearchMenu() {
-    var mods = byId('searchMods'); if (!mods) return;
-    var sync = function () {
+    var panel = byId('searchMenu'), form = byId('searchPanelForm'), button = byId('searchOptionsButton'), bar = byId('searchInput');
+    var S = window.SMSearch, mods = byId('searchMods');
+    if (bar && rc.env.task == 'mail') bar.setAttribute('placeholder', t('searchmail'));
+    if (bar && rc.env.task == 'addressbook') bar.setAttribute('placeholder', t('searchcontacts'));
+    if (!panel || !form || !button || !bar || !S) return;
+    var kept = [], ids = ['from', 'to', 'subject', 'words', 'body', 'not', 'date', 'on', 'after', 'until', 'sizeop', 'size', 'unit', 'scope'];
+    var el = function (k) { return byId('sp_' + k); };
+    var setSelect = function (sel, v) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    var inboxes = rc.env.synapse_inbox && rc.env.synapse_inbox.on;
+    if (!inboxes && el('scope_inboxes')) el('scope_inboxes').remove();
+
+    function showRows() {
+      var d = el('date').value;
+      byId('sp_on_row').hidden = d != 'on';
+      byId('sp_between_row').hidden = d != 'between';
+      byId('sp_scope_note').hidden = el('scope').value != 'all';
+    }
+    function error(bad) {
+      var box = byId('sp_error');
+      panel.querySelectorAll('[aria-invalid]').forEach(function (x) { x.removeAttribute('aria-invalid'); x.removeAttribute('aria-describedby'); });
+      box.hidden = !bad; box.textContent = bad ? t(bad.label) : '';
+      if (bad && el(bad.field)) { el(bad.field).setAttribute('aria-invalid', 'true'); el(bad.field).setAttribute('aria-describedby', 'sp_error'); el(bad.field).focus(); }
+    }
+    function fill() {
+      var r = S.read(bar.value), f = r.fields;
+      kept = r.rest;
+      ids.forEach(function (k) {
+        var x = el(k); if (!x) return;
+        if (x.tagName == 'SELECT') setSelect(x, f[k] && x.querySelector('option[value="' + f[k] + '"]') ? f[k] : x.options[0].value);
+        else x.value = f[k] || '';
+      });
+      if (!f.sizeop) setSelect(el('unit'), 'MB');
+      ['attach', 'unread', 'flagged'].forEach(function (k) { el(k).checked = !!f[k]; });
       var m = (rc.env.search_mods || {})[rc.env.mailbox] || (rc.env.search_mods || {})['*'] || {};
       mods.querySelectorAll('input').forEach(function (i) { i.checked = !!m[i.value]; });
-      byId('s_scope').value = rc.env.search_scope || 'base';
-      if (byId('s_interval')) byId('s_interval').value = rc.env.search_interval || '';
-    };
-    mods.addEventListener('change', function (e) { rc.set_searchmods && rc.set_searchmods(e.target.value ? collectMods() : {}); });
-    function collectMods() { var m = {}; mods.querySelectorAll('input:checked').forEach(function (i) { m[i.value] = 1; }); return m; }
-    byId('s_scope').addEventListener('change', function () { rc.set_searchscope(this.value); });
-    if (byId('s_interval')) byId('s_interval').addEventListener('change', function () { rc.set_searchinterval(this.value); });
-    byId('searchOptionsButton').addEventListener('click', function (e) { e.stopPropagation(); sync(); toggleMenu('searchMenu', byId('searchForm')); });
+      error(null); showRows();
+    }
+    function fields() {
+      var f = S.empty();
+      ids.forEach(function (k) { if (el(k)) f[k] = el(k).value.trim(); });
+      ['attach', 'unread', 'flagged'].forEach(function (k) { f[k] = el(k).checked; });
+      return f;
+    }
+    function open() {
+      fill();
+      toggleMenu('searchMenu', byId('searchForm'), true);
+      button.setAttribute('aria-expanded', 'true');
+      setTimeout(function () { el('from').focus(); }, 30);
+    }
+    function close(back) {
+      toggleMenu('searchMenu', null, false);
+      button.setAttribute('aria-expanded', 'false');
+      if (back) button.focus();
+    }
+
+    el('date').addEventListener('change', showRows);
+    el('scope').addEventListener('change', showRows);
+    mods.addEventListener('change', function () {
+      var m = {}; mods.querySelectorAll('input:checked').forEach(function (i) { m[i.value] = 1; });
+      rc.set_searchmods && rc.set_searchmods(m);
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = fields(), bad = S.invalid(f);
+      if (bad) { error(bad); return; }
+      bar.value = S.write(f, kept);
+      close(false);
+      search();
+    });
+    byId('sp_clear').addEventListener('click', function () {
+      bar.value = S.write(S.empty(), kept);
+      fill();
+      el('from').focus();
+    });
+    panel.addEventListener('keydown', function (e) {
+      if (e.key == 'Escape' && !doc.querySelector('.sx-menu.open')) { e.preventDefault(); e.stopPropagation(); close(true); }
+    });
+    button.addEventListener('click', function (e) { e.stopPropagation(); panel.classList.contains('open') ? close(true) : open(); });
+    // the panel also closes from outside (a click elsewhere, the scrim): keep the button's state right
+    new MutationObserver(function () { if (!panel.classList.contains('open')) button.setAttribute('aria-expanded', 'false'); }).observe(panel, { attributes: true, attributeFilter: ['class'] });
   }
 
   function initMailList() {

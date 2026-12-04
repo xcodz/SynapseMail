@@ -103,8 +103,54 @@
 	<button class="theme-choice" type="button" onclick="UI.listOptions()"><i data-lucide="arrow-down-wide-narrow"></i><span><b><roundcube:label name="synapse_core.sortview_caps" /></b><small><roundcube:label name="synapse_core.sortview_desc" /></small></span><em></em></button>
 </section>
 
-<section class="theme-popover menu-popover" id="searchMenu" aria-label="<roundcube:label name="synapse_core.searchoptions" />" aria-hidden="true">
-	<div class="popover-heading"><span><roundcube:label name="synapse_core.searchoptions_caps" /></span><small><roundcube:label name="synapse_core.scopefields" /></small></div>
+<section class="theme-popover menu-popover search-panel" id="searchMenu" role="dialog" aria-labelledby="searchPanelTitle" aria-hidden="true">
+	<div class="popover-heading"><span id="searchPanelTitle"><roundcube:label name="synapse_core.searchoptions_caps" /></span><small><roundcube:label name="synapse_core.sp_hint" /></small></div>
+	<form id="searchPanelForm" novalidate>
+	<label class="field-row"><span><roundcube:label name="from" /></span><input type="text" id="sp_from" autocomplete="off" spellcheck="false"></label>
+	<label class="field-row"><span><roundcube:label name="to" /></span><input type="text" id="sp_to" autocomplete="off" spellcheck="false"></label>
+	<label class="field-row"><span><roundcube:label name="subject" /></span><input type="text" id="sp_subject" autocomplete="off"></label>
+	<label class="field-row"><span><roundcube:label name="synapse_core.sp_words" /></span><input type="text" id="sp_words" autocomplete="off"></label>
+	<label class="field-row"><span><roundcube:label name="synapse_core.sp_body" /></span><input type="text" id="sp_body" autocomplete="off"></label>
+	<label class="field-row"><span><roundcube:label name="synapse_core.sp_not" /></span><input type="text" id="sp_not" autocomplete="off"></label>
+	<label class="field-row"><span><roundcube:label name="date" /></span>
+		<select id="sp_date">
+			<option value=""><roundcube:label name="synapse_core.sp_date_any" /></option>
+			<option value="7d"><roundcube:label name="synapse_core.sp_date_7d" /></option>
+			<option value="30d"><roundcube:label name="synapse_core.sp_date_30d" /></option>
+			<option value="12m"><roundcube:label name="synapse_core.sp_date_12m" /></option>
+			<option value="older1y"><roundcube:label name="synapse_core.sp_date_older1y" /></option>
+			<option value="on"><roundcube:label name="synapse_core.sp_date_on" /></option>
+			<option value="between"><roundcube:label name="synapse_core.sp_date_between" /></option>
+		</select>
+	</label>
+	<label class="field-row sp-day" id="sp_on_row" hidden><span><roundcube:label name="synapse_core.sp_on" /></span><input type="date" id="sp_on"></label>
+	<div class="field-row sp-day" id="sp_between_row" role="group" aria-labelledby="sp_between_label" hidden><span id="sp_between_label"><roundcube:label name="synapse_core.sp_date_between" /></span>
+		<span class="sp-pair"><input type="date" id="sp_after" aria-label="<roundcube:label name="synapse_core.sp_after" />" title="<roundcube:label name="synapse_core.sp_after" />"><input type="date" id="sp_until" aria-label="<roundcube:label name="synapse_core.sp_until" />" title="<roundcube:label name="synapse_core.sp_until" />"></span></div>
+	<div class="option-grid sp-checks">
+		<label class="secure-option"><input type="checkbox" id="sp_attach"><span class="tactical-check"><span></span></span><roundcube:label name="synapse_core.sp_attach" /></label>
+		<label class="secure-option"><input type="checkbox" id="sp_unread"><span class="tactical-check"><span></span></span><roundcube:label name="synapse_core.sp_unread" /></label>
+		<label class="secure-option"><input type="checkbox" id="sp_flagged"><span class="tactical-check"><span></span></span><roundcube:label name="synapse_core.sp_flagged" /></label>
+	</div>
+	<div class="field-row" role="group" aria-labelledby="sp_size_label"><span id="sp_size_label"><roundcube:label name="synapse_core.sp_size" /></span>
+		<span class="sp-size">
+			<select id="sp_sizeop" aria-label="<roundcube:label name="synapse_core.sp_size" />"><option value=""><roundcube:label name="synapse_core.sp_size_any" /></option><option value="larger"><roundcube:label name="synapse_core.sp_larger" /></option><option value="smaller"><roundcube:label name="synapse_core.sp_smaller" /></option></select>
+			<input type="number" id="sp_size" min="0" step="any" inputmode="decimal" aria-label="<roundcube:label name="synapse_core.sp_size_value" />">
+			<select id="sp_unit" aria-label="<roundcube:label name="synapse_core.sp_size_unit" />"><option value="KB">KB</option><option value="MB">MB</option></select>
+		</span>
+	</div>
+	<label class="field-row"><span><roundcube:label name="synapse_core.sp_scope" /></span>
+		<select id="sp_scope">
+			<option value=""><roundcube:label name="synapse_core.sp_scope_this" /></option>
+			<option value="sub"><roundcube:label name="synapse_core.sp_scope_sub" /></option>
+			<option value="all"><roundcube:label name="synapse_core.sp_scope_all" /></option>
+			<option value="inboxes" id="sp_scope_inboxes"><roundcube:label name="synapse_core.sp_scope_inboxes" /></option>
+		</select>
+	</label>
+	<p class="sp-note" id="sp_scope_note" hidden><roundcube:label name="synapse_core.sp_scope_all_note" /></p>
+	<p class="sp-error" id="sp_error" role="alert" hidden></p>
+	<details class="sp-more">
+	<summary><roundcube:label name="synapse_core.sp_more" /></summary>
+	<div class="popover-heading"><span><roundcube:label name="synapse_core.sp_textin" /></span></div>
 	<div class="option-grid" id="searchMods">
 		<label class="secure-option"><input type="checkbox" value="subject"><span class="tactical-check"><span></span></span><roundcube:label name="subject" /></label>
 		<label class="secure-option"><input type="checkbox" value="from"><span class="tactical-check"><span></span></span><roundcube:label name="from" /></label>
@@ -114,15 +160,9 @@
 		<label class="secure-option"><input type="checkbox" value="body"><span class="tactical-check"><span></span></span><roundcube:label name="body" /></label>
 		<label class="secure-option"><input type="checkbox" value="text"><span class="tactical-check"><span></span></span><roundcube:label name="msgtext" /></label>
 	</div>
-	<label class="field-row"><span><roundcube:label name="date" /></span><roundcube:object name="searchinterval" id="s_interval" /></label>
-	<label class="field-row"><span><roundcube:label name="searchscope" /></span>
-		<select id="s_scope">
-			<option value="base"><roundcube:label name="currentfolder" /></option>
-			<option value="sub"><roundcube:label name="subfolders" /></option>
-			<option value="all"><roundcube:label name="allfolders" /></option>
-		</select>
-	</label>
-	<div class="popover-actions"><button type="button" class="ghost-btn" onclick="rcmail.command('reset-search'); UI.closeMenus();"><roundcube:label name="resetsearch" /></button><button type="button" class="solid-btn" onclick="rcmail.command('search'); UI.closeMenus();"><roundcube:label name="search" /></button></div>
+	</details>
+	<div class="popover-actions"><button type="button" class="ghost-btn" id="sp_clear"><roundcube:label name="synapse_core.sp_clear" /></button><button type="submit" class="solid-btn"><roundcube:label name="search" /></button></div>
+	</form>
 </section>
 
 <section class="theme-popover menu-popover" id="listOptionsMenu" aria-label="<roundcube:label name="synapse_core.listoptions" />" aria-hidden="true">

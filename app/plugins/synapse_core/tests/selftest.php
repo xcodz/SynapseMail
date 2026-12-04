@@ -632,6 +632,55 @@ $check(strpos($core13, $hook13) !== false && strpos($patch13, '+        ' . $hoo
     && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('mail_search_option', ['synapse_search', 'option_hook']);") !== false,
     'search operators: the mail_search_option hook is in Roundcube\'s search.php (after a Roundcube upgrade: git apply tools/roundcube-patches/mail-search-option-hook.patch)');
 
+// CE-013b: the search panel. The bar text is the query; the panel reads its tokens and writes them back
+// (skins/synapse/search-tokens.js, run here with Node when it is installed)
+$skin13 = __DIR__ . '/../../../skins/synapse';
+$node13 = trim((string) shell_exec('command -v node 2>/dev/null'));
+if ($node13 === '') {
+    echo "ok   search panel: round trip not run here (Node is not installed); CI runs it\n";
+} else {
+    $js13 = sys_get_temp_dir() . '/sm-panel-' . bin2hex(random_bytes(4)) . '.js';
+    file_put_contents($js13, 'var fs = require("fs"), m = { exports: {} }; new Function("module", fs.readFileSync(process.argv[2], "utf8"))(m); var S = m.exports;
+var cases = ["report from:anna has:attachment newer_than:7d in:all", "from:\"Anna Smith\" subject:invoice text:budget text:q4 -text:draft",
+  "on:2026-11-27 is:unread larger:5MB", "from:a OR from:b x", "after:2026-10-30 until:2026-11-02 is:flagged smaller:100KB",
+  "cc:bob -from:spam older_than:1y in:inboxes \"exact phrase\"", "newer_than:3d subject:a subject:b", "newer_than:7d newer_than:30d x"];
+var out = cases.map(function (c) { var r = S.read(c), w = S.write(r.fields, r.rest), r2 = S.read(w); return [w, S.write(r2.fields, r2.rest) === w]; });
+var f = S.read("x from:anna").fields, e = S.empty(); e.date = "between"; e.after = "2026-11-05"; e.until = "2026-11-01";
+var e2 = S.empty(); e2.sizeop = "larger"; e2.size = "abc";
+console.log(JSON.stringify({ out: out, from: f.from, order: S.invalid(e), size: S.invalid(e2), ok: S.invalid(S.empty()), split: S.split("a \"b c\"  d") }));');
+    $r13 = json_decode((string) shell_exec(escapeshellarg($node13) . ' ' . escapeshellarg($js13) . ' ' . escapeshellarg($skin13 . '/search-tokens.js') . ' 2>&1'), true);
+    unlink($js13);
+    $w13 = array_column((array) ($r13['out'] ?? []), 0);
+    $check(is_array($r13) && !in_array(false, array_column($r13['out'], 1), true)
+        && $w13[0] === 'report from:anna newer_than:7d has:attachment in:all' && $w13[1] === 'from:"Anna Smith" subject:invoice text:budget text:q4 -text:draft'
+        && $w13[3] === 'from:a OR from:b x' && $w13[5] === 'cc:bob -from:spam "exact phrase" older_than:1y in:inboxes' && $w13[6] === 'newer_than:3d subject:a subject:b'
+        && $r13['from'] === 'anna' && $r13['order']['label'] === 'search_date_order' && $r13['size']['field'] === 'size' && $r13['ok'] === null && $r13['split'] === ['a', '"b c"', 'd'],
+        'search panel: the panel reads the bar and writes it back unchanged (OR, repeated fields and unknown words stay as typed); "to" before "from" and a size that is not a number are refused');
+}
+$tpl13 = (string) file_get_contents($skin13 . '/templates/mail.html');
+$ui13 = (string) file_get_contents($skin13 . '/ui.js');
+$labels = [];
+$messages = [];
+include __DIR__ . '/../localization/en_US.inc';
+$keys13 = ['sp_words', 'sp_body', 'sp_not', 'sp_date_between', 'sp_attach', 'sp_scope_inboxes', 'sp_scope_all_note', 'sp_more', 'sp_clear'];
+$lang13 = true;
+foreach (['fa_IR', 'ar_SA'] as $l) {
+    $labels = [];
+    $messages = [];
+    include __DIR__ . '/../localization/' . $l . '.inc';
+    foreach (array_merge($keys13, ['search_date_order']) as $k) {
+        $lang13 = $lang13 && (!empty($labels[$k]) || !empty($messages[$k]));
+    }
+}
+$check(strpos($tpl13, '<form id="searchPanelForm" novalidate>') !== false && strpos($tpl13, '<input type="date" id="sp_after"') !== false && strpos($tpl13, 'id="sp_error" role="alert"') !== false
+    && strpos($tpl13, 's_interval') === false && strpos((string) file_get_contents($skin13 . '/templates/includes/footer.html'), '<script src="/search-tokens.js"></script>') !== false
+    && strpos((string) file_get_contents($skin13 . '/templates/includes/header.html'), 'aria-haspopup="dialog" aria-expanded="false" aria-controls="searchMenu"') !== false
+    && strpos($ui13, "bar.value = S.write(f, kept);") !== false && strpos($ui13, "if (rc.env.task == 'mail') rc.env.search_scope = 'base';") !== false
+    && strpos((string) file_get_contents($skin13 . '/styles.css'), '.search-command kbd, .search-filter { display: none; }') === false && $lang13
+    && synapse_search::without_bins(['INBOX', 'Trash', 'Trash/Old', 'Trashy', 'Junk', 'INBOX.Junk', 'Sent'], ['Trash', 'Junk', null]) === ['INBOX', 'Trashy', 'INBOX.Junk', 'Sent']
+    && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('imap_search_before', ['synapse_search', 'search_before']);") !== false,
+    'search panel: in both designs from one template and script, on phones too; labels in en, fa and ar; "All folders" leaves out Trash and Junk and their subfolders');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

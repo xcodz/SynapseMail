@@ -817,6 +817,19 @@
 :root[data-look="lumen"] .field-row > span { font-size: 13px; font-weight: 500; color: var(--text-2); }
 :root[data-look="lumen"] :is(.field-row, .theme-popover) select, :root[data-look="lumen"] .theme-popover option { font-size: 13px; }
 :root[data-look="lumen"] .popover-actions { gap: 8px; padding-top: 10px; }
+:root[data-look="lumen"] .search-panel { width: 490px; }
+:root[data-look="lumen"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 38px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-size: 14px; padding: 0 12px; color-scheme: light; }
+:root[data-look="lumen"][data-lumen="dusk"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { color-scheme: dark; }
+:root[data-look="lumen"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]):focus { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 4px var(--pick); outline: 0; }
+:root[data-look="lumen"] .search-panel .field-row :is(input, select):focus-visible, :root[data-look="lumen"] .sp-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 10px; }
+:root[data-look="lumen"] .sp-more summary { font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+:root[data-look="lumen"] .sp-note { color: var(--dim); }
+:root[data-look="lumen"] .search-panel .field-row input[aria-invalid=true] { border-color: var(--red); }
+:root[data-look="lumen"] .sp-more { border-color: var(--line); }
+@media (max-width: 680px) {
+  :root[data-look="lumen"] .theme-popover.search-panel { width: 100vw; border-radius: var(--r-card) var(--r-card) 0 0; }
+  :root[data-look="lumen"] .search-panel .field-row :is(input[type=text], input[type=date], input[type=number]) { height: 42px; font-size: 16px; }
+}
 :root[data-look="lumen"] .theme-choice em:empty { display: none; }
 
 /* contact view and edit: photo on the left, fields beside it */
