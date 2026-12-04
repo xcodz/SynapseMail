@@ -3,7 +3,7 @@
 	<h1 id="readerSubject"><roundcube:object name="messageHeaders" valueOf="subject" /></h1>
 	<div class="reader-meta">
 		<div class="reader-avatar" id="readerAvatar">SM</div>
-		<div><strong id="readerSender"></strong><small id="readerEmail"></small></div>
+		<div><strong id="readerSender"></strong><span class="reader-addr"><small id="readerEmail"></small><button type="button" class="reader-vip" id="readerVip" aria-pressed="false" hidden title="<roundcube:label name="synapse_core.vip_add" />" aria-label="<roundcube:label name="synapse_core.vip_add" />"><i data-lucide="crown"></i></button></span></div>
 		<button type="button" class="reader-info" id="readerInfo" aria-expanded="false" aria-controls="readerHeaders" title="<roundcube:label name="synapse_core.showdetails" />" aria-label="<roundcube:label name="synapse_core.showdetails" />"><i data-lucide="info"></i></button>
 		<time id="readerTime"><roundcube:object name="messageHeaders" valueOf="date" /></time>
 	</div>

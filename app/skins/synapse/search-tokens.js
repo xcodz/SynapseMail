@@ -155,7 +155,7 @@
     return (w ? s.slice(0, s.length - w.length) : s.replace(/\s*$/, s.trim() ? ' ' : '')) + token + (/:$/.test(token) ? '' : ' ');
   }
 
-  var HINTS = ['from:', 'to:', 'subject:', 'has:attachment', 'has:noattachment', 'is:unread', 'is:flagged', 'is:starred', 'is:replied',
+  var HINTS = ['from:', 'to:', 'subject:', 'has:attachment', 'has:noattachment', 'is:unread', 'is:flagged', 'is:starred', 'is:replied', 'is:vip',
     'newer_than:7d', 'newer_than:30d', 'older_than:1y', 'on:', 'after:', 'until:', 'before:', 'larger:', 'smaller:', 'text:', 'body:',
     'in:sub', 'in:all', 'in:inboxes'];
 

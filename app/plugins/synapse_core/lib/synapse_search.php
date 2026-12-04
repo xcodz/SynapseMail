@@ -24,6 +24,7 @@
  *   after:2026-01-31     SINCE that day                  on:2026-01-31   that day only (ON)
  *   until:2026-01-31     up to and including that day    older_than:30d / newer_than:2w (d, w, m, y)
  *   is:starred, is:unstarred, is:replied, is:unreplied   (aliases of flagged, unflagged, answered, unanswered)
+ *   is:vip               mail from the user's VIP senders (synapse_vip, CE-006)
  *   has:attachment       mail with attachments; "-has:attachment" and has:noattachment now mean the opposite
  *   in:this, in:sub, in:all, in:inboxes   where to search (the search scope; "inboxes" = All inboxes, CE-004)
  */
@@ -69,6 +70,12 @@ class synapse_search
 
                 return self::imap_day(strtolower($option) === 'older_than' ? 'BEFORE' : 'SINCE', $day);
             case 'is':
+                if (strtolower($value) === 'vip') {
+                    // mail from the user's VIP senders (CE-006), in every inbox
+                    $user = class_exists('rcmail', false) ? rcmail::get_instance()->user : null;
+
+                    return synapse_vip::criteria(synapse_vip::$test_list ?? ($user && $user->ID ? synapse_vip::emails($user->ID) : []));
+                }
                 $map = ['starred' => 'FLAGGED', 'unstarred' => 'UNFLAGGED', 'replied' => 'ANSWERED', 'unreplied' => 'UNANSWERED'];
 
                 return $map[strtolower($value)] ?? null;

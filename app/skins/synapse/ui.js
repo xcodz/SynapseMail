@@ -1546,7 +1546,7 @@ var UI = (function () {
     var QUICK = [['is:unread', 'ch_unread'], ['has:attachment', 'sp_attach'], ['newer_than:7d', 'sp_date_7d'], ['is:flagged', 'ch_flagged']];
     var FIXED = { 'is:unread': 'ch_unread', 'is:unseen': 'ch_unread', 'is:read': 'ch_read', 'is:seen': 'ch_read', 'is:flagged': 'ch_flagged', 'is:starred': 'ch_flagged',
       'is:unflagged': 'ch_unflagged', 'is:unstarred': 'ch_unflagged', 'is:answered': 'ch_replied', 'is:replied': 'ch_replied', 'is:unanswered': 'ch_unreplied',
-      'is:unreplied': 'ch_unreplied', 'has:attachment': 'sp_attach', 'has:noattachment': 'ch_noattach', 'in:this': 'sp_scope_this', 'in:sub': 'sp_scope_sub',
+      'is:unreplied': 'ch_unreplied', 'is:vip': 'ch_vip', 'has:attachment': 'sp_attach', 'has:noattachment': 'ch_noattach', 'in:this': 'sp_scope_this', 'in:sub': 'sp_scope_sub',
       'in:all': 'sp_scope_all', 'in:inboxes': 'sp_scope_inboxes', 'newer_than:7d': 'sp_date_7d', 'newer_than:30d': 'sp_date_30d', 'newer_than:12m': 'sp_date_12m',
       'older_than:1y': 'sp_date_older1y' };
     var NAMED = { from: 'ch_from', to: 'ch_to', subject: 'ch_subject', body: 'ch_body', newer_than: 'ch_newer', older_than: 'ch_older', on: 'ch_on',
@@ -1776,7 +1776,7 @@ var UI = (function () {
    * shows as chips: every folder (Trash and Junk left out, CE-013) and, in All inboxes, every inbox (CE-004). Flag
    * searches, so they stay cheap. From a page without a message list the link opens the list and runs the view there.
    */
-  var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all' };
+  var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all', attach: 'has:attachment in:all', vip: 'is:vip in:all' };
   // the address as the page was opened: Roundcube rewrites it (update_state) before this skin's init runs
   var openedWith = location.search;
   function initViews() {
@@ -1799,6 +1799,7 @@ var UI = (function () {
       bar.value = VIEWS[view];
       bar.dispatchEvent(new Event('input'));
       search();
+      if (view == 'vip' && !(rc.env.synapse_vip || []).length) rc.display_message(t('vip_empty'), 'notice', 9000);
       if (window.innerWidth <= 680) { doc.body.classList.remove('mobile-nav-open'); scrim(false); }
     }
     links.forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); run(a.dataset.view); }); });
@@ -1812,7 +1813,7 @@ var UI = (function () {
       if (current() && e.target.closest('a')) { bar.value = ''; bar.dispatchEvent(new Event('input')); rc.reset_qsearch(); mark(); }
     }, true);
     // opened from another page: after Roundcube's own first list, which would otherwise replace the view's results
-    var m = /[?&]_synapse_view=(unread|flagged)\b/.exec(openedWith);
+    var m = /[?&]_synapse_view=(unread|flagged|attach|vip)\b/.exec(openedWith);
     if (m) {
       history.replaceState(null, '', location.pathname + '?_task=mail&_mbox=INBOX');
       var done = false, once = function () { if (!done) { done = true; setTimeout(function () { run(m[1]); }, 0); } };
@@ -3056,6 +3057,24 @@ var UI = (function () {
     byId('readerSender').innerHTML = from.innerHTML;
     byId('readerEmail').textContent = email && email != name ? '<' + email + '>' : '';
     byId('readerAvatar').textContent = initials(name || email);
+    // VIP sender (CE-006): the crown adds the sender to the user's VIP list or takes it out
+    var vip = byId('readerVip'), addr = String(email || '').trim().toLowerCase();
+    if (vip && /^[^@\s]+@[^@\s]+$/.test(addr) && Array.isArray(rc.env.synapse_vip)) {
+      var paintVip = function (on) {
+        var label = t(on ? 'vip_remove' : 'vip_add');
+        vip.hidden = false; vip.classList.toggle('on', on); vip.setAttribute('aria-pressed', String(on)); vip.title = label; vip.setAttribute('aria-label', label);
+      };
+      paintVip(rc.env.synapse_vip.indexOf(addr) >= 0);
+      vip.addEventListener('click', function () {
+        var on = vip.getAttribute('aria-pressed') != 'true';
+        api('vip', { _email: addr, _on: on ? 1 : 0 }, rc.env.request_token).then(function (r) {
+          if (!r || !r.ok) { rc.display_message(r && r.full ? t('vip_full', { max: 200 }) : t('invalidrequest'), 'error'); return; }
+          rc.env.synapse_vip = r.list; paintVip(on);
+          rc.display_message(t(on ? 'vip_added' : 'vip_removed', { email: addr }), 'confirmation');
+          try { if (window.parent !== window && window.parent.rcmail) window.parent.rcmail.env.synapse_vip = r.list; } catch (e) { }
+        }).catch(function () { rc.display_message(t('invalidrequest'), 'error'); });
+      });
+    }
     // Details: the bottom button (Cyber) and the (i) beside the sender (Lumen) show the full headers
     var toggleHeaders = function () { var h = byId('readerHeaders'); h.hidden = !h.hidden; if (byId('readerInfo')) byId('readerInfo').setAttribute('aria-expanded', String(!h.hidden)); };
     ['toggleHeaders', 'readerInfo'].forEach(function (id) { if (byId(id)) byId(id).addEventListener('click', toggleHeaders); });

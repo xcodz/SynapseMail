@@ -713,7 +713,7 @@ console.log(JSON.stringify({ ops: S.operators("report from:\"Anna S\" -text:x ha
     unlink($js13c);
     $check(is_array($r13c) && $r13c['ops'] === [[1, 'from', false, 'Anna S'], [2, 'text', true, 'x'], [3, 'has', false, 'attachment']]
         && $r13c['rm'] === ['from:x', 'to:y', 'a from:x OR c', 'b'] && $r13c['cur'] === ['fr', '', '']
-        && $r13c['rep'] === ['report from:', 'report has:attachment ', 'is:unread '] && $r13c['hints'] === [['has:attachment', 'has:noattachment'], [], [], 4],
+        && $r13c['rep'] === ['report from:', 'report has:attachment ', 'is:unread '] && $r13c['hints'] === [['has:attachment', 'has:noattachment'], [], [], 5],
         'search chips: each operator is a chip, removing one takes the OR that joined it; suggestions complete the word being typed');
 } else {
     echo "ok   search chips: token helpers not run here (Node is not installed); CI runs them\n";
@@ -778,11 +778,36 @@ foreach (['en_US', 'fa_IR', 'ar_SA'] as $l5) {
 }
 $check(strpos($side5, 'id="viewNav"') !== false && strpos($side5, 'data-view="unread"') !== false && strpos($side5, 'data-view="flagged"') !== false
     && strpos($side5, '_synapse_view=flagged') !== false
-    && strpos($ui5, "var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all' };") !== false
+    && strpos($ui5, "var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all',") !== false
     && strpos($ui5, "var openedWith = location.search;") !== false && strpos($ui5, "rc.addEventListener('responseafterlist', once);") !== false
     && strpos($ui5, "bar.value = ''; bar.dispatchEvent(new Event('input')); rc.reset_qsearch(); mark();") !== false
     && strpos((string) file_get_contents($skin13 . '/synapse.css'), '.view-active :is(#mailboxlist, .rc-tree) li.selected > a {') !== false && $lang5,
     'views: All unread and All flagged under the folders run their search across all folders and inboxes, show as chips, and give way when a folder is chosen');
+
+// CE-006: attachments and VIP views; VIP senders in their own table (schema 6), is:vip as an OR chain of FROM tests
+require_once __DIR__ . '/../lib/synapse_vip.php';
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_imap_generic.php';
+require_once __DIR__ . '/../lib/synapse_schema.php';
+$e6 = static function ($v) { return rcube_imap_generic::escape($v); };
+synapse_vip::$test_list = ['files@test.local', 'b@x.org'];
+$vip6 = synapse_search::criteria('is', 'vip');
+synapse_vip::$test_list = [];
+$none6 = synapse_search::criteria('is', 'VIP');
+synapse_vip::$test_list = null;
+$core6 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$side6 = (string) file_get_contents($skin13 . '/templates/includes/mail-sidebar.html');
+$check(synapse_vip::clean(' <Anna@Example.ORG> ') === 'anna@example.org' && synapse_vip::clean('not an address') === null && synapse_vip::clean('a@b') !== 'x'
+    && synapse_vip::criteria([]) === 'NOT ALL' && synapse_vip::criteria(['bad']) === 'NOT ALL'
+    && synapse_vip::criteria(['A@x.org', 'bad', 'c@y.com']) === '(OR FROM ' . $e6('a@x.org') . ' FROM ' . $e6('c@y.com') . ')'
+    && synapse_vip::criteria(['a@x.org', 'b@x.org', 'c@x.org']) === '(OR FROM ' . $e6('a@x.org') . ' OR FROM ' . $e6('b@x.org') . ' FROM ' . $e6('c@x.org') . ')'
+    && $vip6 === '(OR FROM ' . $e6('files@test.local') . ' FROM ' . $e6('b@x.org') . ')' && $none6 === 'NOT ALL' && synapse_vip::MAX === 200
+    && synapse_schema::LATEST === 6 && isset(synapse_schema::TABLES['synapse_vip'])
+    && strpos(synapse_schema::TABLES['synapse_vip'], 'REFERENCES `users` (`user_id`) ON DELETE CASCADE') !== false && strpos(synapse_schema::TABLES['synapse_vip'], 'PRIMARY KEY (`user_id`, `email`)') !== false
+    && strpos($core6, "\$this->add_hook('preferences_list', ['synapse_vip', 'preferences_list']);") !== false && strpos($core6, "\$this->register_action('plugin.synapse-vip', ['synapse_vip', 'action_set']);") !== false
+    && strpos($side6, 'data-view="attach"') !== false && strpos($side6, 'data-view="vip"') !== false
+    && strpos((string) file_get_contents($skin13 . '/templates/includes/reader-body.html'), 'id="readerVip" aria-pressed="false" hidden') !== false
+    && strpos((string) file_get_contents($skin13 . '/ui.js'), "attach: 'has:attachment in:all', vip: 'is:vip in:all' };") !== false,
+    'VIP senders: own table (schema 6, removed with the user); is:vip is one bracketed OR chain of escaped FROM tests, and no VIP matches nothing; views With attachments and VIP; the crown in the reader');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
@@ -1268,7 +1293,7 @@ $sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` te
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_events', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_events', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings', 'synapse_vip']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row

@@ -32,7 +32,7 @@ require_once __DIR__ . '/synapse_capabilities.php';
 
 class synapse_schema
 {
-    public const LATEST = 5;
+    public const LATEST = 6;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -66,6 +66,9 @@ class synapse_schema
         // 5: bounded security events (CORE-012)
         'synapse_events' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `time` integer NOT NULL DEFAULT 0,'
             . ' `user_id` integer NOT NULL DEFAULT 0, `kind` varchar(32) NOT NULL DEFAULT \'general\', `detail` text NOT NULL, `ip` varchar(64) NOT NULL DEFAULT \'\')',
+        // 6: VIP senders per user (CE-006); the address is stored lower case with an ASCII domain
+        'synapse_vip' => 'CREATE TABLE IF NOT EXISTS %s (`user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
+            . ' `email` varchar(255) NOT NULL, `created_at` integer NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `email`))',
     ];
 
     /**
@@ -89,6 +92,7 @@ class synapse_schema
             5 => ['synapse_events', static function ($db) {
                 self::index($db, 'synapse_events_user', 'synapse_events', '`user_id`, `id`');
             }],
+            6 => ['synapse_vip'],
         ];
     }
 
