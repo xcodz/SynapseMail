@@ -234,6 +234,23 @@ a.theme-choice.disabled { display: none; }
 .reader-vip.on svg { fill: currentColor; }
 .view-nav { margin-top: 4px; }
 .view-nav .nav-divider { margin-top: 10px; }
+/* saved searches (CE-007): links like the views, with a menu button (Rename, Delete) shown on hover and focus */
+.saved-nav[hidden] { display: none; }
+.saved-item { position: relative; }
+.saved-item .folder-link { padding-right: 38px; }
+.saved-more { position: absolute; top: 50%; right: 6px; width: 28px; height: 28px; display: grid; place-items: center; transform: translateY(-50%); border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.saved-more svg { width: 16px; height: 16px; }
+.saved-item:hover .saved-more, .saved-more:focus-visible, .saved-more[aria-expanded=true] { opacity: 1; }
+.saved-more:hover, .saved-more:focus-visible, .saved-more[aria-expanded=true] { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.saved-more:focus-visible { outline: 2px solid var(--green); outline-offset: 0; }
+@media (hover: none) { .saved-more { opacity: 1; } }
+.saved-menu { width: 200px; }
+.search-panel .popover-actions .sp-save { margin-inline-end: auto; }
+.synapse-dialog .name-field { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 0; padding: 0; border: 0; color: var(--text-2); font-size: 12px; }
+.synapse-dialog .name-field input { width: 100%; height: 36px; border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 0 10px; font: inherit; font-size: 14px; outline: 0; }
+.synapse-dialog .name-field input:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.synapse-dialog .name-field input[aria-invalid=true] { border-color: var(--red); }
+.synapse-dialog .sp-error { margin: 8px 0 0; }
 .view-active :is(#mailboxlist, .rc-tree) li.selected > a { color: inherit; background: none; border-left-color: transparent; }
 .view-active :is(#mailboxlist, .rc-tree) li.selected > a .unreadcount { color: inherit; }
 :is(#mailboxlist, .rc-tree) li.droptarget > a { background: color-mix(in srgb, var(--green) 14%, transparent); outline: 1px dashed var(--line-strong); }
@@ -864,6 +881,8 @@ body.action-preview .reader-body, body.action-show .reader-body { background: li
 /* one-time light theme tip: built like the passcode card, in the theme's accent instead of the warning colour */
 .sidebar-collapsed .pin-prompt { display: none; }
 @media (max-width: 900px) { .mail-sidebar .pin-prompt { display: none; } .mobile-nav-open .mail-sidebar .pin-prompt { display: block; } }
+/* the narrow folder rail: icons only, the saved searches' menu through the context menu of the link */
+@media (max-width: 900px) { .saved-more { display: none; } .saved-item .folder-link { padding-right: 0; } .mobile-nav-open .saved-more { display: grid; } .mobile-nav-open .saved-item .folder-link { padding-right: 38px; } }
 @media (max-width: 900px) { .pin-prompt.floating { display: block !important; position: fixed; z-index: 60; left: 12px; right: 12px; bottom: 12px; margin: 0; } }
 
 /* ---------- Settings › Security ---------- */

@@ -451,6 +451,11 @@ var UI = (function () {
     add(rc.gettext('settings'), t('settings_desc'), 'settings', 'G S', 'settings preferences options', function () { rc.command('settings'); });
     add(rc.gettext('managefolders'), t('cmd_folders_desc'), 'folder-cog', 'G F', 'folders manage create', function () { rc.goto_url('settings/folders'); });
     add(t('sendas'), t('cmd_identities_desc'), 'send', 'G D', 'identities signature sender send as alias', function () { rc.goto_url('settings/identities'); });
+    if (rc.env.task == 'mail') savedList().forEach(function (x) {
+      add(t('cmd_saved_open', { name: x.name }), x.q, 'search', '', 'saved search smart folder ' + x.name + ' ' + x.q, function () {
+        if (openSaved) openSaved(x.id); else location.href = savedHref(x);
+      });
+    });
     if (UI && UI.inboxes) UI.inboxes().forEach(function (x) {
       add(t('cmd_inbox_open', { email: x.email }), t('cmd_inbox_open_desc'), 'inbox', '', 'inbox mailbox switch account other ' + x.email, function () { UI.openInbox(x.iid); });
     });
@@ -1520,6 +1525,16 @@ var UI = (function () {
       close(false);
       search();
     });
+    // CE-007: runs the panel's search and asks for a name to keep it under the folders (in the open folder)
+    if (byId('sp_save')) byId('sp_save').addEventListener('click', function () {
+      var f = fields(), bad = S.invalid(f), q = S.write(f, kept).trim();
+      if (!bad && !q) bad = { field: 'from', label: 'saved_err_empty' };
+      if (bad) { error(bad); return; }
+      bar.value = q;
+      close(false);
+      search();
+      saveSearch(q, rc.env.mailbox || 'INBOX');
+    });
     byId('sp_clear').addEventListener('click', function () {
       bar.value = S.write(S.empty(), kept);
       fill();
@@ -1775,33 +1790,217 @@ var UI = (function () {
    * Views under the folders (CE-005): All unread and All flagged. Each is a search, written in the search bar so it
    * shows as chips: every folder (Trash and Junk left out, CE-013) and, in All inboxes, every inbox (CE-004). Flag
    * searches, so they stay cheap. From a page without a message list the link opens the list and runs the view there.
+   *
+   * Saved searches (CE-007) are listed under the views, like folders of their own: a name for a search text and the
+   * folder it was saved from. Opening one opens that folder and runs the text there, so it always shows the mail as it
+   * is now. They are made with "Save this search" in the search panel and renamed or deleted from their menu (the ...
+   * button, or the context menu of the link).
    */
   var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all', attach: 'has:attachment in:all', vip: 'is:vip in:all' };
   // the address as the page was opened: Roundcube rewrites it (update_state) before this skin's init runs
   var openedWith = location.search;
+  // set by initViews: opens a saved search by id (the command palette uses it)
+  var openSaved = null;
+  function savedList() { return Array.isArray(rc.env.synapse_saved) ? rc.env.synapse_saved : []; }
+  function savedHref(s) { return './?_task=mail&_mbox=' + encodeURIComponent(s.mbox) + '&_synapse_saved=' + s.id; }
+
+  // a small dialog asking for a name (save and rename); onSave(name, done) calls done(error text) or done(null)
+  // back: where the focus goes when it closes (default: what had it before)
+  function nameBox(title, value, saveLabel, onSave, back) {
+    back = back || doc.activeElement;
+    var box = byId('synapseName');
+    if (!box) { box = doc.createElement('section'); box.id = 'synapseName'; box.className = 'compose-drawer synapse-dialog'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); doc.body.appendChild(box); }
+    box.setAttribute('aria-labelledby', 'synapseNameTitle');
+    box.innerHTML = '<form novalidate><div class="drawer-header"><div><span>' + esc(t('saved_kicker')) + '</span><h2 id="synapseNameTitle">' + esc(title) + '</h2></div><div><button type="button" data-close aria-label="' + esc(rc.gettext('close')) + '"><i data-lucide="x"></i></button></div></div>'
+      + '<div class="dialog-copy"><label class="name-field"><span>' + esc(t('saved_name')) + '</span><input type="text" id="synapseNameInput" maxlength="64" autocomplete="off" required aria-describedby="synapseNameError"></label>'
+      + '<p class="sp-error" id="synapseNameError" role="alert" hidden></p></div>'
+      + '<div class="compose-footer"><button type="button" class="attach-btn" data-close>' + esc(rc.gettext('cancel')) + '</button><button type="submit" class="transmit-btn">' + esc(saveLabel) + '</button></div></form>';
+    var input = byId('synapseNameInput'), err = byId('synapseNameError'), form = box.querySelector('form'), busy = false;
+    input.value = value;
+    var close = function () { box.classList.remove('open'); box.onkeydown = null; if (back && back.focus && doc.contains(back)) back.focus(); };
+    box.onkeydown = function (e) { if (e.key == 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    box.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (busy) return;
+      var name = input.value.replace(/\s+/g, ' ').trim();
+      var fail = function (text) { busy = false; err.hidden = !text; err.textContent = text || ''; input.setAttribute('aria-invalid', text ? 'true' : 'false'); if (text) input.focus(); };
+      if (!name) { fail(t('saved_err_name')); return; }
+      busy = true;
+      onSave(name, function (text) { if (text) fail(text); else { busy = false; close(); } });
+    });
+    box.classList.add('open');
+    icons();
+    setTimeout(function () { input.focus(); input.select(); }, 30);
+  }
+
+  // the text for a refused save or rename
+  function savedError(code) {
+    var max = rc.env.synapse_saved_max || 50;
+    return t({ name: 'saved_err_name', query: 'saved_err_query', exists: 'saved_err_exists', full: 'saved_err_full', missing: 'saved_err_missing' }[code] || 'saved_err_failed', { max: code == 'query' ? 500 : max });
+  }
+  // POST to plugin.synapse-saved; then(answer) gets {ok, error, id, list} (the list also goes into env)
+  function savedCall(data) {
+    return api('saved', data, rc.env.request_token).then(function (r) {
+      if (!r || !Array.isArray(r.list)) throw new Error('bad answer');
+      rc.env.synapse_saved = r.list;
+      if (initViews.draw) initViews.draw();
+      return r;
+    });
+  }
+  // "Save this search" (search panel): asks for a name and saves the text with the open folder; the focus then goes
+  // back to the search bar (the panel is closed)
+  function saveSearch(q, mbox) {
+    if (savedList().length >= (rc.env.synapse_saved_max || 50)) { rc.display_message(savedError('full'), 'error'); return; }
+    var name = q.length > 64 ? q.slice(0, 63) + '…' : q;
+    nameBox(t('saved_save_title'), name, t('saved_save'), function (name, done) {
+      savedCall({ _act: 'add', _name: name, _q: q, _mbox: mbox }).then(function (r) {
+        if (!r.ok) { done(savedError(r.error)); return; }
+        done(null);
+        rc.display_message(t('saved_added', { name: name }), 'confirmation');
+      }).catch(function () { done(t('saved_err_failed')); });
+    }, byId('searchInput'));
+  }
+
   function initViews() {
-    var nav = byId('viewNav'), bar = byId('searchInput');
+    var nav = byId('viewNav'), bar = byId('searchInput'), savedNav = byId('savedNav'), holder = byId('savedLinks');
     if (!nav) return;
-    var links = nav.querySelectorAll('[data-view]');
+    var links = nav.querySelectorAll('[data-view]'), menu = null, menuFor = null;
+    // the open view or saved search: { view } or { saved }, else null
     function current() {
       var q = bar ? bar.value.trim() : '';
-      return rc.env.search_request ? Object.keys(VIEWS).filter(function (k) { return VIEWS[k] == q; })[0] : null;
+      if (!rc.env.search_request || !q) return null;
+      var v = Object.keys(VIEWS).filter(function (k) { return VIEWS[k] == q; })[0];
+      if (v) return { view: v };
+      var s = savedList().filter(function (x) { return x.q == q && x.mbox == rc.env.mailbox; })[0];
+      return s ? { saved: s.id } : null;
     }
     function mark() {
-      var on = current();
-      links.forEach(function (a) { var me = a.dataset.view == on; a.classList.toggle('active', me); me ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-      doc.body.classList.toggle('view-active', !!on);
+      var on = current() || {};
+      var set = function (a, me) { a.classList.toggle('active', me); me ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); };
+      links.forEach(function (a) { set(a, a.dataset.view == on.view); });
+      if (holder) holder.querySelectorAll('[data-saved]').forEach(function (a) { set(a, +a.dataset.saved === on.saved); });
+      doc.body.classList.toggle('view-active', !!(on.view || on.saved));
+    }
+    function closeNav() { if (window.innerWidth <= 680) { doc.body.classList.remove('mobile-nav-open'); scrim(false); } }
+    function searchText(q) {
+      var f = byId('searchFilter'); if (f) f.value = 'ALL';
+      doc.querySelectorAll('.category-tab').forEach(function (x) { x.classList.toggle('active', x.dataset.filter == 'ALL'); });
+      bar.value = q;
+      bar.dispatchEvent(new Event('input'));
+      search();
     }
     function run(view) {
       if (!rc.message_list || !bar) { location.href = './?_task=mail&_mbox=INBOX&_synapse_view=' + view; return; }
-      var f = byId('searchFilter'); if (f) f.value = 'ALL';
-      doc.querySelectorAll('.category-tab').forEach(function (x) { x.classList.toggle('active', x.dataset.filter == 'ALL'); });
-      bar.value = VIEWS[view];
-      bar.dispatchEvent(new Event('input'));
-      search();
+      searchText(VIEWS[view]);
       if (view == 'vip' && !(rc.env.synapse_vip || []).length) rc.display_message(t('vip_empty'), 'notice', 9000);
-      if (window.innerWidth <= 680) { doc.body.classList.remove('mobile-nav-open'); scrim(false); }
+      closeNav();
     }
+    // a saved search runs in its own folder: open that folder first (its list), then search; a folder that is gone
+    // (deleted, or another inbox no longer shown) leaves the search in the open folder, with a note
+    function runSaved(id) {
+      var s = savedList().filter(function (x) { return x.id == id; })[0];
+      if (!s) return;
+      if (!rc.message_list || !bar) { location.href = savedHref(s); return; }
+      closeNav();
+      if (s.mbox == rc.env.mailbox) { searchText(s.q); return; }
+      if (!(rc.env.mailboxes && rc.env.mailboxes[s.mbox])) { rc.display_message(t('saved_folder_gone'), 'notice', 9000); searchText(s.q); return; }
+      var done = false, once = function () { if (!done) { done = true; rc.removeEventListener('responseafterlist', once); setTimeout(function () { searchText(s.q); }, 0); } };
+      rc.addEventListener('responseafterlist', once);
+      rc.command('list', s.mbox);
+    }
+    openSaved = runSaved;
+
+    // the saved searches' menu (Rename, Delete): one, under the page body so no sidebar clipping hides it
+    function openMenu(id, anchor) {
+      if (!menu) {
+        menu = doc.createElement('section');
+        menu.className = 'theme-popover menu-popover saved-menu'; menu.id = 'savedMenu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-hidden', 'true');
+        menu.innerHTML = '<button type="button" class="theme-choice" role="menuitem" data-act="rename"><i data-lucide="pencil"></i><span><b>' + esc(t('saved_rename')) + '</b></span><em></em></button>'
+          + '<button type="button" class="theme-choice" role="menuitem" data-act="delete"><i data-lucide="trash-2"></i><span><b>' + esc(t('saved_delete')) + '</b></span><em></em></button>';
+        doc.body.appendChild(menu);
+        icons();
+        menu.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-act]'); if (!b) return;
+          e.stopPropagation();
+          closeMenu(false);
+          b.dataset.act == 'rename' ? renameSaved(menuFor) : deleteSaved(menuFor);
+        });
+        menu.addEventListener('keydown', function (e) {
+          var items = [].slice.call(menu.querySelectorAll('[role=menuitem]')), i = items.indexOf(doc.activeElement);
+          if (e.key == 'ArrowDown' || e.key == 'ArrowUp') { e.preventDefault(); items[(i + (e.key == 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+          else if (e.key == 'Escape' || e.key == 'Tab') { if (e.key == 'Escape') { e.preventDefault(); e.stopPropagation(); } closeMenu(e.key == 'Escape'); }
+        });
+        new MutationObserver(function () { if (!menu.classList.contains('open')) expanded(false); }).observe(menu, { attributes: true, attributeFilter: ['class'] });
+      }
+      menuFor = id;
+      menu.setAttribute('aria-label', t('saved_actions', { name: (savedList().filter(function (x) { return x.id == id; })[0] || {}).name || '' }));
+      toggleMenu('savedMenu', anchor, true);
+      expanded(true);
+      menu.querySelector('[role=menuitem]').focus();
+    }
+    function expanded(on) {
+      if (!holder) return;
+      holder.querySelectorAll('.saved-more').forEach(function (b) { b.setAttribute('aria-expanded', String(on && +b.dataset.id === menuFor)); });
+    }
+    function closeMenu(back) {
+      toggleMenu('savedMenu', null, false);
+      var b = holder && holder.querySelector('.saved-more[data-id="' + menuFor + '"]');
+      if (back && b) b.focus();
+    }
+    function renameSaved(id) {
+      var s = savedList().filter(function (x) { return x.id == id; })[0]; if (!s) return;
+      nameBox(t('saved_rename_title'), s.name, t('saved_rename'), function (name, done) {
+        savedCall({ _act: 'rename', _id: id, _name: name }).then(function (r) {
+          if (!r.ok) { done(savedError(r.error)); return; }
+          done(null);
+          var b = holder.querySelector('.saved-more[data-id="' + id + '"]'); if (b) b.focus();
+        }).catch(function () { done(t('saved_err_failed')); });
+      });
+    }
+    function deleteSaved(id) {
+      var s = savedList().filter(function (x) { return x.id == id; })[0]; if (!s) return;
+      var open = current(), wasOpen = open && open.saved == id;
+      confirmBox(t('saved_delete_title'), t('saved_delete_text', { name: s.name }), [
+        { label: rc.gettext('cancel'), action: function () { } },
+        { label: t('saved_delete'), primary: true, action: function () {
+          savedCall({ _act: 'delete', _id: id }).then(function (r) {
+            if (!r.ok) { rc.display_message(savedError(r.error), 'error'); return; }
+            rc.display_message(t('saved_deleted', { name: s.name }), 'confirmation');
+            if (wasOpen) mark();
+          }).catch(function () { rc.display_message(t('saved_err_failed'), 'error'); });
+        } }
+      ]);
+    }
+    // the list under the views (hidden while there is none)
+    function draw() {
+      if (!savedNav || !holder) return;
+      var list = savedList();
+      savedNav.hidden = !list.length;
+      holder.innerHTML = list.map(function (s) {
+        return '<div class="saved-item"><a href="' + esc(savedHref(s)) + '" class="folder-link" data-saved="' + s.id + '" title="' + esc(s.name + ': ' + s.q) + '">'
+          + '<i data-lucide="search"></i><span class="folder-name">' + esc(s.name) + '</span></a>'
+          + '<button type="button" class="saved-more" data-id="' + s.id + '" aria-haspopup="menu" aria-expanded="false" aria-controls="savedMenu" aria-label="' + esc(t('saved_actions', { name: s.name })) + '"><i data-lucide="ellipsis"></i></button></div>';
+      }).join('');
+      icons();
+      mark();
+    }
+    initViews.draw = draw;
+    if (holder) {
+      holder.addEventListener('click', function (e) {
+        var more = e.target.closest('.saved-more'), a = e.target.closest('[data-saved]');
+        if (more) { e.preventDefault(); e.stopPropagation(); menu && menu.classList.contains('open') && menuFor == +more.dataset.id ? closeMenu(true) : openMenu(+more.dataset.id, more); }
+        else if (a && !(e.ctrlKey || e.metaKey || e.shiftKey || e.button)) { e.preventDefault(); runSaved(+a.dataset.saved); }
+      });
+      // right click, long press, or the context-menu key: the same menu (the only way to it on the narrow folder rail)
+      holder.addEventListener('contextmenu', function (e) {
+        var a = e.target.closest('[data-saved]'); if (!a) return;
+        e.preventDefault(); e.stopPropagation();
+        openMenu(+a.dataset.saved, a);
+      });
+    }
+    draw();
+
     links.forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); run(a.dataset.view); }); });
     if (!rc.message_list) return;
     rc.addEventListener('responseaftersearch', mark);
@@ -1813,10 +2012,10 @@ var UI = (function () {
       if (current() && e.target.closest('a')) { bar.value = ''; bar.dispatchEvent(new Event('input')); rc.reset_qsearch(); mark(); }
     }, true);
     // opened from another page: after Roundcube's own first list, which would otherwise replace the view's results
-    var m = /[?&]_synapse_view=(unread|flagged|attach|vip)\b/.exec(openedWith);
-    if (m) {
-      history.replaceState(null, '', location.pathname + '?_task=mail&_mbox=INBOX');
-      var done = false, once = function () { if (!done) { done = true; setTimeout(function () { run(m[1]); }, 0); } };
+    var m = /[?&]_synapse_view=(unread|flagged|attach|vip)\b/.exec(openedWith), ms = /[?&]_synapse_saved=(\d+)\b/.exec(openedWith);
+    if (m || ms) {
+      history.replaceState(null, '', location.pathname + '?_task=mail&_mbox=' + encodeURIComponent(rc.env.mailbox || 'INBOX'));
+      var done = false, once = function () { if (!done) { done = true; setTimeout(function () { m ? run(m[1]) : runSaved(+ms[1]); }, 0); } };
       rc.addEventListener('responseafterlist', once);
     }
   }

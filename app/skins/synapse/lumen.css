@@ -823,6 +823,9 @@
   :root[data-look="lumen"] .compose-footer .attach-btn svg { width: 17px; height: 17px; }
   :root[data-look="lumen"] .transmit-btn { flex: none; padding: 0 16px; }
   :root[data-look="lumen"] .compose-drawer .drawer-header { padding-left: 16px; }
+  /* dialogs (confirm, name) share the drawer footer but keep labelled buttons and a plain height */
+  :root[data-look="lumen"] .synapse-dialog .compose-footer { min-height: 0; padding: 12px 16px; }
+  :root[data-look="lumen"] .synapse-dialog .compose-footer .attach-btn { width: auto; padding: 0 16px; gap: 8px; font-size: 13px; }
 }
 
 /* ---------- popover forms: search options, sort and view ---------- */
@@ -965,3 +968,11 @@
   :root[data-look="lumen"] .reader-info { width: 34px; height: 34px; margin-top: -2px; }
   :root[data-look="lumen"] .compose-addons button { height: 32px; }
 }
+
+/* saved searches (CE-007) */
+:root[data-look="lumen"] .saved-more { border-radius: 10px; }
+:root[data-look="lumen"] .saved-more:focus-visible { outline-color: var(--accent); }
+:root[data-look="lumen"] .synapse-dialog .name-field { grid-template-columns: 1fr; padding: 0; border: 0; }
+:root[data-look="lumen"] .synapse-dialog .name-field input { height: 40px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--field); color: var(--text); padding: 0 12px; }
+:root[data-look="lumen"] .synapse-dialog .name-field input:focus-visible { outline: 0; border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 4px var(--pick); }
+:root[data-look="lumen"] .synapse-dialog .name-field input[aria-invalid=true] { border-color: var(--red); }

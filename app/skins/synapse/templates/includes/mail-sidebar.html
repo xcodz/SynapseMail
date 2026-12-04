@@ -15,6 +15,11 @@
 		<a href="./?_task=mail&amp;_mbox=INBOX&amp;_synapse_view=vip" class="folder-link" data-view="vip"><i data-lucide="crown"></i><span class="folder-name"><roundcube:label name="synapse_core.view_vip" /></span></a>
 	</nav>
 
+	<nav class="folder-nav view-nav saved-nav" id="savedNav" aria-label="<roundcube:label name="synapse_core.saved_title" />" hidden>
+		<div class="nav-divider" role="presentation"><span><roundcube:label name="synapse_core.saved_caps" /></span></div>
+		<div id="savedLinks"></div>
+	</nav>
+
 	<div class="clearance-card" id="quotaCard">
 		<div class="clearance-top"><span><roundcube:label name="synapse_core.storage_caps" /></span><b id="quotaState"><roundcube:label name="synapse_core.protected_caps" /></b></div>
 		<div class="clearance-bars" id="quotaBars" aria-label="<roundcube:label name="synapse_core.storageusage" />"><i></i><i></i><i></i><i></i><i></i></div>

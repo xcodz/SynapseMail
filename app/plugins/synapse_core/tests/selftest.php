@@ -811,6 +811,57 @@ $check(synapse_vip::clean(' <Anna@Example.ORG> ') === 'anna@example.org' && syna
     && !in_array('synapse_vip', synapse_backup::SKIP_TABLES, true),
     'VIP senders: own table (schema 6, removed with the user); is:vip is one bracketed OR chain of escaped FROM tests, and no VIP matches nothing; views With attachments and VIP; the crown in the reader');
 
+// saved searches (CE-007): Roundcube's searches table, their own type, only this user's rows
+require_once __DIR__ . '/../lib/synapse_saved.php';
+$f7 = sys_get_temp_dir() . '/smtest7-' . bin2hex(random_bytes(4)) . '.db';
+$pdo7 = new PDO('sqlite:' . $f7);
+$pdo7->exec((string) preg_replace('/^.*?(CREATE TABLE searches .*?;).*$/s', '$1', (string) file_get_contents(__DIR__ . '/../../../SQL/sqlite.initial.sql')));
+$pdo7->exec('CREATE UNIQUE INDEX ix_searches_user_type_name ON searches (user_id, type, name)');
+// the few rcube_db calls synapse_saved makes, on PDO (rcube_db itself needs a running Roundcube)
+synapse_saved::$test_db = new class ($pdo7) {
+    private $pdo;
+    private $last;
+    public function __construct($pdo) { $this->pdo = $pdo; }
+    public function table_name($t, $q = false) { return $q ? '`' . $t . '`' : $t; }
+    public function query($sql, ...$args) { $st = $this->pdo->prepare($sql); $st->execute($args); return $this->last = $st; }
+    public function fetch_assoc($st) { return $st->fetch(PDO::FETCH_ASSOC); }
+    public function affected_rows($st = null) { return ($st ?: $this->last)->rowCount(); }
+    public function insert_id($t = null) { return $this->pdo->lastInsertId(); }
+};
+$pdo7->exec("INSERT INTO searches (user_id, type, name, data) VALUES (1, 1, 'Book search', 'a:0:{}'), (1, 20, 'Broken', 'not serialized'), (1, 20, 'Object', '" . serialize(['q' => new ArrayObject([])]) . "')");
+[$a7] = synapse_saved::add(1, '  Bank   bills ', 'from:bank is:unread', 'INBOX');
+[$b7] = synapse_saved::add(1, 'alpha', 'has:attachment in:all', "Work/Projects");
+[, $dup7] = synapse_saved::add(1, 'BANK BILLS', 'x', 'INBOX');
+[$o7] = synapse_saved::add(2, 'Bank bills', 'to:me', 'INBOX');
+[, $e7] = synapse_saved::add(1, " \t ", 'x', 'INBOX');
+[, $q7] = synapse_saved::add(1, 'Long', str_repeat('a', 501), 'INBOX');
+[$c7] = synapse_saved::add(1, 'Ctl', "from:a\nto:b", "bad\x01box");
+$list7 = synapse_saved::all(1);
+$names7 = array_column($list7, 'name');
+$ren7 = [synapse_saved::rename(1, $a7, 'Alpha'), synapse_saved::rename(1, $a7, 'Bills'), synapse_saved::rename(2, $a7, 'Stolen'), synapse_saved::rename(1, $a7, '')];
+$del7 = [synapse_saved::delete(2, $b7), synapse_saved::delete(1, $b7), synapse_saved::delete(1, $b7)];
+$book7 = (int) $pdo7->query("SELECT COUNT(*) FROM searches WHERE type = 1")->fetchColumn();
+$full7 = true;
+for ($i = 0; $i < synapse_saved::MAX; $i++) {
+    synapse_saved::add(3, 'S' . $i, 'is:flagged', 'INBOX');
+}
+[, $full7] = synapse_saved::add(3, 'One more', 'is:flagged', 'INBOX');
+$names7b = array_column(synapse_saved::all(1), 'name');
+$ui7 = (string) file_get_contents($skin13 . '/ui.js');
+$check($a7 > 0 && $b7 > 0 && $o7 > 0 && $dup7 === 'exists' && $e7 === 'name' && $q7 === 'query'
+    && $names7 === ['alpha', 'Bank bills', 'Ctl'] && $list7[1]['q'] === 'from:bank is:unread' && $list7[0]['mbox'] === 'Work/Projects'
+    && $list7[2]['q'] === 'from:a to:b' && $list7[2]['mbox'] === 'INBOX'
+    && $ren7 === ['exists', '', 'missing', 'name'] && $del7 === [false, true, false] && $book7 === 1
+    && $names7b === ['Bills', 'Ctl'] && $full7 === 'full' && count(synapse_saved::all(3)) === synapse_saved::MAX
+    && synapse_saved::clean_name(str_repeat('é', 80)) === str_repeat('é', 64) && synapse_saved::TYPE !== 1 && synapse_saved::TYPE !== 2
+    && strpos($core6, "\$this->register_action('plugin.synapse-saved', ['synapse_saved', 'action']);") !== false
+    && strpos($side6, 'id="savedNav"') !== false && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="sp_save"') !== false
+    && strpos($ui7, "api('saved', data, rc.env.request_token)") !== false && strpos($ui7, "rc.command('list', s.mbox);") !== false,
+    'saved searches: add, rename and delete only this user\'s own rows of their own type (address book searches untouched); names unique in any case; at most MAX; bad rows skipped');
+synapse_saved::$test_db = null;
+$pdo7 = null;
+@unlink($f7);
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;
