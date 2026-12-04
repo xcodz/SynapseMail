@@ -513,11 +513,12 @@ $kept = static function ($action, array $post, array $get = []) {
 $check($kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['4-@sm#2:INBOX'] && $kept('delete', ['_uid' => '7-INBOX', '_mbox' => 'INBOX']) === ['7-INBOX']
     && $kept('mark', ['_uid' => '12-@sm#3:INBOX', '_mbox' => 'INBOX']) === ['12-@sm#3:INBOX'] && $kept('copy', ['_uid' => '1-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['1-@sm#2:INBOX']
     && $kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => '@sm#2:INBOX']) === '4-@sm#2:INBOX' && $kept('move', ['_uid' => '4', '_mbox' => 'INBOX']) === '4'
+    && $kept('plugin.move2archive', ['_uid' => '6-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['6-@sm#2:INBOX']
     && $kept('show', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX']) === '4-@sm#2:INBOX' && $kept('move', ['_uid' => '4-Archive', '_mbox' => 'INBOX']) === '4-Archive'
     && $kept('move', ['_uid' => ['4-@sm#2:INBOX', '5-INBOX'], '_mbox' => 'INBOX']) === ['4-@sm#2:INBOX', '5-INBOX']
     && $kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX'], ['_uid' => '4-@sm#2:INBOX']) === '4-@sm#2:INBOX'
     && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php'), "\$p->add_hook('message_read', [\$this, 'message_read']);\n                    self::keep_list_folder(\$rcmail->action);") !== false,
-    'all inboxes: one message moved, deleted, flagged or copied from the list keeps the count and fill-in rows of All inboxes');
+    'all inboxes: one message moved, deleted, flagged, copied or archived from the list keeps the count and fill-in rows of All inboxes');
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
