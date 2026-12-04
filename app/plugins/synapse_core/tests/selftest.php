@@ -910,8 +910,61 @@ if (is_file($tool9)) {
     } catch (RuntimeException $e) {
         $twice9 = true;
     }
+    // R1: risky cases, run in Node before and after (an independent check of the tokenizer), and cases that must stop
+    $risk9 = 'var out = [];' . "\n"
+        . 'var s = "http://x */ y", s2 = \'/* not */\', r1 = /\/\/|\/\*/g, r2 = /[/*]+/, r3 = /https?:\/\//;' . "\n"
+        . 'var a = 10, b = 2, arr = [8];' . "\n"
+        . 'out.push((a) / b / (b), arr[0] / 2 / 1, [6][0]/3);' . "\n"
+        . 'function f(t) { return /x\/\//.test(t); }' . "\n"
+        . 'out.push(f("x//"), f("x/"), "a//b/*c".replace(/\/\//, "-").split(/\*/).length, [1, 2].map(function (v) { return v / 2; }));' . "\n"
+        . 'out.push(s, s2, r1.source, r2.test("*"), r3.test("https://q"), (/a/).test("a"));' . "\n"
+        . 'var c = 3; out.push(`t ${c} u ${c + 1} // not a comment /* nor this */`); // trailing' . "\n"
+        . '/* block */ var i = 1, j = i' . "\n" . '++i' . "\n"
+        . 'out.push(i, j, a + +b, a - -b, a / /2/.source.length);' . "\n"
+        . 'console.log(JSON.stringify(out));' . "\n";
+    $riskMin9 = synapse_build_assets::js_min($risk9);
+    $same9 = synapse_build_assets::js_texts($riskMin9) === synapse_build_assets::js_texts($risk9) && strpos($riskMin9, 'block') === false && strpos($riskMin9, 'trailing') === false;
+    $stop9 = 0;
+    foreach (["var s = 'open;\n", 'var r = /a' . "\n" . 'b/;', 'var t = `a ${`b`} c`;', 'var x = 1 \\ 2;', '/* open'] as $bad9) {
+        try {
+            synapse_build_assets::js_min($bad9);
+        } catch (RuntimeException $e) {
+            $stop9++;
+        }
+    }
+    // a failing step writes nothing
+    $tmp9 = sys_get_temp_dir() . '/smtest9-app-' . bin2hex(random_bytes(3));
+    foreach (synapse_build_assets::SCAN as $d9) {
+        mkdir("$tmp9/$d9", 0700, true);
+    }
+    mkdir("$tmp9/skins/synapse/vendor", 0700, true);
+    copy($app9 . '/skins/synapse/vendor/lucide.min.js', "$tmp9/skins/synapse/vendor/lucide.min.js");
+    file_put_contents("$tmp9/skins/synapse/ui.js", "var s = 'never closed;\n");
+    $nowrite9 = false;
+    try {
+        synapse_build_assets::run($tmp9, true);
+    } catch (RuntimeException $e) {
+        $nowrite9 = !is_file("$tmp9/skins/synapse/ui.min.js") && filesize("$tmp9/skins/synapse/vendor/lucide.min.js") === strlen($luc9);
+    }
+    foreach (["$tmp9/skins/synapse/ui.js", "$tmp9/skins/synapse/vendor/lucide.min.js"] as $f9) {
+        @unlink($f9);
+    }
+    foreach (array_merge(['skins/synapse/vendor'], synapse_build_assets::SCAN, ['skins', 'plugins']) as $d9) {
+        @rmdir("$tmp9/$d9");
+    }
+    @rmdir($tmp9);
+    $run9 = null;
     $parse9 = true;
     if ($node13 !== '') {
+        $res9 = [];
+        foreach (['src' => $risk9, 'min' => $riskMin9] as $k => $code) {
+            $f9 = sys_get_temp_dir() . '/smtest9-r' . $k . bin2hex(random_bytes(3)) . '.js';
+            file_put_contents($f9, $code);
+            $res9[$k] = trim((string) shell_exec(escapeshellarg($node13) . ' ' . escapeshellarg($f9) . ' 2>&1'));
+            @unlink($f9);
+        }
+        $run9 = $res9['src'] !== '' && $res9['src'][0] === '[' && $res9['src'] === $res9['min'];
+
         foreach (['l' => $sub9, 'u' => $min9] as $k => $code) {
             $f9 = sys_get_temp_dir() . '/smtest9-' . $k . bin2hex(random_bytes(3)) . '.js';
             file_put_contents($f9, $code);
@@ -923,8 +976,9 @@ if (is_file($tool9)) {
     $check($kept9 > 100 && $kept9 < $all9 / 4 && !$miss9 && strpos($sub9, '@license lucide v') !== false && $twice9
         && synapse_build_assets::js_texts($min9) === synapse_build_assets::js_texts($ui9) && strlen($min9) < strlen($ui9) * 0.85
         && $edgeMin9 === "/*! keep */\nvar a=b/c/d,r=/[/\"']+/g;\nfunction f(s){return/a b\\/c/.test(s)?a+ +b- -c:`t \${a + 1} u`;}\nx=(y)/2\n++i\n"
-        && $parse9 && strpos((string) file_get_contents(__DIR__ . '/../../../../tools/build_release.sh'), '"$PHP" "$SNAP/tools/build-assets.php" "$OUT"') !== false,
-        'frontend weight: the Lucide subset holds every icon the code names (also run-time and editor names), ui.min.js keeps every token and line break, licence comments stay, and the release build runs the step' . ($node13 === '' ? ' (Node not found: output parse not checked)' : ''));
+        && $parse9 && strpos((string) file_get_contents(__DIR__ . '/../../../../tools/build_release.sh'), '"$PHP" "$SNAP/tools/build-assets.php" "$OUT"') !== false
+        && $same9 && $stop9 === 5 && $nowrite9 && $run9 !== false && strpos($sub9, 'W[n]=1;console.warn(') !== false,
+        'frontend weight: the Lucide subset holds every icon the code names (also run-time and editor names) and warns once per unknown name; ui.min.js keeps every token and line break, risky code runs the same before and after, what it cannot read stops the step before anything is written; the release build runs the step' . ($node13 === '' ? ' (Node not found: parse and run checks not run)' : ''));
 }
 
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not

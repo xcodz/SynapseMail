@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# SynapseMail CI check: PHP syntax of every tracked SynapseMail PHP file, then the self test.
+# SynapseMail CI check: PHP syntax of every tracked SynapseMail PHP file, JavaScript syntax (also of the files the
+# release build generates) where node is installed, then the self test.
 # Copyright (c) 2026 SynapseCyber.io. Developed by Milad Ahmadipour (https://milad.io). SPDX-License-Identifier: GPL-3.0-or-later
 #
 # .github/workflows/ci.yml runs this on every push. Locally it runs the same way:
@@ -38,6 +39,17 @@ if command -v node >/dev/null 2>&1; then
     for f in $js; do node --check "$f" || jsbad=$((jsbad + 1)); done
     echo "node --check: $(echo "$js" | wc -w | tr -d ' ') files, $jsbad with errors"
     [ "$jsbad" -eq 0 ] || exit 1
+    # what the release build generates (tools/build-assets.php): the Lucide subset and ui.min.js must parse too
+    built=$(mktemp -d)
+    "$php" tools/build-assets.php --out "$built" app >/dev/null || { echo "build-assets failed"; exit 1; }
+    builtbad=0
+    for f in "$built/lucide.min.js" "$built/ui.min.js"; do node --check "$f" || builtbad=$((builtbad + 1)); done
+    rm -f "$built/lucide.min.js" "$built/ui.min.js"
+    rmdir "$built"
+    echo "node --check (built assets): 2 files, $builtbad with errors"
+    [ "$builtbad" -eq 0 ] || exit 1
+else
+    echo "node --check: not run (node not found)"
 fi
 
 "$php" app/plugins/synapse_core/tests/selftest.php

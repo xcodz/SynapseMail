@@ -18,10 +18,12 @@
  *
  *   php tools/build-assets.php <package app dir>      writes the two files below into the package
  *   php tools/build-assets.php --report <app dir>     prints what it would write, writes nothing
+ *   php tools/build-assets.php --out <dir> <app dir>  writes the two files into <dir> (tools/ci-check.sh checks them)
  *
  * 1. skins/synapse/vendor/lucide.min.js becomes a subset: only the Lucide icons whose names appear in SynapseMail's
  *    own templates, scripts and plugin code, with a small createIcons() that does what Lucide's does (same default
- *    attributes, classes and attribute order). The Lucide licence header stays on top.
+ *    attributes, classes and attribute order). A name not in the subset warns once in the console and stays an
+ *    empty element. The Lucide licence header stays on top.
  * 2. skins/synapse/ui.min.js is written next to ui.js: comments and indentation removed, every token and every line
  *    break kept, so the code means the same (no renaming, no reordering). Roundcube serves X.min.js in place of X.js
  *    when it exists (rcmail_output_html::file_mod, not in devel mode); ui.js stays in the package as the source.
@@ -176,9 +178,10 @@ final class synapse_build_assets
             . '(c||[]).forEach(function(x){e.appendChild(el(x[0],x[1],x[2]))});return e}'
             . 'function pascal(n){return n.replace(/(\w)(\w*)(_|-|\s*)/g,function(m,a,b){return a.toUpperCase()+b.toLowerCase()})}'
             . 'function cls(v){return typeof v=="string"?v:!v||!v.class?"":typeof v.class=="string"?v.class.split(" "):Array.isArray(v.class)?v.class:""}'
+            . 'var W={};'
             . 'function createIcons(o){o=o||{};var name=o.nameAttr||"data-lucide",icons=o.icons||I,attrs=o.attrs||{};'
             . 'document.querySelectorAll("["+name+"]").forEach(function(t){var n=t.getAttribute(name);if(n==null)return;var d=icons[pascal(n)];'
-            . 'if(!d)return console.warn(t.outerHTML+" icon name was not found in the provided icons object.");'
+            . 'if(!d){if(!W[n]){W[n]=1;console.warn("SynapseMail: icon \\""+n+"\\" is not in this build\'s Lucide subset ("+t.outerHTML+")")}return}'
             . 'var own={};Array.prototype.forEach.call(t.attributes,function(x){own[x.name]=x.value});'
             . 'var a=Object.assign({},D,{"data-lucide":n},attrs,own),c=["lucide","lucide-"+n,own,attrs].map(cls).reduce(function(r,x){return r.concat(x)},[])'
             . '.map(function(x){return x.trim()}).filter(Boolean).filter(function(x,i,l){return l.indexOf(x)===i}).join(" ");'
@@ -359,7 +362,8 @@ final class synapse_build_assets
 
     /* ---------- the build step ---------- */
 
-    public static function run($app, $write)
+    /** Builds both files; writes them into the app ($out null), into $out (a folder), or nowhere ($write false) */
+    public static function run($app, $write, $out = null)
     {
         $app = rtrim($app, '/');
         $lucide = "$app/skins/synapse/vendor/lucide.min.js";
@@ -378,7 +382,11 @@ final class synapse_build_assets
         }
         $report = sprintf("lucide.min.js: %d of %d icons, %d -> %d bytes\nui.min.js: %d -> %d bytes\n",
             $kept, $all, filesize($lucide), strlen($subset), strlen($src), strlen($min));
-        if ($write) {
+        // nothing is written before both files are built and checked
+        if ($write && $out !== null) {
+            file_put_contents(rtrim($out, '/') . '/lucide.min.js', $subset);
+            file_put_contents(rtrim($out, '/') . '/ui.min.js', $min);
+        } elseif ($write) {
             file_put_contents($lucide, $subset);
             file_put_contents("$app/skins/synapse/ui.min.js", $min);
         }
@@ -390,13 +398,14 @@ final class synapse_build_assets
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     $args = array_slice($argv, 1);
     $report = $args && $args[0] === '--report';
-    $dir = $report ? ($args[1] ?? '') : ($args[0] ?? '');
-    if ($dir === '' || !is_dir($dir)) {
-        fwrite(STDERR, "usage: php tools/build-assets.php [--report] <app dir>\n");
+    $out = $args && $args[0] === '--out' ? ($args[1] ?? '') : null;
+    $dir = $report ? ($args[1] ?? '') : ($out !== null ? ($args[2] ?? '') : ($args[0] ?? ''));
+    if ($dir === '' || !is_dir($dir) || ($out !== null && !is_dir($out))) {
+        fwrite(STDERR, "usage: php tools/build-assets.php [--report | --out <dir>] <app dir>\n");
         exit(2);
     }
     try {
-        echo synapse_build_assets::run($dir, !$report);
+        echo synapse_build_assets::run($dir, !$report, $out);
     } catch (RuntimeException $e) {
         fwrite(STDERR, 'build-assets: ' . $e->getMessage() . "\n");
         exit(1);
