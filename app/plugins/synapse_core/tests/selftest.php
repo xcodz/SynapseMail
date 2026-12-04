@@ -591,6 +591,14 @@ $check($op13('after', '2026-01-31') === 'SINCE 31-Jan-2026' && $op13('on', '2026
     && $op13('in', 'inboxes') === 'ALL' && $op13('in', 'trash') === null && $op13('subject', 'x') === null && $op13('from', 'on:2026-01-01') === null,
     'search operators: after, on, until, older_than/newer_than (d, w, m, y), is:starred and friends, has:attachment and its opposite, in:; an invalid value is left to Roundcube (plain text)');
 synapse_search::$attachment_criteria = null;
+// a-R1: days IMAP servers refuse stay plain text; in: is read the way Roundcube splits the text
+$check($op13('older_than', '9999y') === 'BEFORE 1-Jan-1970' && $op13('newer_than', '2500y') === 'SINCE 1-Jan-1970' && $op13('older_than', '9999w') === 'BEFORE 1-Jan-1970'
+    && $op13('until', '9999-12-31') === null
+    && $op13('until', '9999-12-30') === 'BEFORE 31-Dec-9999' && $op13('after', '1969-12-31') === null && $op13('on', '1970-01-01') === 'ON 1-Jan-1970'
+    && synapse_search::scope_of('report in:all') === ['in' => 'all', 'q' => null] && synapse_search::scope_of('"see in:all" x') === null
+    && synapse_search::scope_of('a -in:sub "b c"') === ['in' => 'sub', 'q' => 'a in:sub "b c"'] && synapse_search::scope_of('in:this in:inboxes') === ['in' => 'inboxes', 'q' => null]
+    && synapse_search::scope_of('in:trash') === null,
+    'search operators: absolute dates outside 1970 to 9999 stay plain text, relative ones stop at 1970 (never an invalid IMAP date); in: inside quotes is text, "-in:all" is read as in:all, the last in: wins');
 // the same operators inside Roundcube's real parser (a child process with a stand-in rcmail): OR, "-", quotes
 $app13 = realpath(__DIR__ . '/../../..');
 $h13 = sys_get_temp_dir() . '/sm-search-' . bin2hex(random_bytes(4)) . '.php';

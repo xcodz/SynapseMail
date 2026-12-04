@@ -52,20 +52,22 @@ class synapse_search
         $value = trim($value);
         switch (strtolower($option)) {
             case 'after':
-                return ($d = self::day($value)) ? 'SINCE ' . $d->format('j-M-Y') : null;
+                return ($d = self::day($value)) ? self::imap_day('SINCE', $d) : null;
             case 'on':
-                return ($d = self::day($value)) ? 'ON ' . $d->format('j-M-Y') : null;
+                return ($d = self::day($value)) ? self::imap_day('ON', $d) : null;
             case 'until':
                 // inclusive: before the next day
-                return ($d = self::day($value)) ? 'BEFORE ' . $d->modify('+1 day')->format('j-M-Y') : null;
+                return ($d = self::day($value)) ? self::imap_day('BEFORE', $d->modify('+1 day')) : null;
             case 'older_than':
             case 'newer_than':
                 if (!preg_match('/^([0-9]{1,4})([dwmy])$/i', $value, $m) || (int) $m[1] < 1) {
                     return null;
                 }
                 $day = ($now ?? new DateTimeImmutable('now'))->sub(new DateInterval('P' . (int) $m[1] . strtoupper($m[2])));
+                // further back than IMAP dates go: from 1970 (Roundcube would otherwise send its own invalid date)
+                $day = (int) $day->format('Y') < 1970 ? new DateTimeImmutable('1970-01-01T00:00:00Z') : $day;
 
-                return (strtolower($option) === 'older_than' ? 'BEFORE ' : 'SINCE ') . $day->format('j-M-Y');
+                return self::imap_day(strtolower($option) === 'older_than' ? 'BEFORE' : 'SINCE', $day);
             case 'is':
                 $map = ['starred' => 'FLAGGED', 'unstarred' => 'UNFLAGGED', 'replied' => 'ANSWERED', 'unreplied' => 'UNANSWERED'];
 
@@ -93,23 +95,50 @@ class synapse_search
 
     /**
      * An in: token in the search text sets the search scope for this request, before Roundcube reads _scope. The last
-     * one wins. in:inboxes searches the INBOX, which in All inboxes is every inbox's INBOX (CE-004).
+     * one wins. in:inboxes searches the INBOX, which in All inboxes is every inbox's INBOX (CE-004). The text is split
+     * the way Roundcube splits it, so "in:all" inside quotes is text, not a scope. A scope cannot be negated:
+     * "-in:all" is read as "in:all" (as a negated criterion it would match nothing).
      */
     public static function scope()
     {
         $rcmail = rcmail::get_instance();
-        if ($rcmail->task !== 'mail' || $rcmail->action !== 'search') {
+        if ($rcmail->task !== 'mail' || $rcmail->action !== 'search' || !($s = self::scope_of((string) ($_GET['_q'] ?? '')))) {
             return;
         }
-        $q = (string) rcube_utils::get_input_string('_q', rcube_utils::INPUT_GET, true);
-        if (!preg_match_all('/(?:^|\s)in:(this|sub|all|inboxes)(?=\s|$)/i', $q, $m)) {
-            return;
+        if ($s['q'] !== null) {
+            $_GET['_q'] = $s['q'];
         }
-        $in = strtolower(end($m[1]));
-        $_GET['_scope'] = self::SCOPES[$in];
-        if ($in === 'inboxes') {
+        $_GET['_scope'] = self::SCOPES[$s['in']];
+        if ($s['in'] === 'inboxes') {
             $_GET['_mbox'] = 'INBOX';
         }
+    }
+
+    /** The last in: of a search text, and the text with "-in:" read as "in:" (null when unchanged); null without in: */
+    public static function scope_of($q)
+    {
+        $parts = array_values(array_filter(rcube_utils::explode_quoted_string('\s+', $q), 'strlen'));
+        $in = null;
+        $negated = false;
+        foreach ($parts as $i => $part) {
+            if (preg_match('/^(-?)in:(this|sub|all|inboxes)$/i', $part, $m)) {
+                $in = strtolower($m[2]);
+                if ($m[1] === '-') {
+                    $parts[$i] = substr($part, 1);
+                    $negated = true;
+                }
+            }
+        }
+
+        return $in === null ? null : ['in' => $in, 'q' => $negated ? implode(' ', $parts) : null];
+    }
+
+    /** "<keyword> 31-Jan-2026" for a day IMAP servers accept (years 1970 to 9999), or null: then the token is plain text */
+    private static function imap_day($keyword, DateTimeImmutable $day)
+    {
+        $year = (int) $day->format('Y');
+
+        return $year >= 1970 && $year <= 9999 ? $keyword . ' ' . $day->format('j-M-Y') : null;
     }
 
     /** A real calendar day written as 2026-01-31 or 2026/1/31, at midnight UTC (IMAP dates have no time), or null */
