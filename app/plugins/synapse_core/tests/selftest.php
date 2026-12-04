@@ -862,6 +862,34 @@ synapse_saved::$test_db = null;
 $pdo7 = null;
 @unlink($f7);
 
+// automatic contacts (CE-014): only Roundcube's collection check after a send is changed
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_addressbook.php';
+require_once __DIR__ . '/../lib/synapse_contacts.php';
+$own14 = ['Me@Example.org', 'sendas@xn--bcher-kva.example', 'other-inbox@test.local'];
+$base14 = ['email' => 'Me@example.ORG', 'type' => 5, 'sources' => ['1', 4]];
+$own_hit = synapse_contacts::check($base14, true, true, $own14, ['0', '1', '2', 'carddav']);
+$idn_hit = synapse_contacts::check(['email' => 'SendAs@bücher.example'] + $base14, true, true, $own14, []);
+$other14 = synapse_contacts::check(['email' => 'anna@x.org'] + $base14, true, true, $own14, ['0', '1', '2', 'carddav']);
+$images14 = synapse_contacts::check(['type' => 2 | 1 | 8] + $base14, true, false, $own14, ['0']);
+$addc14 = synapse_contacts::check(['type' => 4] + $base14, true, false, $own14, ['0']);
+$nosend14 = synapse_contacts::check($base14, false, false, $own14, ['0']);
+$off14 = synapse_contacts::check(['email' => 'anna@x.org'] + $base14, true, false, $own14, ['0']);
+$core14 = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
+$send14 = (string) file_get_contents(__DIR__ . '/../../../program/include/rcmail_sendmail.php');
+$check(!empty($own_hit['abort']) && $own_hit['result'] === true && !empty($idn_hit['abort'])
+    && empty($other14['abort']) && $other14['sources'] === ['1', 4, '0', '2', 'carddav']
+    && $images14 === ['type' => 11] + $base14 && $addc14 === ['type' => 4] + $base14 && $nosend14 === $base14
+    && synapse_contacts::COLLECT_TYPE === (rcube_addressbook::TYPE_DEFAULT | rcube_addressbook::TYPE_RECIPIENT)
+    && strpos($send14, '$type = rcube_addressbook::TYPE_DEFAULT | rcube_addressbook::TYPE_RECIPIENT;') !== false
+    && !empty($off14['abort']) && $off14['result'] === true
+    && synapse_contacts::book(true) === '1' && synapse_contacts::book(false) === '' && synapse_contacts::book('0') === '0'
+    && synapse_contacts::shown('1', false) && synapse_contacts::shown('', false) && !synapse_contacts::shown('0', false) && synapse_contacts::shown('0', true)
+    && synapse_contacts::norm('x') === ''
+    && strpos($core14, "\$this->add_hook('preferences_save', ['synapse_contacts', 'preferences_save']);") !== false
+    && strpos($core14, "\$this->add_hook('contact_exists', ['synapse_contacts', 'contact_exists']);") !== false
+    && strpos($core14, "\$this->add_hook('message_sent', ['synapse_contacts', 'message_sent']);") !== false,
+    'automatic contacts: after a send, nothing is collected when switched off, own addresses (identities, IDN in any form) never, and every writable book is checked; remote-image, receipt and add-contact checks are left alone');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

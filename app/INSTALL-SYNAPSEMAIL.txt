@@ -133,6 +133,16 @@ Extra Roundcube plugins
     $config['synapse_plugins_required'] = ['managesieve'];
   Admin > Overview lists the plugins you added and any required one that is missing.
 
+Collected recipients
+  People a user sends mail to are saved to the "Collected Recipients" address book, so they are suggested
+  when writing. Each user can turn this off in Settings > Preferences > Contacts (the people already saved stay
+  and are still suggested). To turn it off for everyone, put these lines in config/config.local.inc.php
+  (updates keep that file; start it with <?php):
+    $config['synapse_collect'] = false;
+    $config['dont_override'][] = 'synapse_collect';
+  To also hide the book and its suggestions, use $config['collected_recipients'] = ''; in place of the first line
+  and 'collected_recipients' in the second.
+
 Sign-in protection
   Besides the core limit (3 failures per minute per known account), SynapseMail blocks sign-in for
   15 minutes after 5 failed attempts for one account from one IP, 20 from one IP for any accounts,
