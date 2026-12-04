@@ -576,6 +576,54 @@ $check(!synapse_inbox::over(microtime(true), 0) && synapse_inbox::over(microtime
     && strpos($router4, "synapse_inbox::say_search(0, 'ib_search_failed');") !== false && $partial4,
     'search: a slow inbox\'s folders are searched and sorted only within the time limit; what is left out leaves the total and is named; the scope also applies when the own INBOX has no subfolders');
 
+// CE-013: search operators through Roundcube's own parser (hook mail_search_option, tools/roundcube-patches/)
+require_once __DIR__ . '/../lib/synapse_search.php';
+$now13 = new DateTimeImmutable('2026-03-15T12:00:00Z');
+synapse_search::$attachment_criteria = 'OR HEADER Content-Type x KEYWORD $HasAttachment NOT KEYWORD $HasNoAttachment';
+$op13 = static function ($o, $v) use ($now13) { return synapse_search::criteria($o, $v, $now13); };
+$check($op13('after', '2026-01-31') === 'SINCE 31-Jan-2026' && $op13('on', '2026/1/5') === 'ON 5-Jan-2026' && $op13('until', '2026-01-31') === 'BEFORE 1-Feb-2026'
+    && $op13('until', '2026-12-31') === 'BEFORE 1-Jan-2027' && $op13('after', '2026-02-30') === null && $op13('on', '31-01-2026') === null
+    && $op13('older_than', '30d') === 'BEFORE 13-Feb-2026' && $op13('newer_than', '2w') === 'SINCE 1-Mar-2026' && $op13('newer_than', '1m') === 'SINCE 15-Feb-2026'
+    && $op13('older_than', '1Y') === 'BEFORE 15-Mar-2025' && $op13('older_than', '0d') === null && $op13('older_than', '5x') === null
+    && $op13('is', 'Starred') === 'FLAGGED' && $op13('is', 'unreplied') === 'UNANSWERED' && $op13('is', 'unread') === null
+    && $op13('has', 'attachment') === '(OR HEADER Content-Type x KEYWORD $HasAttachment NOT KEYWORD $HasNoAttachment)'
+    && $op13('has', 'noattachment') === 'NOT (OR HEADER Content-Type x KEYWORD $HasAttachment NOT KEYWORD $HasNoAttachment)'
+    && $op13('in', 'inboxes') === 'ALL' && $op13('in', 'trash') === null && $op13('subject', 'x') === null && $op13('from', 'on:2026-01-01') === null,
+    'search operators: after, on, until, older_than/newer_than (d, w, m, y), is:starred and friends, has:attachment and its opposite, in:; an invalid value is left to Roundcube (plain text)');
+synapse_search::$attachment_criteria = null;
+// the same operators inside Roundcube's real parser (a child process with a stand-in rcmail): OR, "-", quotes
+$app13 = realpath(__DIR__ . '/../../..');
+$h13 = sys_get_temp_dir() . '/sm-search-' . bin2hex(random_bytes(4)) . '.php';
+file_put_contents($h13, '<?php
+$app = $argv[1];
+require "$app/program/lib/Roundcube/bootstrap.php";
+class rcmail { public $plugins; private static $i; public static function get_instance() { return self::$i ??= new self(); }
+    public function __construct() { $this->plugins = new class { public function exec_hook($n, $a) { return $n === "mail_search_option" ? synapse_search::option_hook($a) : $a; } }; } }
+require "$app/program/include/rcmail_action.php";
+require "$app/program/actions/mail/index.php";
+require "$app/program/actions/mail/search.php";
+require "$app/plugins/synapse_core/lib/synapse_search.php";
+foreach (array_slice($argv, 2) as $q) { echo rcmail_action_mail_search::search_input($q, "subject", "ALL"), "\n"; }
+');
+$q13 = ['on:2026-01-31 OR until:2026-01-01', '-has:attachment from:anna', '"older_than:30d"', 'after:2026-02-30', 'subject:"hello world" -is:starred in:all',
+    'older_than:1y is:unread', 'larger:2M report -"draft copy"'];
+$out13 = explode("\n", rtrim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($h13) . ' ' . escapeshellarg($app13) . ' ' . implode(' ', array_map('escapeshellarg', $q13)) . ' 2>&1')));
+unlink($h13);
+$att13 = '(OR OR OR OR HEADER Content-Type application/ HEADER Content-Type multipart/mixed HEADER Content-Type multipart/signed HEADER Content-Type multipart/report KEYWORD $HasAttachment NOT KEYWORD $HasNoAttachment)';
+$check(count($out13) === 7 && $out13[0] === 'OR ON 31-Jan-2026 BEFORE 2-Jan-2026' && $out13[1] === "NOT $att13 HEADER FROM anna"
+    && $out13[2] === 'HEADER SUBJECT older_than:30d' && $out13[3] === 'HEADER SUBJECT after:2026-02-30' && $out13[4] === 'HEADER SUBJECT "hello world" NOT FLAGGED ALL'
+    && preg_match('/^BEFORE \d{1,2}-[A-Z][a-z]{2}-\d{4} UNSEEN$/', $out13[5]) && $out13[6] === 'LARGER 2097152 HEADER SUBJECT report NOT HEADER SUBJECT "draft copy"',
+    'search operators inside Roundcube\'s parser: OR joins two dates, "-has:attachment" negates the whole test, quotes and invalid dates stay plain text');
+// the hook in Roundcube's search.php (a Roundcube upgrade overwrites it: re-apply the patch) and upstream's older_than fix
+$core13 = (string) file_get_contents(__DIR__ . '/../../../program/actions/mail/search.php');
+$patch13 = (string) file_get_contents(__DIR__ . '/../../../../tools/roundcube-patches/mail-search-option-hook.patch');
+$hook13 = "\$plugin = rcmail::get_instance()->plugins->exec_hook('mail_search_option', ['option' => strtolower(\$option), 'value' => \$value, 'result' => null]);";
+$check(strpos($core13, $hook13) !== false && strpos($patch13, '+        ' . $hook13) !== false
+    && strpos($core13, "preg_match('/^(-?[a-zA-Z_-]+):(.*)\$/', \$part, \$matches)") !== false
+    && strpos($core13, "\$option = \$option == 'older_than' ? 'before' : 'since';") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('mail_search_option', ['synapse_search', 'option_hook']);") !== false,
+    'search operators: the mail_search_option hook is in Roundcube\'s search.php (after a Roundcube upgrade: git apply tools/roundcube-patches/mail-search-option-hook.patch)');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

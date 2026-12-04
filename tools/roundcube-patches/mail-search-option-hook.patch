@@ -1,0 +1,29 @@
+SynapseMail change to Roundcube: the "mail_search_option" plugin hook (CE-013).
+
+Roundcube's search parser (program/actions/mail/search.php) asks plugins first for each "name:value" token of the
+search text. synapse_core (lib/synapse_search.php) adds its search operators there, so no Roundcube code is copied
+and Roundcube's own search fixes keep arriving with its upgrades. After a Roundcube upgrade, from the repository root:
+
+    git apply --3way tools/roundcube-patches/mail-search-option-hook.patch
+
+then regenerate the file lists (tools/synapsemail-files.py) and run the self test, which fails while the hook is
+missing. If Roundcube adds such a hook itself, use it and drop this patch.
+
+SPDX-License-Identifier: GPL-3.0-or-later (the patched file is Roundcube's, GPL-3.0-or-later with its exceptions)
+
+--- a/app/program/actions/mail/search.php
++++ b/app/program/actions/mail/search.php
+@@ -319,6 +319,13 @@
+             return null;
+         }
+ 
++        // SynapseMail: plugins may add search operators (hook "mail_search_option", not in upstream Roundcube;
++        // re-apply tools/roundcube-patches/mail-search-option-hook.patch after a Roundcube upgrade)
++        $plugin = rcmail::get_instance()->plugins->exec_hook('mail_search_option', ['option' => strtolower($option), 'value' => $value, 'result' => null]);
++        if (is_string($plugin['result'] ?? null) && $plugin['result'] !== '') {
++            return $plugin['result'];
++        }
++
+         $supported = ['subject', 'from', 'to', 'cc', 'bcc'];
+         $option = strtolower($option);
+         $escaped = rcube_imap_generic::escape($value);

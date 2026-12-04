@@ -1,0 +1,124 @@
+<?php
+
+/*!
+ * SynapseMail
+ * Copyright (c) 2026 SynapseCyber.io.
+ * Developed by Milad Ahmadipour (https://milad.io).
+ *
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/**
+ * Search operators (CE-013). Roundcube's own parser (rcmail_action_mail_search::search_input) still reads the search
+ * text, splits it, handles OR, "-" and quotes, and escapes every value. Through the "mail_search_option" hook (a small
+ * SynapseMail change in program/actions/mail/search.php, see tools/roundcube-patches/) it asks here first for each
+ * "name:value" token, so the operators below need no copy of Roundcube's code and Roundcube's own fixes keep arriving
+ * with its upgrades. A token whose value is not valid (a date that does not exist, say) is left to Roundcube, which
+ * then searches it as plain text: a typing mistake never becomes an IMAP error.
+ *
+ *   after:2026-01-31     SINCE that day                  on:2026-01-31   that day only (ON)
+ *   until:2026-01-31     up to and including that day    older_than:30d / newer_than:2w (d, w, m, y)
+ *   is:starred, is:unstarred, is:replied, is:unreplied   (aliases of flagged, unflagged, answered, unanswered)
+ *   has:attachment       mail with attachments; "-has:attachment" and has:noattachment now mean the opposite
+ *   in:this, in:sub, in:all, in:inboxes   where to search (the search scope; "inboxes" = All inboxes, CE-004)
+ */
+class synapse_search
+{
+    /** @var string|null "has:attachment" criteria for the self test (the real ones come from Roundcube) */
+    public static $attachment_criteria = null;
+
+    /** Hook mail_search_option: one "name:value" token of the search text */
+    public static function option_hook($args)
+    {
+        $result = self::criteria((string) ($args['option'] ?? ''), (string) ($args['value'] ?? ''));
+        if ($result !== null) {
+            $args['result'] = $result;
+        }
+
+        return $args;
+    }
+
+    /**
+     * IMAP SEARCH criteria for an operator added or fixed here; null leaves the token to Roundcube (its own
+     * operators, and values that are not valid). Each result is one criterion, so "-" and OR apply to all of it.
+     */
+    public static function criteria($option, $value, ?DateTimeImmutable $now = null)
+    {
+        $value = trim($value);
+        switch (strtolower($option)) {
+            case 'after':
+                return ($d = self::day($value)) ? 'SINCE ' . $d->format('j-M-Y') : null;
+            case 'on':
+                return ($d = self::day($value)) ? 'ON ' . $d->format('j-M-Y') : null;
+            case 'until':
+                // inclusive: before the next day
+                return ($d = self::day($value)) ? 'BEFORE ' . $d->modify('+1 day')->format('j-M-Y') : null;
+            case 'older_than':
+            case 'newer_than':
+                if (!preg_match('/^([0-9]{1,4})([dwmy])$/i', $value, $m) || (int) $m[1] < 1) {
+                    return null;
+                }
+                $day = ($now ?? new DateTimeImmutable('now'))->sub(new DateInterval('P' . (int) $m[1] . strtoupper($m[2])));
+
+                return (strtolower($option) === 'older_than' ? 'BEFORE ' : 'SINCE ') . $day->format('j-M-Y');
+            case 'is':
+                $map = ['starred' => 'FLAGGED', 'unstarred' => 'UNFLAGGED', 'replied' => 'ANSWERED', 'unreplied' => 'UNANSWERED'];
+
+                return $map[strtolower($value)] ?? null;
+            case 'has':
+                $v = strtolower($value);
+                if ($v !== 'attachment' && $v !== 'noattachment') {
+                    return null;
+                }
+                // Roundcube's test is an OR chain followed by "NOT KEYWORD $HasNoAttachment": in brackets, so that
+                // "-has:attachment" negates all of it instead of the OR chain only
+                $test = '(' . trim(self::$attachment_criteria ?? rcmail_action_mail_index::search_has_attachment()) . ')';
+
+                return $v === 'attachment' ? $test : 'NOT ' . $test;
+            case 'in':
+                // the scope is set before the search (scope()); as a criterion it matches every message
+                return isset(self::SCOPES[strtolower($value)]) ? 'ALL' : null;
+        }
+
+        return null;
+    }
+
+    /** in: values and the search scope each one sets */
+    public const SCOPES = ['this' => 'base', 'sub' => 'sub', 'all' => 'all', 'inboxes' => 'base'];
+
+    /**
+     * An in: token in the search text sets the search scope for this request, before Roundcube reads _scope. The last
+     * one wins. in:inboxes searches the INBOX, which in All inboxes is every inbox's INBOX (CE-004).
+     */
+    public static function scope()
+    {
+        $rcmail = rcmail::get_instance();
+        if ($rcmail->task !== 'mail' || $rcmail->action !== 'search') {
+            return;
+        }
+        $q = (string) rcube_utils::get_input_string('_q', rcube_utils::INPUT_GET, true);
+        if (!preg_match_all('/(?:^|\s)in:(this|sub|all|inboxes)(?=\s|$)/i', $q, $m)) {
+            return;
+        }
+        $in = strtolower(end($m[1]));
+        $_GET['_scope'] = self::SCOPES[$in];
+        if ($in === 'inboxes') {
+            $_GET['_mbox'] = 'INBOX';
+        }
+    }
+
+    /** A real calendar day written as 2026-01-31 or 2026/1/31, at midnight UTC (IMAP dates have no time), or null */
+    private static function day($value)
+    {
+        if (!preg_match('~^([0-9]{4})[-/]([0-9]{1,2})[-/]([0-9]{1,2})$~', $value, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return null;
+        }
+
+        return new DateTimeImmutable(sprintf('%04d-%02d-%02dT00:00:00Z', $m[1], $m[2], $m[3]));
+    }
+}
