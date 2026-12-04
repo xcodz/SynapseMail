@@ -520,6 +520,44 @@ $check($kept('move', ['_uid' => '4-@sm#2:INBOX', '_mbox' => 'INBOX']) === ['4-@s
     && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php'), "\$p->add_hook('message_read', [\$this, 'message_read']);\n                    self::keep_list_folder(\$rcmail->action);") !== false,
     'all inboxes: one message moved, deleted, flagged, copied or archived from the list keeps the count and fill-in rows of All inboxes');
 
+// CE-004: one search across all inboxes. The result keeps each folder's UIDs in its server's sorted order under this
+// storage's folder name, also after the session round trip; pages merge them by key like the list
+require_once __DIR__ . '/../../../program/lib/Roundcube/rcube_result_index.php';
+$sr = new rcube_result_multifolder(['INBOX', '@sm#2:INBOX', '@sm#3:Sent']);
+$sr->add(new rcube_result_index('INBOX', '* SORT 3 1 7'));
+$sr->add(new rcube_result_index('@sm#2:INBOX', '* SORT ' . implode(' ', (new rcube_result_index('INBOX', '* SORT 9 4'))->get())));
+$sr->add(new rcube_result_index('@sm#3:Sent', '* SORT'));
+$sr2 = unserialize(serialize($sr));
+$per = [];
+foreach ($sr2->sets as $set) {
+    $per[$set->get_parameters('MAILBOX')] = array_map('intval', $set->get());
+}
+$check($sr->count() === 5 && $sr2->count() === 5 && $per === ['INBOX' => [3, 1, 7], '@sm#2:INBOX' => [9, 4], '@sm#3:Sent' => []]
+    && synapse_inbox::merge(['INBOX' => ['uids' => [7, 1], 'keys' => [7 => 30, 1 => 10]], '@sm#2:INBOX' => ['uids' => [9, 4], 'keys' => [9 => 20, 4 => 5]]], 3, true)
+        === [['INBOX', 7], ['@sm#2:INBOX', 9], ['INBOX', 1]],
+    'search: each inbox\'s matches keep their folder and server order through the session, and pages merge them by sort key');
+$router4 = (string) file_get_contents(__DIR__ . '/../lib/synapse_router.php');
+$inbox4 = (string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php');
+$labels4 = true;
+foreach (['en_US', 'fa_IR', 'ar_SA'] as $lang4) {
+    $labels = [];
+    $messages = [];
+    include __DIR__ . '/../localization/' . $lang4 . '.inc';
+    $labels4 = $labels4 && !empty($messages['ib_search_failed']) && !empty($messages['ib_search_capped']) && strpos($messages['ib_search_capped'], '$n') !== false;
+}
+$check(strpos($router4, '$targets = $search && $search !== \'ALL\' ? $this->sm_search_targets($folder) : null;') !== false
+    && strpos($router4, "\$found[\$name] = new rcube_result_index(\$name, '* SORT ' . implode(' ', \$r->get()));") !== false
+    && strpos($router4, 'synapse_inbox::say_search($iid, \'ib_search_failed\');') !== false && strpos($router4, 'synapse_inbox::say_search($iid, \'ib_search_capped\');') !== false
+    && strpos($router4, "if (\$got === null && synapse_inbox::is_skipped(\$iid)) {\n                synapse_inbox::say_skipped(\$iid);") !== false
+    && strpos($router4, 'return $this->sm_search_page($page ?: $this->list_page, $size,') !== false
+    && strpos($router4, 'return $this->search_set->count(); // the inboxes that answered the search (CE-004)') !== false
+    && strpos($router4, 'if ($nav = $this->sm_search_nav($folder, $sort_field, $sort_order)) {') !== false
+    && strpos($router4, "public function fetch_headers(\$folder, \$msgs, \$sort = true, \$force = false)\n    {\n        if (\$v = self::sm_parse(\$folder)) {") !== false
+    && strpos($router4, "\$numeric = in_array(\$key, ['ARRIVAL', 'DATE', 'SIZE'], true);") !== false
+    && strpos($router4, "if (\$numeric) {\n            \$_SESSION['synapse_search_keys'] = ['sig' => \$sig, 'keys' => \$cache];") !== false
+    && synapse_inbox::SEARCH_FOLDERS === 20 && substr_count($inbox4, "!in_array(\$rcmail->action, ['list', 'search'], true)") === 2 && $labels4,
+    'search: All inboxes searches every inbox (INBOX, subfolders or all folders, at most 20 each); a skipped, failed or capped inbox is named; count, pages and next/previous share one result; only UIDs and numeric keys stay in the session');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;

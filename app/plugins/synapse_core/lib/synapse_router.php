@@ -29,6 +29,8 @@ trait synapse_router
     protected $sm_order_req = [];
     /** @var array text sort keys (subject, from, to) of this request only, by inbox: never kept in the session */
     protected $sm_text_keys = [];
+    /** @var array merged order of the current All inboxes search in this request, by sort (CE-004) */
+    protected $sm_search_req = [];
 
     /** Connected storage for another inbox, or null */
     abstract protected function sm_open($iid);
@@ -144,6 +146,9 @@ trait synapse_router
         if (self::sm_parse($folder)) {
             return (int) $this->sm_on($folder, static function ($k, $r) use ($mode, $force, $status) { return $k->count($r, $mode === 'THREADS' ? 'ALL' : $mode, $force, $status); }, 0);
         }
+        if ($folder === $this->folder && ($mode === 'ALL' || $mode === 'THREADS') && $this->sm_is_search()) {
+            return $this->search_set->count(); // the inboxes that answered the search (CE-004)
+        }
         if (!$this->sm_all($folder)) {
             return parent::count($folder, $mode, $force, $status);
         }
@@ -177,6 +182,9 @@ trait synapse_router
 
                 return $k->list_messages($r, $page, $sort_field, $sort_order, $slice);
             }, []));
+        }
+        if ($folder === $this->folder && $this->sm_is_search()) {
+            return $this->sm_search_page($page ?: $this->list_page, $size, $sort_field ?? $this->sort_field, $sort_order ?? $this->sort_order, $slice);
         }
         if (!$this->sm_all($folder)) {
             return parent::list_messages($folder, $page, $sort_field, $sort_order, $slice);
@@ -427,6 +435,304 @@ trait synapse_router
         return $out;
     }
 
+    /* ---------------- CE-004: one search across all inboxes ---------------- */
+
+    /**
+     * Folders an All inboxes search reads, as [folder name here => [inbox id (0 = own), real folder]], or null when
+     * the search stays in the own mailbox (another inbox is open, there are no other inboxes, or the own folders
+     * searched do not include INBOX). The search scope decides the folders of the other inboxes: INBOX, INBOX and
+     * its subfolders, or all their subscribed folders (at most SEARCH_FOLDERS, the rest is named).
+     */
+    protected function sm_search_targets($folder)
+    {
+        if ($this->sm_raw || !synapse_inbox::$all || !synapse_inbox::$others) {
+            return null;
+        }
+        $list = is_array($folder) ? array_values($folder) : [is_string($folder) && strlen($folder) ? $folder : $this->folder];
+        $out = [];
+        $again = false;
+        foreach ($list ?: [$this->folder] as $f) {
+            if ($v = self::sm_parse($f)) {
+                $again = true;
+                if (isset(synapse_inbox::$others[$v[0]])) {
+                    $out[$f] = $v;
+                }
+            } elseif (is_string($f) && strlen($f)) {
+                $out[$f] = [0, $f];
+            }
+        }
+        if ($again) {
+            return $out; // a stored All inboxes search run again (refresh, or another sort): the same folders
+        }
+        if (!isset($out['INBOX'])) {
+            return null;
+        }
+        $rcmail = rcmail::get_instance();
+        $scope = count($out) > 1 && $rcmail->action === 'search' ? rcube_utils::get_input_string('_scope', rcube_utils::INPUT_GET) : 'base';
+        foreach (array_keys(synapse_inbox::$others) as $iid) {
+            $names = ['INBOX'];
+            if ($scope === 'all' || $scope === 'sub') {
+                $got = $this->sm_on(self::sm_folder($iid), static function ($k) use ($scope) {
+                    if ($scope === 'all') {
+                        return (array) $k->list_folders_subscribed('', '*', 'mail', null, true);
+                    }
+
+                    return array_merge(['INBOX'], (array) $k->list_folders_subscribed('INBOX' . $k->get_hierarchy_delimiter(), '*', 'mail'));
+                }, null);
+                if (is_array($got) && $got) {
+                    $names = array_values(array_unique(array_merge(['INBOX'], $got)));
+                    if (count($names) > synapse_inbox::SEARCH_FOLDERS) {
+                        $names = array_slice($names, 0, synapse_inbox::SEARCH_FOLDERS);
+                        synapse_inbox::say_search($iid, 'ib_search_capped');
+                    }
+                }
+            }
+            foreach ($names as $n) {
+                $out[self::sm_folder($iid, $n)] = [$iid, $n];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * All inboxes: the same search on every inbox (CE-004). The result keeps only UIDs per folder, sorted by each
+     * server; the pages merge them by sort key like the list (sm_search_order). An inbox left out for time or because
+     * its server failed is named, never dropped silently.
+     */
+    public function search($folder = '', $search = 'ALL', $charset = null, $sort_field = null)
+    {
+        $targets = $search && $search !== 'ALL' ? $this->sm_search_targets($folder) : null;
+        if ($targets === null) {
+            return parent::search($folder, $search, $charset, $sort_field);
+        }
+        $this->threading = false;
+        $this->sm_search_req = [];
+        $sort = strtolower(self::sm_sortkey($sort_field) ?? 'DATE');
+        $by = [];
+        foreach ($targets as $name => [$iid, $real]) {
+            $by[$iid][$name] = $real;
+        }
+        $found = [];
+        foreach ($by as $iid => $folders) {
+            if ($iid === 0) {
+                $found += $this->sm_own(function () use ($folders, $search, $charset, $sort) {
+                    $out = [];
+                    foreach ($folders as $name => $real) {
+                        $out[$name] = parent::search($real, $search, $charset, $sort);
+                    }
+
+                    return $out;
+                });
+                continue;
+            }
+            $got = $this->sm_on(self::sm_folder($iid), static function ($k) use ($folders, $search, $charset, $sort) {
+                $out = [];
+                foreach ($folders as $name => $real) {
+                    $out[$name] = $k->search($real, $search, $charset, $sort);
+                }
+
+                return $out;
+            }, null);
+            if ($got === null && synapse_inbox::is_skipped($iid)) {
+                synapse_inbox::say_skipped($iid);
+            }
+            $failed = false;
+            foreach (array_keys($folders) as $name) {
+                $r = $got[$name] ?? null;
+                if ($r && !$r->is_error()) {
+                    // the same UIDs under this storage's name for that folder
+                    $found[$name] = new rcube_result_index($name, '* SORT ' . implode(' ', $r->get()));
+                } elseif ($r) {
+                    $failed = true;
+                }
+            }
+            if ($failed) {
+                synapse_inbox::say_search($iid, 'ib_search_failed');
+            }
+        }
+        $result = new rcube_result_multifolder(array_keys($targets));
+        foreach ($found as $r) {
+            if (!$r->is_error()) {
+                $result->add($r);
+            }
+        }
+        $this->set_search_set([$search, $result, $charset, $sort, true]);
+
+        return $result;
+    }
+
+    /** The current search is an All inboxes search (its folders include another inbox's) */
+    protected function sm_is_search()
+    {
+        if ($this->sm_raw || !synapse_inbox::$all || !synapse_inbox::$others || !$this->search_set instanceof rcube_result_multifolder) {
+            return false;
+        }
+        foreach ((array) $this->search_set->get_parameters('MAILBOX') as $f) {
+            if (self::sm_parse($f)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Sort keys [uid => comparable value] of messages of one folder, or null when its server does not answer */
+    protected static function sm_keys_of($st, $folder, array $uids, $key)
+    {
+        if (!$uids) {
+            return [];
+        }
+        $conn = $st->conn ?? null;
+        if ($conn instanceof rcube_imap_generic) {
+            $got = $conn->connected() ? $conn->fetchHeaderIndex($folder, $uids, $key, false, true, true) : null;
+            if (!is_array($got)) {
+                return null;
+            }
+            $out = [];
+            foreach ($uids as $uid) {
+                $out[$uid] = self::sm_keyval($key, $got[$uid] ?? null);
+            }
+
+            return $out;
+        }
+        // a storage without an IMAP connection (the demo): the keys from its headers
+        $field = ['ARRIVAL' => 'timestamp', 'DATE' => 'timestamp', 'SIZE' => 'size', 'SUBJECT' => 'subject', 'FROM' => 'from', 'TO' => 'to'][$key] ?? 'timestamp';
+        $out = [];
+        foreach ((array) $st->fetch_headers($folder, $uids, false) as $uid => $h) {
+            $v = $h->{$field} ?? null;
+            $out[$uid] = in_array($field, ['timestamp', 'size'], true) ? (int) $v : mb_strtolower(trim((string) rcube_mime::decode_header((string) $v, RCUBE_CHARSET)));
+        }
+
+        return $out;
+    }
+
+    /**
+     * The first $need messages of the current All inboxes search as [folder name, uid] pairs. Each folder keeps its
+     * server's sorted order; the folders are interleaved by the sort key (synapse_inbox::merge). Only the keys of
+     * those first messages are read, for this request only.
+     */
+    protected function sm_search_order($need, $field, $order)
+    {
+        $order = strtoupper((string) $order) === 'ASC' ? 'ASC' : 'DESC';
+        $key = self::sm_sortkey($field) ?? 'DATE';
+        if (strtolower((string) $this->search_sort_field) !== strtolower($key)) {
+            // another sort than the search was run with: run it again sorted that way (core does the same)
+            $this->search($this->search_set->get_parameters('MAILBOX'), $this->search_string, $this->search_charset ?? null, strtolower($key));
+            $_SESSION['search'] = $this->get_search_set();
+        }
+        $rk = $key . ' ' . $order;
+        if (isset($this->sm_search_req[$rk]) && $this->sm_search_req[$rk]['need'] >= $need) {
+            return $this->sm_search_req[$rk];
+        }
+        $by = [];
+        foreach ($this->search_set->sets as $set) {
+            $uids = array_map('intval', $set->get());
+            if ($uids) {
+                $name = $set->get_parameters('MAILBOX');
+                $v = self::sm_parse($name);
+                $by[$v ? $v[0] : 0][$name] = [$v ? $v[1] : $name, $uids];
+            }
+        }
+        // numeric keys (arrival, date, size) of the current search are kept in the session, like the list's (CE-001);
+        // a message's key never changes. Subjects and addresses are read again for each request and never kept.
+        $numeric = in_array($key, ['ARRIVAL', 'DATE', 'SIZE'], true);
+        $sig = md5(serialize([$this->search_string, $this->search_set->get_parameters('MAILBOX'), $key]));
+        $cache = $numeric && ($_SESSION['synapse_search_keys']['sig'] ?? '') === $sig ? (array) $_SESSION['synapse_search_keys']['keys'] : [];
+        $sets = [];
+        foreach ($by as $iid => $folders) {
+            $run = static function ($st) use ($folders, $need, $key, $order, &$cache) {
+                $out = [];
+                $sorted = $st->get_capability('SORT');
+                foreach ($folders as $name => [$real, $uids]) {
+                    if ($sorted) {
+                        $uids = $order === 'DESC' ? array_reverse($uids) : $uids;
+                        $have = $cache[$name] ?? [];
+                        $got = self::sm_keys_of($st, $real, array_values(array_diff(array_slice($uids, 0, $need), array_keys($have))), $key);
+                        $keys = is_array($got) ? $have + $got : null;
+                        if (is_array($keys)) {
+                            $cache[$name] = $keys;
+                        }
+                    } else {
+                        // no server sort: every match's key, sorted here
+                        $keys = self::sm_keys_of($st, $real, $uids, $key);
+                        if (is_array($keys)) {
+                            $order === 'DESC' ? arsort($keys) : asort($keys);
+                            $uids = array_keys($keys);
+                        }
+                    }
+                    if (is_array($keys)) {
+                        $out[$name] = ['uids' => $uids, 'keys' => $keys];
+                    }
+                }
+
+                return $out;
+            };
+            // real IMAP connects here when needed; the demo storage has no connection to make
+            $got = $iid === 0 ? $this->sm_own(function () use ($run) { return !$this instanceof rcube_imap || $this->check_connection() ? $run($this) : []; })
+                : $this->sm_on(self::sm_folder($iid), static function ($k) use ($run) { return $run($k); }, [], INF);
+            $sets += (array) $got;
+        }
+        if ($numeric) {
+            $_SESSION['synapse_search_keys'] = ['sig' => $sig, 'keys' => $cache];
+        }
+
+        return $this->sm_search_req[$rk] = ['need' => $need, 'ids' => synapse_inbox::merge($sets, $need, $order === 'DESC'), 'count' => $this->search_set->count()];
+    }
+
+    /** One page of the current All inboxes search: the merged order cut to the page, then headers for those only */
+    protected function sm_search_page($page, $size, $field, $order, $slice = 0)
+    {
+        if (method_exists($this, 'set_sort_order')) {
+            $this->set_sort_order($field, $order);
+        }
+        $ids = array_slice($this->sm_search_order($page * $size, $field, $order)['ids'], ($page - 1) * $size, $size);
+        $by = [];
+        foreach ($ids as [$name, $uid]) {
+            $by[$name][] = $uid;
+        }
+        $headers = [];
+        foreach ($by as $name => $uids) {
+            $headers[$name] = self::sm_parse($name) ? (array) $this->fetch_headers($name, $uids, false)
+                : (array) $this->sm_own(function () use ($name, $uids) { return parent::fetch_headers($name, $uids, false); });
+        }
+        $out = [];
+        foreach ($ids as [$name, $uid]) {
+            if (isset($headers[$name][$uid])) {
+                $out[] = $headers[$name][$uid];
+            }
+        }
+
+        return $slice ? array_slice($out, -$slice, $slice) : $out;
+    }
+
+    /** Next/previous inside an All inboxes search: the ids in the same merged order as the pages */
+    protected function sm_search_nav($folder, $sort_field, $sort_order)
+    {
+        if (rcmail::get_instance()->action !== 'pagenav' || !$this->sm_is_search()
+            || ($folder !== $this->folder && !in_array($folder, (array) $this->search_set->get_parameters('MAILBOX'), true))) {
+            return null;
+        }
+        $page = max(1, (int) ($_SESSION['page'] ?? 1));
+        $o = $this->sm_search_order(($page + 1) * max(1, (int) $this->page_size), $sort_field, $sort_order);
+        $res = new synapse_merged_index((array) $this->search_set->get_parameters('MAILBOX'));
+        $res->set_ids(array_map(static function ($id) { return $id[1] . '-' . $id[0]; }, $o['ids']));
+        $res->set_count($o['count']);
+        $res->folder = $folder; // core asks for the plain uid of the message shown
+
+        return $res;
+    }
+
+    /** Headers of another inbox's messages (an All inboxes search lists them) */
+    public function fetch_headers($folder, $msgs, $sort = true, $force = false)
+    {
+        if ($v = self::sm_parse($folder)) {
+            return self::sm_tag($v[0], $this->sm_on($folder, static function ($k, $r) use ($msgs, $sort, $force) { return $k->fetch_headers($r, $msgs, $sort, $force); }, [], INF));
+        }
+
+        return parent::fetch_headers($folder, $msgs, $sort, $force);
+    }
+
     public function folder_status($folder = null, &$diff = [])
     {
         $folder = $this->sm_f($folder);
@@ -502,6 +808,9 @@ trait synapse_router
     {
         $folder = $this->sm_f($folder);
         if ($nav = $this->sm_nav($folder, $sort_field, $sort_order)) {
+            return $nav;
+        }
+        if ($nav = $this->sm_search_nav($folder, $sort_field, $sort_order)) {
             return $nav;
         }
         if (self::sm_parse($folder)) {

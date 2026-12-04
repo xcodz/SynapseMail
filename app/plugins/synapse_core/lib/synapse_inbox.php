@@ -49,6 +49,8 @@ class synapse_inbox
     public const SET_TTL = 60;
     /** seconds an inbox that could not be reached is left out before it is tried again */
     public const DOWN_FOR = 60;
+    /** most folders of one other inbox that a search of all folders reads (CE-004) */
+    public const SEARCH_FOLDERS = 20;
     /** @var float seconds spent on other inboxes in this request */
     private static $spent = 0.0;
     /** @var array identity id => true for inboxes left out of this request because the time was used up */
@@ -447,11 +449,27 @@ class synapse_inbox
     {
         static $said = [];
         $rcmail = rcmail::get_instance();
-        if (isset($said[$iid]) || empty($rcmail->output) || $rcmail->action !== 'list') {
+        if (isset($said[$iid]) || empty($rcmail->output) || !in_array($rcmail->action, ['list', 'search'], true)) {
             return;
         }
         $said[$iid] = true;
         $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_skipped', 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? '')]], 'synapse_core'), 'warning');
+    }
+
+    /**
+     * A search of All inboxes misses part of an inbox: its server answered the search with an error ('ib_search_failed'),
+     * or only its first SEARCH_FOLDERS folders were read ('ib_search_capped'). Said once per inbox, on the search.
+     */
+    public static function say_search($iid, $name)
+    {
+        static $said = [];
+        $rcmail = rcmail::get_instance();
+        if (isset($said[$iid]) || empty($rcmail->output) || $rcmail->action !== 'search') {
+            return;
+        }
+        $said[$iid] = true;
+        $rcmail->output->show_message($rcmail->gettext(['name' => $name, 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? ''),
+            'n' => self::SEARCH_FOLDERS]], 'synapse_core'), 'warning');
     }
 
     /** Run $fn with the session caches of another inbox (its namespace, folder stats, capabilities), then put the own ones back */
@@ -509,7 +527,7 @@ class synapse_inbox
     {
         static $said = [];
         $rcmail = rcmail::get_instance();
-        if (isset($said[$iid]) || empty($rcmail->output) || $rcmail->action !== 'list') {
+        if (isset($said[$iid]) || empty($rcmail->output) || !in_array($rcmail->action, ['list', 'search'], true)) {
             return;
         }
         $said[$iid] = true;
