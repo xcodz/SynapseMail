@@ -1771,6 +1771,55 @@ var UI = (function () {
     renderChips();
   }
 
+  /*
+   * Views under the folders (CE-005): All unread and All flagged. Each is a search, written in the search bar so it
+   * shows as chips: every folder (Trash and Junk left out, CE-013) and, in All inboxes, every inbox (CE-004). Flag
+   * searches, so they stay cheap. From a page without a message list the link opens the list and runs the view there.
+   */
+  var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all' };
+  // the address as the page was opened: Roundcube rewrites it (update_state) before this skin's init runs
+  var openedWith = location.search;
+  function initViews() {
+    var nav = byId('viewNav'), bar = byId('searchInput');
+    if (!nav) return;
+    var links = nav.querySelectorAll('[data-view]');
+    function current() {
+      var q = bar ? bar.value.trim() : '';
+      return rc.env.search_request ? Object.keys(VIEWS).filter(function (k) { return VIEWS[k] == q; })[0] : null;
+    }
+    function mark() {
+      var on = current();
+      links.forEach(function (a) { var me = a.dataset.view == on; a.classList.toggle('active', me); me ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+      doc.body.classList.toggle('view-active', !!on);
+    }
+    function run(view) {
+      if (!rc.message_list || !bar) { location.href = './?_task=mail&_mbox=INBOX&_synapse_view=' + view; return; }
+      var f = byId('searchFilter'); if (f) f.value = 'ALL';
+      doc.querySelectorAll('.category-tab').forEach(function (x) { x.classList.toggle('active', x.dataset.filter == 'ALL'); });
+      bar.value = VIEWS[view];
+      bar.dispatchEvent(new Event('input'));
+      search();
+      if (window.innerWidth <= 680) { doc.body.classList.remove('mobile-nav-open'); scrim(false); }
+    }
+    links.forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); run(a.dataset.view); }); });
+    if (!rc.message_list) return;
+    rc.addEventListener('responseaftersearch', mark);
+    rc.addEventListener('listupdate', mark);
+    if (bar) bar.addEventListener('input', mark);
+    // a folder chosen while a view shows: back to that folder's own list, not the view's search
+    var tree = byId('mailboxlist');
+    if (tree) tree.addEventListener('click', function (e) {
+      if (current() && e.target.closest('a')) { bar.value = ''; bar.dispatchEvent(new Event('input')); rc.reset_qsearch(); mark(); }
+    }, true);
+    // opened from another page: after Roundcube's own first list, which would otherwise replace the view's results
+    var m = /[?&]_synapse_view=(unread|flagged)\b/.exec(openedWith);
+    if (m) {
+      history.replaceState(null, '', location.pathname + '?_task=mail&_mbox=INBOX');
+      var done = false, once = function () { if (!done) { done = true; setTimeout(function () { run(m[1]); }, 0); } };
+      rc.addEventListener('responseafterlist', once);
+    }
+  }
+
   function initMailList() {
     var list = rc.message_list;
 
@@ -3170,7 +3219,7 @@ var UI = (function () {
       initCompose();
       decorateFolders();
       if (rc.env.task == 'settings') { initSettings(); initSecurity(); initSendAs(); initAppearance(); }
-      if (rc.env.task == 'mail') { initPinPrompt(); initInboxes(); initLookWizard(); }
+      if (rc.env.task == 'mail') { initPinPrompt(); initInboxes(); initLookWizard(); initViews(); }
       initDetailPane();
       if (rc.env.task == 'addressbook') {
         decorateDirectory();

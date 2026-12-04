@@ -222,6 +222,11 @@ a.theme-choice.disabled { display: none; }
 :is(#mailboxlist, .rc-tree) li.unread > a .unreadcount { color: var(--green); }
 :is(#mailboxlist, .rc-tree) li.selected > a { color: var(--green); background: linear-gradient(90deg, color-mix(in srgb, var(--green) 12%, transparent), transparent); border-left-color: var(--green); }
 :is(#mailboxlist, .rc-tree) li.selected > a .unreadcount { color: var(--green); }
+/* views under the folders (CE-005): while one shows, the folder underneath is not the highlighted place */
+.view-nav { margin-top: 4px; }
+.view-nav .nav-divider { margin-top: 10px; }
+.view-active :is(#mailboxlist, .rc-tree) li.selected > a { color: inherit; background: none; border-left-color: transparent; }
+.view-active :is(#mailboxlist, .rc-tree) li.selected > a .unreadcount { color: inherit; }
 :is(#mailboxlist, .rc-tree) li.droptarget > a { background: color-mix(in srgb, var(--green) 14%, transparent); outline: 1px dashed var(--line-strong); }
 :is(#mailboxlist, .rc-tree) li.virtual > a { opacity: .6; }
 :is(#mailboxlist, .rc-tree) .treetoggle { position: absolute; z-index: 2; left: -6px; top: 11px; width: 12px; height: 12px; cursor: pointer; }

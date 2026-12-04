@@ -766,6 +766,24 @@ $check(strpos($appjs13, $pin13) !== false
     && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="searchingState" hidden') !== false,
     'search Stop: Roundcube\'s continue_search is still the code ui.js copies (a Roundcube upgrade that changes it fails here); an early Stop releases its busy lock; the list says Searching while slices continue');
 
+// CE-005: views under the folders (All unread, All flagged): searches of every folder and, in All inboxes, every inbox
+$side5 = (string) file_get_contents($skin13 . '/templates/includes/mail-sidebar.html');
+$ui5 = (string) file_get_contents($skin13 . '/ui.js');
+$lang5 = true;
+foreach (['en_US', 'fa_IR', 'ar_SA'] as $l5) {
+    $labels = [];
+    $messages = [];
+    include __DIR__ . '/../localization/' . $l5 . '.inc';
+    $lang5 = $lang5 && !empty($labels['view_unread']) && !empty($labels['view_flagged']) && !empty($labels['views_caps']);
+}
+$check(strpos($side5, 'id="viewNav"') !== false && strpos($side5, 'data-view="unread"') !== false && strpos($side5, 'data-view="flagged"') !== false
+    && strpos($side5, '_synapse_view=flagged') !== false
+    && strpos($ui5, "var VIEWS = { unread: 'is:unread in:all', flagged: 'is:flagged in:all' };") !== false
+    && strpos($ui5, "var openedWith = location.search;") !== false && strpos($ui5, "rc.addEventListener('responseafterlist', once);") !== false
+    && strpos($ui5, "bar.value = ''; bar.dispatchEvent(new Event('input')); rc.reset_qsearch(); mark();") !== false
+    && strpos((string) file_get_contents($skin13 . '/synapse.css'), '.view-active :is(#mailboxlist, .rc-tree) li.selected > a {') !== false && $lang5,
+    'views: All unread and All flagged under the folders run their search across all folders and inboxes, show as chips, and give way when a folder is chosen');
+
 // appearance preferences: the reading choice (double-click) passes the server check, unknown values do not
 $core_src = (string) file_get_contents(__DIR__ . '/../synapse_core.php');
 $ui_re = preg_match("/preg_match\('(\/\^\(\(motion[^']+)'/", $core_src, $mm) ? $mm[1] : null;
