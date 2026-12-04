@@ -94,7 +94,8 @@ expect_reject "symbolic link" 'symbolic link' release ln -s /etc/hosts "$R/app/p
 
 echo "== file lists"
 expect_reject "unlisted file" 'not in SYNAPSEMAIL-FILES.txt or the Roundcube list: plugins/extra/extra.php' release put app/plugins/extra/extra.php '<?php'
-expect_reject "listed Roundcube file missing" 'listed Roundcube file missing: program/js/app.js' release rm "$R/app/program/js/app.js"
+# a Roundcube file the self test does not read (it reads program/js/app.js since CE-013d, to pin continue_search)
+expect_reject "listed Roundcube file missing" 'listed Roundcube file missing: program/js/treelist.js' release rm "$R/app/program/js/treelist.js"
 expect_reject "Roundcube file changed" 'differs from the pinned list' release append app/program/lib/Roundcube/rcube.php '// changed'
 # a listed file the self test does not read (since CE-003 the self test reads plugins/synapse_preview, so removing that
 # plugin stopped the build at the self test, before the file lists)
