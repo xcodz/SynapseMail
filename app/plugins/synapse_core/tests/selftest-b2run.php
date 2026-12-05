@@ -554,6 +554,14 @@ if ($up) {
         && strpos($subs, "Restored 2026-12-07\n") !== false && strpos($subs, "Restored 2026-12-07.INBOX\n") !== false && !is_file("$home/mail/example.com/alice/maildirsize")
         && glob("$home/mail/example.com/alice/.Restored 2026-12-07.INBOX/tmp/*") === [],
         'restore (R1): messages land in the Maildir with their flags in the file names, the folders are subscribed, and Dovecot recounts the quota');
+    // the files it makes are owner-only whatever the umask: messages, folder markers and a new subscriptions file
+    $modes = [];
+    foreach (array_merge($inbox, ["$home/mail/example.com/alice/.Restored 2026-12-07.INBOX/maildirfolder", "$home/mail/example.com/alice/.Restored 2026-12-07/maildirfolder",
+        "$home/mail/example.com/alice/subscriptions"]) as $f) {
+        clearstatcache(true, $f);
+        $modes[] = is_file($f) ? fileperms($f) & 0777 : -1;
+    }
+    $check(array_unique($modes) === [0600], 'restore (R1): the messages, the folder markers and a new subscriptions file are owner-only (0600), as Dovecot makes them');
 
     // a file replaced in the bucket stops the restore before anything of it is written; another key cannot go on with a job
     $store->put_data('sm/2026-12-07/dave@example.net/000001.smb', 'replaced');

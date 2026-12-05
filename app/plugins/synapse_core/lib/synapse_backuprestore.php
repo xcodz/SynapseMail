@@ -830,12 +830,16 @@ class synapse_restoretarget_maildir
                 }
             }
             if ($d !== $this->root) {
-                @touch($d . '/maildirfolder');
+                // owner-only, as Dovecot makes them (the web server's umask may leave them readable by the group)
+                if (!is_file($d . '/maildirfolder') && @touch($d . '/maildirfolder')) {
+                    @chmod($d . '/maildirfolder', 0600);
+                }
                 $sub_file = $this->root . '/subscriptions';
                 $name = implode('.', array_slice($parts, 0, $i));
-                $subs = is_file($sub_file) ? file($sub_file, FILE_IGNORE_NEW_LINES) : [];
-                if (!in_array($name, $subs, true)) {
-                    @file_put_contents($sub_file, $name . "\n", FILE_APPEND | LOCK_EX);
+                $had = is_file($sub_file);
+                $subs = $had ? file($sub_file, FILE_IGNORE_NEW_LINES) : [];
+                if (!in_array($name, $subs, true) && @file_put_contents($sub_file, $name . "\n", FILE_APPEND | LOCK_EX) !== false && !$had) {
+                    @chmod($sub_file, 0600);
                 }
             }
             if ($dir === $this->root) {
