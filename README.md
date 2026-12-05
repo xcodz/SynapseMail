@@ -28,12 +28,16 @@ Built on Roundcube, SynapseMail brings multiple IMAP mailboxes into one inbox, w
 <a id="-try-the-live-demo-"></a>
 <a id="️-try-the-live-demo-"></a>
 
+<div align="center">
+
 | Demo | Sign in |
 |---|---|
 | [Webmail](https://sm-demo.synapsecyber.io) | User `demo`, password `demo`, 2FA `123456`, passcode `1234` |
 | [Admin panel (read-only)](https://sm-demo.synapsecyber.io/admin/synapsemail-demo) | User `admin`, password `demo`, 2FA `123456` |
 
 The demo uses sample data. It is disconnected from mail servers and sends no mail.
+
+</div>
 
 ## 👋 What is SynapseMail?
 
@@ -77,9 +81,13 @@ SynapseMail is a webmail client for hosting providers, businesses, and self-host
 
 <img src="docs/screenshots/lumen-signin.webp" alt="SynapseMail sign-in page in Lumen Blush, with the colour dots and the Appearance button" width="100%">
 
+<div align="center">
+
 | 📱 Inbox | 📱 Reading | 📱 Two-factor code |
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
+
+</div>
 
 ---
 
