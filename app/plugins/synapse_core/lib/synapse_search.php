@@ -111,7 +111,10 @@ class synapse_search
         if ($rcmail->task !== 'mail' || !$rcmail->user || !$rcmail->user->ID) {
             return;
         }
-        if ($rcmail->action === 'search' && !isset($_GET['_continue'])) {
+        // this runs at plugin start, before core's token and AJAX checks: only the page's own search request (an AJAX call
+        // with this session's request token) is recorded, never a link from another site (review M-R3)
+        $own = !empty($rcmail->output) && !empty($rcmail->output->ajax_call) && $rcmail->check_request(rcube_utils::INPUT_GET);
+        if ($rcmail->action === 'search' && !isset($_GET['_continue']) && $own) {
             $q = trim((string) rcube_utils::get_input_string('_q', rcube_utils::INPUT_GET, true));
             if ($q !== '' && mb_strlen($q) <= self::RECENT_LEN) {
                 $list = self::recent_add((array) $rcmail->config->get('synapse_recent_searches', []), $q);

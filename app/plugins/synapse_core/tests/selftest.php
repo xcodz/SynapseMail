@@ -772,6 +772,12 @@ $check(strpos($appjs13, $pin13) !== false
     && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="searchingState" hidden') !== false,
     'search Stop: Roundcube\'s continue_search is still the code ui.js copies (a Roundcube upgrade that changes it fails here); an early Stop releases its busy lock; the list says Searching while slices continue');
 
+// review M-R3: a search is kept as recent only when it is the page's own AJAX request with this session's token
+$search_m3 = (string) file_get_contents(__DIR__ . '/../lib/synapse_search.php');
+$check(strpos($search_m3, "\$own = !empty(\$rcmail->output) && !empty(\$rcmail->output->ajax_call) && \$rcmail->check_request(rcube_utils::INPUT_GET);") !== false
+    && strpos($search_m3, "if (\$rcmail->action === 'search' && !isset(\$_GET['_continue']) && \$own) {") !== false,
+    'M-R3: a search from a link of another site is not kept as a recent search (AJAX and request token checked first)');
+
 // review M-R2: core shows messages as HTML, so names and addresses in them are escaped, in the page and on the server
 $ui_m2 = (string) file_get_contents($skin13 . '/ui.js');
 $vip_m2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php');
