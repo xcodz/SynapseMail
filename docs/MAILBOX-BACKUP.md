@@ -36,7 +36,8 @@ In your Backblaze account:
    - **File name prefix:** the folder SynapseMail will use, for example `synapsemail/`. Recommended: the key then
      cannot touch anything else in the bucket.
    - **Do not use the master application key.** The key needs listFiles, readFiles, writeFiles and deleteFiles; it
-     does not need to create or change buckets.
+     does not need to create or change buckets. A Read and Write key made on Backblaze's web page also carries other
+     rights, such as changing bucket settings; SynapseMail uses only these four.
 3. Note the **keyID** and **applicationKey** (Backblaze shows the key once), the **bucket name** and the **Bucket ID**.
 
 ## 2️⃣ Connect
