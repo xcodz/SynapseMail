@@ -119,8 +119,8 @@ Admin panel (private address: https://your-domain/mail/admin/xxxx-xxxx-xxxx-xxxx
   it reset in Admin > Users, and Send As and inbox passwords must be entered again.
 
 Scheduled tasks (optional)
-  Everything works without them. With them, old rows are removed in the background and the update check runs
-  daily. Add a cron job (cPanel > Cron Jobs, Plesk > Scheduled Tasks, DirectAdmin > Cron Jobs), every 15 minutes
+  Everything works without them. With them, old rows are removed in the background, the update check runs
+  daily, and mailbox backups to Backblaze B2 run when they are on (Admin > Mailbox backup). Add a cron job (cPanel > Cron Jobs, Plesk > Scheduled Tasks, DirectAdmin > Cron Jobs), every 15 minutes
   or hourly:
     php /home/YOU/PATH-TO-SYNAPSEMAIL/plugins/synapse_core/bin/tasks.php
   Admin > Overview > Server capabilities shows when it last ran.
@@ -147,7 +147,9 @@ Installable app
   Over HTTPS, browsers offer to install SynapseMail as an app (Add to Home Screen, Install). A small worker
   (sw.js, next to index.php) keeps only the versioned skin files and an offline page; it never stores pages,
   mail, attachments or anything a user sends or receives. Each SynapseMail version starts a new cache and
-  deletes the old one.
+  deletes the old one. A new release replaces the worker by itself when the next page opens. To remove the app
+  from a browser, uninstall it there and clear this site's data in the browser's settings (that removes the
+  worker too).
 
 Sign-in protection
   Besides the core limit (3 failures per minute per known account), SynapseMail blocks sign-in for
