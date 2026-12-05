@@ -120,6 +120,47 @@ class synapse_backupengine
         self::db()->query('UPDATE ' . self::t() . " SET {$set} WHERE `id` = ?", ...array_merge(array_values($f), [(int) $id]));
     }
 
+    /**
+     * The backup set changed: disconnected, or a new recovery key (review W-R1). Nothing running, and nothing finished or
+     * failed for the current backup day, is trusted by the new set: those rows are stopped, so the next run does the
+     * day again (the place check in step() would also notice; this keeps the admin page from showing them as done).
+     */
+    public static function set_changed($why)
+    {
+        if (synapse_mailroutes::$test_db === null && synapse_mailbackup::$test_settings !== null) {
+            return; // self tests of the backup set alone have no database (the place check in step() still applies)
+        }
+        self::db()->query('UPDATE ' . self::t() . " SET `state` = 'stopped', `error` = ? WHERE `state` = 'running' OR (`state` IN ('good', 'failed') AND `day` = ?)",
+            (string) $why, self::day(synapse_mailbackup::config()));
+    }
+
+    /** The folder of an item's backups in a day: _app, the address, or its keyed hash (names mode "hashed") */
+    private static function folder_of(array $c, array $keys, array $it)
+    {
+        if ($it['kind'] === 'app') {
+            return '_app';
+        }
+
+        return $c['names'] === 'hashed' ? synapse_backupkey::hashed_name($keys['names'], $it['mb']['address']) : $it['mb']['address'];
+    }
+
+    /**
+     * Where an item's backup of a day is written (review W-R1): the bucket, the path, the folder and the recovery key.
+     * Progress or a finished row made for another place or key is not this day's backup here.
+     */
+    private static function place(array $c, array $keys, array $it)
+    {
+        return substr(hash('sha256', json_encode([(string) $c['bucket_id'], (string) $c['path'], self::folder_of($c, $keys, $it), (string) $keys['fingerprint']])), 0, 32);
+    }
+
+    /** Whether a run row was made for this place and key */
+    private static function same_place(array $run, array $c, array $keys, array $it)
+    {
+        $p = json_decode((string) $run['progress'], true);
+
+        return is_array($p) && ($p['where'] ?? null) === self::place($c, $keys, $it);
+    }
+
     private static function start_run($day, $mailbox_id)
     {
         $db = self::db();
@@ -189,7 +230,8 @@ class synapse_backupengine
             $error = '';
             foreach ($items as $it) {
                 $run = self::run_row($day, $it['id']);
-                if ($run && in_array($run['state'], ['good', 'failed'], true)) {
+                // done (or given up) for today, unless it was made for another bucket, path, folder name or key (W-R1)
+                if ($run && in_array($run['state'], ['good', 'failed'], true) && self::same_place($run, $c, $keys, $it)) {
                     continue;
                 }
                 if (!$it['runnable']) {
@@ -289,10 +331,22 @@ class synapse_backupengine
         if (!$run) {
             return ['state' => 'running', 'stop' => true, 'error' => 'The backup state could not be saved (database error).'];
         }
-        $p = (json_decode((string) $run['progress'], true) ?: []) + ['vol' => 1, 'vols' => [], 'fi' => 0, 'last' => null, 'uv' => null, 'folders' => null,
-            'stats' => [], 'messages' => 0, 'bytes' => 0, 'tries' => 0, 'restarts' => 0];
-        $folder = $it['kind'] === 'app' ? '_app' : ($c['names'] === 'hashed' ? synapse_backupkey::hashed_name($keys['names'], $it['mb']['address']) : $it['mb']['address']);
+        $fresh = ['vol' => 1, 'vols' => [], 'fi' => 0, 'last' => null, 'uv' => null, 'folders' => null, 'stats' => [], 'messages' => 0, 'bytes' => 0, 'tries' => 0,
+            'restarts' => 0, 'where' => null];
+        $p = (json_decode((string) $run['progress'], true) ?: []) + $fresh;
+        $folder = self::folder_of($c, $keys, $it);
         $base = $c['path'] . '/' . $day . '/' . $folder . '/';
+        // review W-R1: the volumes written so far must be in this bucket, path and folder and sealed to this key, or the
+        // manifest would list volumes no key opens; else this item's day starts again at volume 1
+        $where = self::place($c, $keys, $it);
+        if ($p['where'] !== $where) {
+            if ($p['where'] !== null || $p['vols'] || $run['state'] !== 'running') {
+                $p = ['restarts' => $p['restarts']] + $fresh;
+            }
+            $p['where'] = $where;
+            self::save_run($run['id'], ['state' => 'running', 'error' => '', 'finished_at' => 0, 'progress' => json_encode($p, JSON_UNESCAPED_SLASHES),
+                'volumes' => count($p['vols']), 'messages' => $p['messages'], 'bytes' => $p['bytes']]);
+        }
         $fail = static function ($text, $stop = false) use ($run, &$p, $it) {
             $p['tries']++;
             $state = $stop || $p['tries'] < self::TRIES ? 'running' : 'failed';
@@ -360,7 +414,7 @@ class synapse_backupengine
                     // the server renumbered this folder since the last run: start this mailbox's day again
                     $drop();
                     $work = ['vol' => 1, 'vols' => [], 'fi' => 0, 'last' => null, 'uv' => null, 'folders' => $src->folders(), 'stats' => [], 'messages' => 0, 'bytes' => 0,
-                        'tries' => $work['tries'], 'restarts' => $work['restarts'] + 1];
+                        'tries' => $work['tries'], 'restarts' => $work['restarts'] + 1, 'where' => $work['where']];
                     $p = $work;
                     self::save_run($run['id'], ['progress' => json_encode($p, JSON_UNESCAPED_SLASHES), 'volumes' => 0, 'messages' => 0, 'bytes' => 0]);
                     if ($work['restarts'] > 3) {

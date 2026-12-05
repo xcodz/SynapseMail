@@ -422,6 +422,58 @@ if ($up) {
     date_default_timezone_set($tz);
     $check($dst['ok'] && strpos($dst['text'], 'clock') === false, 'retention: the day after a DST change counts as one day, so the pass is not skipped');
 
+    // review W-R1: a day half done, then a new recovery key: that mailbox's day starts again at volume 1, so every volume
+    // and the manifest open with the new key; rows made with another key are done again, never kept as the day's backup
+    $wset = $store->get_data('sm/SYNAPSEMAIL-BACKUP.json');
+    $wsettings = synapse_mailbackup::$test_settings;
+    synapse_backupengine::$test_today = '2026-12-03';
+    synapse_backupengine::$test_target = 600000;
+    file_put_contents("$rdir/b2/ctl.json", json_encode(['faults' => ['b2_upload_file' => array_merge(array_fill(0, 4, 'ok'), array_fill(0, 6, 503))]]));
+    synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-03']);
+    file_put_contents("$rdir/b2/ctl.json", '{}');
+    $half = array_filter(synapse_backupengine::runs('2026-12-03'), static function ($r) { return $r['state'] === 'running' && (int) $r['volumes'] > 0; });
+    $nk = synapse_mailbackup::key_create();
+    synapse_mailbackup::key_confirm($nk['key']);
+    $nd = synapse_backupkey::derive(synapse_backupkey::from_text($nk['key']));
+    $stopped = array_filter(synapse_backupengine::runs('2026-12-03'), static function ($r) { return $r['state'] === 'stopped'; });
+    $full = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-03']);
+    $read_with = static function (array $d, $day, $folder) use ($store, $vread, $rdir) {
+        $base = "sm/$day/$folder/";
+        $m = synapse_backupvolume::manifest_read($store->get_data($base . 'manifest.smb', 16777216), $d['keypair'], $d['auth'], $base . 'manifest.smb');
+        $msgs = [];
+        foreach ($m['volumes'] as $vol) {
+            $store->get($base . $vol['name'], "$rdir/dl.smb");
+            $vread("$rdir/dl.smb", $d['keypair'], $base . $vol['name'], $got);
+            $msgs = array_merge($msgs, $got);
+            unlink("$rdir/dl.smb");
+        }
+
+        return $msgs;
+    };
+    $bob_new = $alice_new = [];
+    try {
+        $bob_new = $read_with($nd, '2026-12-03', 'bob@example.org');
+        $alice_new = $read_with($nd, '2026-12-03', 'alice@example.com');
+    } catch (Throwable $e) {
+        $bob_new = ['error' => $e->getMessage()];
+    }
+    $check($half && count($stopped) >= count($half) && $full['ok'] && $full['left'] === 0 && $sig($bob_new) === $want_imap && $sig($alice_new) === $want_alice,
+        'W-R1: a day half done when the recovery key is replaced is stopped, then starts again at volume 1: every volume and the manifest open with the new key');
+    // the old key again (as after restoring this install's app data): the rows made with the other key are done again
+    $store->put_data('sm/SYNAPSEMAIL-BACKUP.json', $wset);
+    synapse_mailbackup::$test_settings = $wsettings;
+    $redo = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-03']);
+    $alice_old = [];
+    try {
+        $alice_old = $read_with($ed, '2026-12-03', 'alice@example.com');
+    } catch (Throwable $e) {
+        $alice_old = ['error' => $e->getMessage()];
+    }
+    $check($redo['ok'] && $redo['done'] >= 3 && $sig($alice_old) === $want_alice,
+        'W-R1: a finished row made with another key, bucket, path or folder name does not count as the day\'s backup: the next run does the day again');
+    synapse_backupengine::$test_today = '2026-12-05';
+    synapse_backupengine::$test_target = null;
+
     // the lock, and another install taking over
     $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');
     flock($lockfp, LOCK_EX);

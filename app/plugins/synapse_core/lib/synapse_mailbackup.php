@@ -491,6 +491,10 @@ class synapse_mailbackup
             'pending_fingerprint' => '', 'pending_public' => '', 'confirmed' => time(), 'tested' => time(), 'found' => null]));
         self::seal_put('b2_auth', 'b2:auth', $d['auth']);
         self::seal_put('b2_names', 'b2:names', $d['names']);
+        if ($replaced !== '') {
+            require_once __DIR__ . '/synapse_backupengine.php';
+            synapse_backupengine::set_changed('The recovery key was replaced. This day is backed up again with the new key.');
+        }
 
         return ['ok' => true, 'error' => '', 'fingerprint' => $d['fingerprint'], 'replaced' => $replaced];
     }
@@ -593,6 +597,9 @@ class synapse_mailbackup
     /** Forgets the connection and the keys on this server; the bucket is not touched */
     public static function disconnect()
     {
+        // before the settings go: the backup day follows the schedule in them (review W-R1)
+        require_once __DIR__ . '/synapse_backupengine.php';
+        synapse_backupengine::set_changed('Mailbox backup was disconnected. This day is backed up again after a new connection.');
         foreach (['b2', 'b2_app_key', 'b2_auth', 'b2_names'] as $k) {
             self::put($k, '');
         }
