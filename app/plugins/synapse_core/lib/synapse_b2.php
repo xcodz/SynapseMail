@@ -44,6 +44,7 @@ class synapse_b2 implements synapse_store
     private $agent;
     private $session = null;
     private $upload = null;
+    private $server_time = null;
     /** @var callable seconds => void (tests replace it) */
     public $sleep;
     /** @var callable => float, the current unix time (tests replace it) */
@@ -318,6 +319,11 @@ class synapse_b2 implements synapse_store
         return $n;
     }
 
+    public function server_time()
+    {
+        return $this->server_time;
+    }
+
     public function versions($prefix, $max = 1000)
     {
         $j = $this->api('b2_list_file_versions', ['bucketId' => $this->cfg['bucket_id'], 'prefix' => (string) $prefix, 'maxFileCount' => max(1, min(10000, (int) $max))]);
@@ -440,6 +446,10 @@ class synapse_b2 implements synapse_store
             return [0, ['x-error' => [$msg]], null];
         }
         $h = array_change_key_case($r->getHeaders(), CASE_LOWER);
+        $date = isset($h['date'][0]) ? strtotime((string) $h['date'][0]) : false;
+        if ($date !== false && $date > 0) {
+            $this->server_time = $date;
+        }
 
         return [$r->getStatusCode(), $h, $to_sink ? null : json_decode((string) $r->getBody(), true)];
     }

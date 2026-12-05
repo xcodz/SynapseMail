@@ -353,6 +353,11 @@ if ($up) {
     synapse_mailbackup::save_options(['retention' => 2]);
     synapse_mailbackup::set_setting('b2_pruned', '');
     synapse_backupengine::$test_today = '2026-12-08';
+    // Backblaze's clock agrees with this server's (review d-R1)
+    $ctl = static function (array $c = []) use ($rdir) {
+        file_put_contents("$rdir/b2/ctl.json", json_encode($c + ['date' => '2026-12-08 12:00:00']));
+    };
+    $ctl();
     $pr = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
     $after = $bnames();
     $versions5 = array_filter(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files'], static function ($v, $k) { return strpos($k, 'sm/2026-12-05/') === 0; }, ARRAY_FILTER_USE_BOTH);
@@ -381,14 +386,31 @@ if ($up) {
     $tick = 1.0;
     $p1 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 3, $clock);
     $tick = 0.0;
-    file_put_contents("$rdir/b2/ctl.json", json_encode(['faults' => ['b2_delete_file_version' => ['locked']]]));
+    $ctl(['faults' => ['b2_delete_file_version' => ['locked']]]);
     $p2 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 600, $clock);
-    file_put_contents("$rdir/b2/ctl.json", '{}');
+    $ctl();
     $p3 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 600, $clock);
     $old11 = preg_grep('#^sm/2026-11-0[12]/#', $bnames());
     $check(!$p1['done'] && $p1['ok'] && !$p2['ok'] && strpos($p2['text'], 'Object Lock') !== false && $p3['done'] && $p3['ok']
         && array_values($old11) === ['sm/2026-11-02/p@example.com/000001.smb', 'sm/2026-11-02/p@example.com/manifest.smb', 'sm/2026-11-02/q@example.com/000001.smb', 'sm/2026-11-02/q@example.com/manifest.smb'],
         'retention: a pass stopped by time goes on in the next one; Object Lock stops it with what to change; of mailboxes with no newer copy, only the newest good one stays');
+
+    // review d-R1: a server clock far ahead deletes nothing; a folder dated in the future does not count as a newer copy
+    $before = $bnames();
+    synapse_mailbackup::set_setting('b2_pruned', '');
+    synapse_backupengine::$test_today = '2028-01-12';
+    $skew = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
+    $retsk = json_decode((string) synapse_mailbackup::setting('b2_retention'), true);
+    synapse_backupengine::$test_today = '2026-12-08';
+    $store->put_data('sm/2026-11-20/kim@example.com/000001.smb', 'x');
+    $store->put_data('sm/2026-11-20/kim@example.com/manifest.smb', 'x');
+    $store->put_data('sm/2027-06-01/kim@example.com/manifest.smb', 'planted with a clock far ahead');
+    $fut = synapse_backupretention::prune($store, synapse_mailbackup::config(), '2026-12-08', $vt + 600, $clock);
+    $now_names = $bnames();
+    $check(array_diff($before, $now_names) === [] && strpos($skew['text'], "old backups: This server's clock says 2028-01-12, but Backblaze says 2026-12-08") !== false
+        && !$retsk['ok'] && !$retsk['done'] && synapse_mailbackup::setting('b2_pruned') === '' && $fut['done']
+        && in_array('sm/2026-11-20/kim@example.com/manifest.smb', $now_names, true) && in_array('sm/2027-06-01/kim@example.com/manifest.smb', $now_names, true),
+        'd-R1: with this server\'s clock 400 days ahead of Backblaze, retention deletes nothing and says why; a folder dated in the future is left alone and does not make an older good copy deletable');
 
     // the lock, and another install taking over
     $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');

@@ -22,7 +22,9 @@ require_once __DIR__ . '/synapse_store.php';
  *     a folder with its manifest.smb, which the engine writes last;
  *   - a folder without a manifest (a backup that never finished) is deleted once its day is two days old, as nothing can
  *     restore it and no run continues it;
- *   - nothing else is ever touched: the backup set description, the README, and any name that is not a day folder.
+ *   - nothing else is ever touched: the backup set description, the README, and any name that is not a day folder;
+ *   - the pass runs only when this server's date agrees with Backblaze's within a day, and a folder dated after
+ *     Backblaze's date is ignored (review d-R1): a wrong clock can never make the real history look old.
  * The pass reads the bucket, not this server's database, so it works the same after a move to a new server. It is safe
  * to stop at any time: the next pass lists again and goes on.
  */
@@ -60,6 +62,21 @@ class synapse_backupretention
         } while ($cursor !== null);
         $days = array_values(array_unique($days));
         rsort($days, SORT_STRING);
+
+        // review d-R1: "today" comes from this server's clock. A clock far ahead would make a future day the newest copy
+        // of every mailbox and delete the real history, so the pass runs only when Backblaze's date agrees within a day.
+        $bt = $store->server_time();
+        if ($bt === null) {
+            return ['ok' => false, 'text' => 'Backblaze\'s date could not be read, so no old backup was deleted this time.'] + $out;
+        }
+        $bday = date('Y-m-d', $bt);
+        if (abs(strtotime($today) - strtotime($bday)) > 86400) {
+            return ['ok' => false, 'text' => 'This server\'s clock says ' . $today . ', but Backblaze says ' . $bday
+                . '. No old backup is deleted until this server\'s date and time zone are right.'] + $out;
+        }
+        // a folder dated after Backblaze's date (plus a day for time zones) is not a real copy: it is left alone
+        $limit = date('Y-m-d', $bt + 86400);
+        $days = array_values(array_filter($days, static function ($d) use ($limit) { return $d <= $limit; }));
         if (!$days || (min($days) > $cutoff && min($days) > $stale)) {
             return ['done' => true, 'text' => 'nothing is old enough to delete'] + $out;
         }

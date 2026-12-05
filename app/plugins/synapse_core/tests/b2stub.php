@@ -16,7 +16,8 @@
 // A small stand-in for the Backblaze B2 native API (v4) for the self test, run by PHP's built-in server:
 //   B2STUB_DIR=/tmp/x php -S 127.0.0.1:8899 plugins/synapse_core/tests/b2stub.php
 // State lives in B2STUB_DIR: files/ (stored bytes) and state.json. ctl.json (written by the test) sets the key's
-// restrictions and injects answers: {"faults": {"<call>": [429, 503, "expired", ...]}, "allowed": {...}, ...}.
+// restrictions and injects answers: {"faults": {"<call>": [429, 503, "expired", ...]}, "allowed": {...}, "date": "<the
+// Date header to send, Backblaze's clock>", ...}.
 if (PHP_SAPI !== 'cli-server') {
     http_response_code(404);
     exit;
@@ -42,9 +43,12 @@ $headers = array_change_key_case(getallheaders(), CASE_LOWER);
 $save = static function () use (&$state, $dir) {
     file_put_contents("$dir/state.json", json_encode($state));
 };
-$answer = static function ($status, $body, array $h = []) use ($save) {
+$answer = static function ($status, $body, array $h = []) use ($save, &$ctl) {
     $save();
     http_response_code($status);
+    if (!empty($ctl['date'])) {
+        header('Date: ' . gmdate('D, d M Y H:i:s', strtotime($ctl['date'])) . ' GMT'); // Backblaze's clock, as the test sets it
+    }
     foreach ($h as $k => $v) {
         header("$k: $v");
     }

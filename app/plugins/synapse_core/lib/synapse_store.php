@@ -48,6 +48,9 @@ interface synapse_store
      */
     public function versions($prefix, $max = 1000);
 
+    /** The store's own time (unix) from its last answer, or null when none was read yet: a check of this server's clock */
+    public function server_time();
+
     /**
      * Checks that the store can be used for backups under $path: sign-in, rights, listing, then a tiny probe file
      * that is written, read back and deleted.
