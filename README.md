@@ -4,13 +4,14 @@
 
 # SynapseMail
 
-### 🔐 Self-hosted webmail with two-factor sign-in, multi-mailbox access, and built-in administration. Built on Roundcube.
+### 🔐 Self-hosted webmail with two-factor sign-in, multi-mailbox access and search, encrypted mailbox backups, and built-in administration. Built on Roundcube.
 
 **SynapseMail is a self-hosted webmail platform for hosting providers, businesses, and self-hosters.** It brings
-multiple mailboxes into one interface and adds a modern message editor, two-factor authentication for webmail
-sign-ins, and an admin panel for managing security, encrypted backups, and signed updates. Roundcube powers the
-webmail engine. Runs on shared PHP hosting (cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you
-already have.
+multiple mailboxes into one interface, with one inbox list and one search across all of them, and adds a modern
+message editor, two-factor authentication for webmail sign-ins, and an admin panel for managing security, encrypted
+backups (including daily mailbox backups to Backblaze B2), and signed updates. Roundcube powers the webmail engine.
+Runs on shared PHP hosting (cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you already have,
+and installs as an app on phones and computers.
 
 ![Version](https://img.shields.io/badge/version-3.7.0-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
@@ -25,7 +26,7 @@ already have.
 ![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ed)
 ![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-[✨ New in 3.6](#new) · [🚀 Install](#install) · [🐳 Docker](#docker) · [🖥️ WHM](#whm) · [📸 Screenshots](#screenshots) · [🛡️ Security](#security) · [📤 Send As](#send-as) · [📱 Mobile](#mobile) · [🧭 Roadmap](#roadmap) · [❓ FAQ](#faq)
+[✨ New in 3.7](#new) · [🚀 Install](#install) · [🐳 Docker](#docker) · [🖥️ WHM](#whm) · [📸 Screenshots](#screenshots) · [🛡️ Security](#security) · [📤 Send As](#send-as) · [📱 Mobile](#mobile) · [🧭 Roadmap](#roadmap) · [❓ FAQ](#faq)
 
 <img src="docs/screenshots/inbox.webp" alt="SynapseMail secure webmail inbox: modern Roundcube interface with passcode reminder" width="100%">
 
@@ -547,6 +548,10 @@ step, together with the people who use it. 💪
 - 🔑 Separate, rotatable encryption keys for stored secrets, and updates that finish safely or undo themselves
 - 📤 Send As: other addresses with their own SMTP server, a setup wizard and a code check
 - 📥 All inboxes in one list: read those addresses in SynapseMail, without importing them
+- 🔍 One search across every inbox and folder, with views (All unread, All flagged, With attachments, VIP senders)
+  and saved searches
+- ☁️ Daily encrypted mailbox backups to Backblaze B2, with a recovery kit and restore on the same or a new server
+- 📲 Install it as an app on phones and computers, with new-mail notifications while it is open
 - ⬆️ Signed updates installed from the admin panel
 - 🎨 Two designs, Lumen and Cyber, with Appearance settings and a look chooser
 - Modern interface for desktop, tablet and phone, in English, Persian and Arabic
