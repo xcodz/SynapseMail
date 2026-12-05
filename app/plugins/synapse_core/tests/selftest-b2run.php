@@ -579,10 +579,10 @@ if ($up) {
         synapse_schema::migrate($xdb);
         if ($x === 'a') {
             $xdb->query("INSERT INTO users (user_id, username) VALUES (1, 'ann@example.com'), (2, 'bo')");
-            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'aaaaaaaaaaaaaaaa'), ('b2', '{\"mode\":\"writer\",\"path\":\"old\"}')");
+            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'aaaaaaaaaaaaaaaa'), ('b2', '{\"mode\":\"writer\",\"path\":\"old\"}'), ('cron_last', '111')");
         } else {
             $xdb->query("INSERT INTO users (user_id, username) VALUES (5, 'zed@example.com'), (6, 'bo')");
-            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'bbbbbbbbbbbbbbbb'), ('b2', '{\"mode\":\"reader\",\"path\":\"sm\"}'), ('b2_app_key', ?)",
+            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'bbbbbbbbbbbbbbbb'), ('b2', '{\"mode\":\"reader\",\"path\":\"sm\"}'), ('cron_last', '222'), ('b2_app_key', ?)",
                 synapse_secret::seal('APPKEY', 'b2:admin', $ringB));
             $xdb->query("INSERT INTO synapse_b2_servers (id, name, host, port, security, domains, private_ok, master_mode, master_user, master_password, created_at, tested_at)"
                 . " VALUES (3, 'B', 'mail.example.com', 993, 'ssl', '', 0, 'dovecot', 'm', ?, 0, 0)", synapse_secret::seal('MPW', 'b2:server:3', $ringB));
@@ -602,11 +602,23 @@ if ($up) {
     $bsrv = $bdb->query('SELECT master_password FROM synapse_b2_servers WHERE id = 3')->fetchColumn();
     $busers = $bdb->query('SELECT username FROM users ORDER BY user_id')->fetchAll(PDO::FETCH_COLUMN);
     $bdb = null;
-    $check($busers === ['ann@example.com', 'bo'] && $bset['install_id'] === 'bbbbbbbbbbbbbbbb' && strpos($bset['b2'], '"reader"') !== false
+    $check($busers === ['ann@example.com', 'bo'] && $bset['install_id'] === 'bbbbbbbbbbbbbbbb' && $bset['cron_last'] === '222' && strpos($bset['b2'], '"reader"') !== false
         && synapse_secret::open($bset['b2_app_key'], 'b2:admin', $ringA) === 'APPKEY' && synapse_secret::open($bsrv, 'b2:server:3', $ringA) === 'MPW'
         && (int) $bmb[0]['user_id'] === 2 && synapse_secret::open($bmb[0]['password'], 'b2:mbox:4', $ringA) === 'BOPW' && (int) $bmb[1]['user_id'] === 0
         && strpos((string) file_get_contents("$adir/b.php"), "'k7' =>") !== false && is_file($abefore),
         'app data restore: users and settings come back from the backup; this server keeps its install id, backup connection, mail servers and mailbox list, its secrets sealed again with the restored keys');
+
+    // part f: the cost hint uses the newest day whose backups all finished; the guide covers what the reviews asked for
+    $dbytes = synapse_backupengine::day_bytes();
+    $guide = (string) @file_get_contents(__DIR__ . '/../../../../docs/MAILBOX-BACKUP.md');
+    $page = (string) file_get_contents(__DIR__ . '/../admin/mailbackup.php');
+    $check($dbytes && $dbytes['bytes'] > 0 && $dbytes['day'] === '2026-12-08'
+        && strpos($guide, '## 🚚 Moving to a new server') !== false && strpos($guide, 'Object Lock') !== false && strpos($guide, 'total mailbox size × days kept') !== false
+        && strpos($guide, 'A change takes effect at the next run') !== false && strpos($guide, 'Restoring into another person\'s mailbox shows them that mail') !== false
+        && strpos($guide, 'up to 8 seconds added to one webmail refresh every 2') !== false && strpos($guide, "needs the\n  **SQLite** database") !== false
+        && strpos($guide, 'already finished that day is in the next day\'s backup') !== false && strpos($guide, 'bin/b2-restore.php') !== false && strpos($guide, "\u{2014}") === false
+        && strpos($page, 'function cost_hint(') !== false && strpos($page, 'A change takes effect at the next run.') !== false && strpos($page, 'shows them this mail') !== false,
+        'part f: the cost hint uses the newest finished day; the guide and the page cover the move to a new server, Object Lock, cost, retention, R4, SQLite, the in-day gap and restores into another mailbox');
 
     // b-R2: the real owner takes back a row another user made from their identity
     $edb->query("INSERT INTO users (user_id, username) VALUES (7, 'mallory'), (8, 'ceo@example.org')");

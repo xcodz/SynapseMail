@@ -40,8 +40,11 @@ class synapse_backuprestore
     private const DAY = '/^\d{4}-\d{2}-\d{2}$/';
     private const FOLDER = '/^(_app|[A-Za-z0-9@._+-]{1,191})$/';
 
-    /** settings rows of this server that an app data restore keeps (the B2 connection, its keys, this install's id) */
-    public const KEEP_SETTINGS = ['b2', 'install_id', 'b2_status', 'b2_rate', 'b2_pruned', 'b2_retention', self::JOB];
+    /**
+     * Settings rows of this server that an app data restore keeps: the B2 connection, its keys, this install's id, and
+     * when this server's own scheduled tasks last ran
+     */
+    public const KEEP_SETTINGS = ['b2', 'install_id', 'b2_status', 'b2_rate', 'b2_pruned', 'b2_retention', self::JOB, self::POS, 'cron_last'];
     public const KEEP_SEALED = ['b2_app_key' => 'b2:admin', 'b2_auth' => 'b2:auth', 'b2_names' => 'b2:names'];
 
     /** tests: the key ring of this server; stop like a killed request after this many written messages */

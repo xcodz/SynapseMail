@@ -37,6 +37,10 @@ require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailroutes.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backupengine.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backuprestore.php';
 
+const B2_GUIDE = 'https://github.com/xcodz/SynapseMail/blob/main/docs/MAILBOX-BACKUP.md';
+/** Backblaze B2 storage price used for the estimate (USD per TB per month, December 2026) */
+const B2_PRICE_TB = 6.95;
+
 const B2_SERVER_FIELDS = ['name', 'host', 'security', 'port', 'domains', 'private_ok', 'master_mode', 'master_user', 'test_mailbox'];
 
 function mailbackup_action($RC, $db, $admins, array &$A, $do)
@@ -396,7 +400,8 @@ function view_mailbackup(array $A)
             $out[] = section('How it works', '',
                 '<ul class="adm-facts"><li>Every day, each mailbox is packed and <b>encrypted on this server</b>, then uploaded to your Backblaze B2 bucket.</li>'
                 . '<li>The encryption uses a <b>recovery key</b> that only you keep, in a recovery kit file. This server keeps only its public half: it can write backups, never read them.</li>'
-                . '<li>With the kit and access to your Backblaze account you can restore, also on a <b>new server</b> if this one is lost.</li></ul>');
+                . '<li>With the kit and access to your Backblaze account you can restore, also on a <b>new server</b> if this one is lost.</li></ul>'
+                . '<p class="adm-hint"><a class="adm-link" href="' . h(B2_GUIDE) . '" target="_blank" rel="noopener">Mailbox backup guide</a>: the bucket and key to create, routes, the kit, moving to a new server.</p>');
             $out[] = connect_section($c, $A);
             break;
         case 'connected':
@@ -484,6 +489,7 @@ function runs_section(array $c, array $A)
         . '<dt>Last run</dt><dd>' . ($last ? h(short_time(gmdate('Y-m-d H:i:s', (int) $last['time']) . ' +0000')) . ' UTC, ' . h(['cron' => 'scheduled', 'admin' => 'Run now'][$last['who']] ?? $last['who']) . ': '
             . ($last['ok'] ? '' : badge('fail', 'Failed') . ' ') . h($last['text']) : 'never') . '</dd>'
         . '<dt>Old backups</dt><dd>' . retention_text() . '</dd>'
+        . (synapse_backupengine::app_files() === null ? '<dt>App data</dt><dd><span class="adm-dim">The daily app data copy needs the SQLite database. Back up your MySQL or PostgreSQL database with its own tools.</span></dd>' : '')
         . '<dt>Scheduled tasks</dt><dd>' . ($cron && time() - $cron < 7200 ? 'last ran ' . h(short_time(gmdate('Y-m-d H:i:s', $cron) . ' +0000')) . ' UTC'
             : badge('warn', 'Not running') . ' Add a cron job every 15 minutes: <code>php ' . h(INSTALL_PATH . 'plugins/synapse_core/bin/tasks.php') . '</code>. Until then, use Run now.') . '</dd></dl>';
     $table = '<div class="adm-table-wrap"><table class="adm-table adm-cards"><thead><tr><th scope="col">Backup</th><th scope="col">State</th><th scope="col" class="adm-num">Messages</th>'
@@ -583,7 +589,8 @@ function restore_form($day, $folder, $label)
         $title = 'Restore ' . $label . ' from ' . $day;
     }
 
-    return section($title, 'Each file is checked against the backup\'s manifest before anything is written. Keep this page open while it runs; if it closes, enter the key again to go on.',
+    return section($title, 'Each file is checked against the backup\'s manifest before anything is written. Keep this page open while it runs; if it closes, enter the key again to go on.'
+        . ($folder === '_app' ? '' : ' <b>Restoring into another person\'s mailbox shows them this mail.</b>'),
         '<form method="post" class="adm-form" id="b2Restore"><input type="hidden" name="csrf" value="' . h($GLOBALS['A']['csrf']) . '"><input type="hidden" name="do" value="b2_restore_start">'
         . $hidden . $fields . recovery_input(true, 'Recovery key') . code_input('Your authenticator code')
         . '<div class="adm-form-actions">' . button('Start', ['icon' => 'history', 'attrs' => ['data-busy' => 'Opening…']]) . '</div></form>'
@@ -671,7 +678,7 @@ function servers_section(array $servers, array $A)
         : empty_state('server', 'No mail server yet', 'Add the IMAP server of your mailboxes. Mailboxes whose files are on this server (cPanel) need none.');
     $open = !empty($A['b2_srv_form']) && !isset($_GET['srv']);
 
-    return section('Mail servers', 'Backups read each mailbox through the first route that fits: <b>R1</b> its files on this server (cPanel), <b>R2</b> a master login of its mail server, <b>R3</b> its password, <b>R4</b> while its user is signed in. TLS is always used and the certificate is checked.',
+    return section('Mail servers', 'Backups read each mailbox through the first route that fits: <b>R1</b> its files on this server (cPanel), <b>R2</b> a master login of its mail server, <b>R3</b> its password, <b>R4</b> while its user is signed in (up to 8 seconds added to one webmail refresh every 2 minutes). TLS is always used and the certificate is checked.',
         $table . '<details class="adm-more"' . ($open ? ' open' : '') . '><summary>Add a mail server</summary>' . server_form(($open ? $A['b2_srv_form'] : []) + ['security' => 'ssl', 'port' => '993', 'host' => default_imap_host()], 0) . '</details>');
 }
 
@@ -942,12 +949,33 @@ function options_section(array $c)
         form('b2_options', checkbox('enabled', 'Back up every day', $c['enabled'], 'Off: nothing is uploaded; the existing backups stay.')
             . '<div class="adm-grid2">'
             . input('Daily start (server time)', 'schedule', ['value' => $c['schedule'], 'type' => 'time', 'attrs' => ['required' => true]])
-            . input('Keep backups for (days)', 'retention', ['value' => (string) $c['retention'], 'type' => 'number', 'hint' => 'The newest good backup of each mailbox is always kept.', 'attrs' => ['required' => true, 'min' => 1, 'max' => 3650]])
+            . input('Keep backups for (days)', 'retention', ['value' => (string) $c['retention'], 'type' => 'number', 'hint' => 'The newest good backup of each mailbox is always kept. A change takes effect at the next run.', 'attrs' => ['required' => true, 'min' => 1, 'max' => 3650]])
             . select('Folder names in the bucket', 'names', ['address' => 'Mailbox address (easy to find)', 'hashed' => 'Keyed hash (the bucket does not show addresses)'], $c['names'],
                 'Backblaze and anyone with bucket access see folder names. The content is always encrypted.')
             . input('Request timeout (seconds)', 'timeout', ['value' => (string) $c['timeout'], 'type' => 'number', 'attrs' => ['required' => true, 'min' => 30, 'max' => 600]])
             . input('Time per cron run (minutes)', 'budget', ['value' => (string) $c['budget'], 'type' => 'number', 'hint' => 'How long one scheduled run may spend on backups. Lower it if your host stops long cron jobs.', 'attrs' => ['required' => true, 'min' => 1, 'max' => 14]])
-            . '</div>' . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Save', ['icon' => 'save']) . '</div>', 'adm-form'));
+            . '</div>' . cost_hint($c) . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Save', ['icon' => 'save']) . '</div>', 'adm-form'));
+}
+
+/** What the bucket will hold and roughly cost: each day is a full copy, so about one day's size times the days kept */
+function cost_hint(array $c)
+{
+    $d = synapse_backupengine::day_bytes();
+    $price = static function ($bytes) {
+        $usd = $bytes / 1e12 * B2_PRICE_TB;
+
+        return $usd < 0.01 ? 'less than $0.01' : 'roughly $' . number_format($usd, $usd < 10 ? 2 : 0);
+    };
+    if ($d === null) {
+        $text = 'Each day is a full copy, so the bucket holds about your total mailbox size times the days kept: 30 days of 10 GB of mail is 300 GB, about $2 a month.';
+    } else {
+        $total = $d['bytes'] * (int) $c['retention'];
+        $text = 'Each day is a full copy. Your mail on ' . $d['day'] . ' was ' . size($d['bytes']) . ', so ' . (int) $c['retention'] . ' days hold about ' . size($total)
+            . ', ' . $price($total) . ' a month.';
+    }
+
+    return '<p class="adm-hint">' . h($text) . ' At $' . B2_PRICE_TB . ' per TB per month (December 2026; downloads free up to three times what you store). '
+        . 'Check Backblaze\'s pricing page for current prices. <a class="adm-link" href="' . h(B2_GUIDE) . '" target="_blank" rel="noopener">Mailbox backup guide</a></p>';
 }
 
 function reader_section(array $c)

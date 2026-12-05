@@ -353,6 +353,8 @@ The admin panel lives at a **private address** (`/admin/<secret-key>`). People w
   are saved first
 - 📊 **Deliverability score**: MX, PTR, SPF, DKIM, DMARC, TLS and blacklist checks for your domains
 - 💾 **Encrypted backup and restore**
+- ☁️ **Encrypted mailbox backups to Backblaze B2**: every mailbox and the app data, every day, encrypted on your
+  server for a recovery key only you keep. Restore on the same or a new server. 📖 [Mailbox backup guide](docs/MAILBOX-BACKUP.md)
 - 📜 **Logs** for sign-ins and admin actions
 
 ---
@@ -400,7 +402,7 @@ HTTPS, backups and updates: [Docker guide](docker/README.md).
 
 | Needed | Details |
 |---|---|
-| 🐘 PHP | 8.1 or newer, with `pdo_sqlite`, `intl`, `mbstring`, `openssl`, `dom`, `xml`, `json`, `session`, `ctype` and `filter` (standard on cPanel); `sodium` and `zip` for updates from the admin panel, `fileinfo` and `gd` recommended |
+| 🐘 PHP | 8.1 or newer, with `pdo_sqlite`, `intl`, `mbstring`, `openssl`, `dom`, `xml`, `json`, `session`, `ctype` and `filter` (standard on cPanel); `sodium` and `zip` for updates from the admin panel (`sodium` also for mailbox backups), `fileinfo` and `gd` recommended |
 | 📮 Mail server | any IMAP + SMTP server |
 | 🗄️ Database | not needed: SynapseMail uses SQLite (one file) |
 | 🔒 HTTPS | strongly recommended (free with Let's Encrypt or AutoSSL) |

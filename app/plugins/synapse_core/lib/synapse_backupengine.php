@@ -575,6 +575,20 @@ class synapse_backupengine
         }
     }
 
+    /** Bytes of the newest day whose backups all finished as good (for the cost hint), or null before the first one */
+    public static function day_bytes()
+    {
+        $db = self::db();
+        $res = $db->query('SELECT `day`, SUM(`bytes`) AS b, SUM(CASE WHEN `state` = \'good\' THEN 0 ELSE 1 END) AS open FROM ' . self::t() . ' GROUP BY `day` ORDER BY `day` DESC');
+        while ($res && ($r = $db->fetch_assoc($res))) {
+            if ((int) $r['open'] === 0 && (int) $r['b'] > 0) {
+                return ['day' => $r['day'], 'bytes' => (int) $r['b']];
+            }
+        }
+
+        return null;
+    }
+
     /** For the admin page: the day's runs and the last run's result */
     public static function status($day = null)
     {
