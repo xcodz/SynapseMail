@@ -297,7 +297,7 @@ function mailbackup_action($RC, $db, $admins, array &$A, $do)
             break;
 
         case 'b2_included':
-            $ch = synapse_mailroutes::set_included(array_map('intval', (array) ($_POST['inc'] ?? [])));
+            $ch = synapse_mailroutes::set_included(array_map('intval', (array) ($_POST['inc'] ?? [])), array_map('intval', (array) ($_POST['shown'] ?? [])));
             audit('changed which mailboxes are backed up (' . $ch['on'] . ' included, ' . $ch['off'] . ' excluded)');
             flash('ok', $ch['on'] || $ch['off'] ? 'Saved: ' . $ch['on'] . ' more included, ' . $ch['off'] . ' excluded.' : 'Nothing changed.');
             break;
@@ -770,7 +770,7 @@ function mailbox_list(array $rows)
             . '<td class="adm-span" data-label="Route">' . route_badge($r['effective']) . ($r['effective'] === '' ? '<small class="adm-dim"> ' . h($r['why']) . '</small>' : '') . '</td>'
             . '<td data-label="Last test">' . $test . '</td>'
             . '<td class="adm-dim" data-label="Last backup">' . ($r['last_run'] ? h(short_time(gmdate('Y-m-d H:i:s', $r['last_run']) . ' +0000')) : 'not yet') . '</td>'
-            . '<td data-label="Back up"><input type="checkbox" form="b2Included" name="inc[]" value="' . $r['id'] . '" aria-label="Back up ' . h($r['address']) . '"' . ($r['included'] ? ' checked' : '') . '></td>'
+            . '<td data-label="Back up"><input type="hidden" form="b2Included" name="shown[]" value="' . $r['id'] . '"><input type="checkbox" form="b2Included" name="inc[]" value="' . $r['id'] . '" aria-label="Back up ' . h($r['address']) . '"' . ($r['included'] ? ' checked' : '') . '></td>'
             . '<td class="adm-actions"><div class="adm-acts">' . form('b2_mailbox_test', '<input type="hidden" name="id" value="' . $r['id'] . '">' . button('Test', ['tone' => 'ghost', 'size' => 'sm', 'icon' => 'plug', 'attrs' => ['data-busy' => 'Testing…']]), 'adm-inline')
             . '<a class="adm-btn ghost sm" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'mailboxes', 'mb' => $r['id']])) . '">' . icon('settings') . '<span>Manage</span></a></div></td></tr>';
     }

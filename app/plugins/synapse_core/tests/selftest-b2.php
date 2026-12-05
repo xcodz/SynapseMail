@@ -504,11 +504,18 @@ $check(synapse_mailroutes::server_for('x@example.org', $srv)['id'] === 1 && syna
     && synapse_mailroutes::mailboxes()[$byaddr['alice@example.com']['id']]['effective'] === 'R1' && synapse_mailroutes::mailboxes()[$byaddr['bob@example.org']['id']]['effective'] === 'R2',
     'routes: files on this server first, then a master login, then a stored password, then while signed in; a mailbox with none says what is missing');
 
-$inc = synapse_mailroutes::set_included([$byaddr['alice@example.com']['id'], $byaddr['carol@example.com']['id']]);
+// the page showed alice, bob and carol; a mailbox added after it loaded keeps its tick (review W-R5)
+$shown_ids = [$byaddr['alice@example.com']['id'], $byaddr['bob@example.org']['id'], $byaddr['carol@example.com']['id']];
+$late = (int) synapse_mailroutes::add_mailbox('late@example.net');
+$late_before = synapse_mailroutes::mailbox($late)['included'];
+$inc = synapse_mailroutes::set_included([$byaddr['alice@example.com']['id'], $byaddr['carol@example.com']['id']], $shown_ids);
+$check($late > 0 && $late_before === 1 && synapse_mailroutes::mailbox($late)['included'] === 1,
+    'W-R5: Save on the Mailboxes tab changes only the mailboxes the page showed; one added after the page loaded stays included');
+synapse_mailroutes::remove_mailbox($late);
 $check($inc === ['on' => 0, 'off' => 1] && synapse_mailroutes::mailbox($byaddr['bob@example.org']['id'])['included'] === 0
     && !synapse_mailroutes::remove_mailbox($byaddr['alice@example.com']['id']) && synapse_mailroutes::remove_mailbox($carol) && synapse_mailroutes::mailbox($carol) === null,
     'mailbox list: unticked mailboxes are excluded; only mailboxes added by hand can be removed');
-synapse_mailroutes::set_included(array_keys(synapse_mailroutes::mailboxes()));
+synapse_mailroutes::set_included(array_keys(synapse_mailroutes::mailboxes()), array_keys(synapse_mailroutes::mailboxes()));
 
 // against a local IMAP stand-in over TLS, with a test certificate
 $mrcnf = "$mrdir/ossl.cnf";

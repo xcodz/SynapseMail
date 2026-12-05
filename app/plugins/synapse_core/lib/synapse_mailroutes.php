@@ -712,11 +712,19 @@ class synapse_mailroutes
     }
 
     /** The included flag of every mailbox, from the list's checkboxes: ids not given are excluded */
-    public static function set_included(array $included_ids)
+    /**
+     * The ticks of the Mailboxes tab: only the mailboxes the page showed change, so one added after the page loaded (a
+     * user who signed in meanwhile) keeps its state (review W-R5)
+     */
+    public static function set_included(array $included_ids, array $shown_ids)
     {
         $on = array_flip(array_map('intval', $included_ids));
+        $shown = array_flip(array_map('intval', $shown_ids));
         $changed = ['on' => 0, 'off' => 0];
         foreach (self::rows('SELECT `id`, `included` FROM ' . self::t('synapse_b2_mailboxes')) as $r) {
+            if (!isset($shown[(int) $r['id']])) {
+                continue;
+            }
             $want = isset($on[(int) $r['id']]) ? 1 : 0;
             if ((int) $r['included'] !== $want && self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `included` = ? WHERE `id` = ?', $want, (int) $r['id']) > 0) {
                 $changed[$want ? 'on' : 'off']++;
