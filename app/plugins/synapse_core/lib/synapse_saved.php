@@ -106,6 +106,25 @@ class synapse_saved
     }
 
     /**
+     * The id of a search of this user and type whose name the database itself takes as this one, except $skip (review
+     * M-R6): MySQL compares names with utf8mb4_unicode_ci, so "Résumé" and "resume" are one name there; 0 when none
+     */
+    private static function taken($db, $user_id, $name, $skip = 0)
+    {
+        $res = $db->query('SELECT `search_id` FROM ' . self::table($db) . ' WHERE `user_id` = ? AND `type` = ? AND `name` = ? AND `search_id` <> ?',
+            (int) $user_id, self::TYPE, $name, (int) $skip);
+        $r = $res ? $db->fetch_assoc($res) : false;
+
+        return $r ? (int) $r['search_id'] : 0;
+    }
+
+    /** The last write failed on the unique name (MySQL, PostgreSQL or SQLite wording) */
+    private static function duplicate($db, $res)
+    {
+        return (bool) preg_match('/duplicate|unique constraint|\b(1062|23505)\b/i', (string) $db->is_error($res));
+    }
+
+    /**
      * Saves a search. Returns [id, ''] or [0, reason] with reason one of: name, query, exists, full, failed.
      * The same name again (any case) is refused, not overwritten: the user renames or deletes the old one first.
      */
@@ -125,31 +144,45 @@ class synapse_saved
             return [0, 'full'];
         }
         $db = self::db();
+        if (self::taken($db, $user_id, $name)) {
+            return [0, 'exists'];
+        }
         $res = $db->query('INSERT INTO ' . self::table($db) . ' (`user_id`, `type`, `name`, `data`) VALUES (?, ?, ?, ?)',
             (int) $user_id, self::TYPE, $name, serialize(['q' => $q, 'mbox' => self::clean_mbox($mbox)]));
         $id = $res && $db->affected_rows($res) ? (int) $db->insert_id('searches') : 0;
 
-        return $id ? [$id, ''] : [0, 'failed'];
+        return $id ? [$id, ''] : [0, !$res && self::duplicate($db, $res) ? 'exists' : 'failed'];
     }
 
-    /** Renames one of the user's saved searches. Returns '' or a reason: name, exists, missing */
+    /** Renames one of the user's saved searches. Returns '' or a reason: name, exists, missing, failed */
     public static function rename($user_id, $id, $name)
     {
         if (!($name = self::clean_name($name))) {
             return 'name';
         }
         $list = self::all($user_id);
-        if (!in_array((int) $id, array_column($list, 'id'), true)) {
+        $i = array_search((int) $id, array_column($list, 'id'), true);
+        if ($i === false) {
             return 'missing';
+        }
+        if ($list[$i]['name'] === $name) {
+            return ''; // unchanged (MySQL would count no changed row)
         }
         if (self::named($list, $name, (int) $id)) {
             return 'exists';
         }
         $db = self::db();
-        $db->query('UPDATE ' . self::table($db) . ' SET `name` = ? WHERE `user_id` = ? AND `type` = ? AND `search_id` = ?',
+        if (self::taken($db, $user_id, $name, (int) $id)) {
+            return 'exists';
+        }
+        // the answer follows what the database did (review M-R6): no changed row is no rename
+        $res = $db->query('UPDATE ' . self::table($db) . ' SET `name` = ? WHERE `user_id` = ? AND `type` = ? AND `search_id` = ?',
             $name, (int) $user_id, self::TYPE, (int) $id);
+        if ($res && $db->affected_rows($res) > 0) {
+            return '';
+        }
 
-        return '';
+        return !$res && self::duplicate($db, $res) ? 'exists' : 'failed';
     }
 
     /** Deletes one of the user's saved searches (only this type: never an address book search) */

@@ -888,6 +888,54 @@ $check($a7 > 0 && $b7 > 0 && $o7 > 0 && $dup7 === 'exists' && $e7 === 'name' && 
     && strpos($side6, 'id="savedNav"') !== false && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="sp_save"') !== false
     && strpos($ui7, "api('saved', data, rc.env.request_token)") !== false && strpos($ui7, "rc.command('list', s.mbox);") !== false,
     'saved searches: add, rename and delete only this user\'s own rows of their own type (address book searches untouched); names unique in any case; at most MAX; bad rows skipped');
+// review M-R6: the database's own name rule (MySQL: "Résumé" and "resume" are one name) answers "exists", not "failed";
+// a rename the database did not do is not reported as done. SQLite with an accent-blind unique index stands in for
+// MySQL's collation, behind a wrapper that answers like rcube_db (false and an error message, no exception).
+$f7m = sys_get_temp_dir() . '/smtest7m-' . bin2hex(random_bytes(4)) . '.db';
+$pdo7m = new PDO('sqlite:' . $f7m);
+$pdo7m->sqliteCreateCollation('ACCENTS', static function ($a, $b) {
+    $fold = static function ($s) { return strtolower(strtr($s, ['é' => 'e', 'É' => 'e', 'è' => 'e', 'ü' => 'u', 'Ü' => 'u'])); };
+
+    return strcmp($fold($a), $fold($b));
+});
+$pdo7m->exec((string) preg_replace('/^.*?(CREATE TABLE searches .*?;).*$/s', '$1', (string) file_get_contents(__DIR__ . '/../../../SQL/sqlite.initial.sql')));
+$pdo7m->exec('CREATE UNIQUE INDEX ix_m6 ON searches (user_id, type, name COLLATE ACCENTS)');
+$pdo7m->exec("CREATE TRIGGER tr_m6 BEFORE UPDATE ON searches WHEN NEW.name = 'Frozen' BEGIN SELECT RAISE(IGNORE); END");
+synapse_saved::$test_db = new class ($pdo7m) {
+    private $pdo;
+    private $last;
+    private $err = null;
+    public function __construct($pdo) { $this->pdo = $pdo; }
+    public function table_name($t, $q = false) { return $q ? '`' . $t . '`' : $t; }
+    public function query($sql, ...$args)
+    {
+        try {
+            $st = $this->pdo->prepare($sql);
+            $st->execute($args);
+            $this->err = null;
+
+            return $this->last = $st;
+        } catch (PDOException $e) {
+            $this->err = $e->getMessage();
+
+            return false;
+        }
+    }
+    public function is_error($res = null) { return $res === false ? $this->err : null; }
+    public function fetch_assoc($st) { return $st->fetch(PDO::FETCH_ASSOC); }
+    public function affected_rows($st = null) { return ($st ?: $this->last)->rowCount(); }
+    public function insert_id($t = null) { return $this->pdo->lastInsertId(); }
+};
+[$m6a] = synapse_saved::add(1, 'Résumé', 'subject:cv', 'INBOX');
+[, $m6dup] = synapse_saved::add(1, 'resume', 'subject:cv', 'INBOX');
+[$m6b] = synapse_saved::add(1, 'Other', 'subject:x', 'INBOX');
+$m6ren = [synapse_saved::rename(1, $m6b, 'RESUME'), synapse_saved::rename(1, $m6b, 'Frozen'), synapse_saved::rename(1, $m6a, 'Résumé'), synapse_saved::rename(1, $m6b, 'Plans')];
+$m6names = array_column(synapse_saved::all(1), 'name');
+synapse_saved::$test_db = null;
+$pdo7m = null;
+@unlink($f7m);
+$check($m6a > 0 && $m6b > 0 && $m6dup === 'exists' && $m6ren === ['exists', 'failed', '', ''] && $m6names === ['Plans', 'Résumé'],
+    'M-R6: a name the database itself takes as taken (MySQL\'s collation) answers "exists"; a rename the database did not do answers "failed"; renaming to the same name is fine');
 synapse_saved::$test_db = null;
 $pdo7 = null;
 @unlink($f7);
