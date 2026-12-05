@@ -1850,7 +1850,9 @@ var UI = (function () {
     bar.addEventListener('focus', compute);
     bar.addEventListener('click', function () { if (box.hidden) compute(); }); // already focused (Roundcube focuses the bar)
     bar.addEventListener('blur', function () { setTimeout(function () { if (doc.activeElement !== bar) close(); }, 120); });
-    bar.addEventListener('input', function () { renderChips(); compute(); });
+    // an input event the page fires itself (a view left through a folder link clears the bar) must not open the list:
+    // only typing does, while the bar has focus; nothing else would close it
+    bar.addEventListener('input', function () { renderChips(); if (doc.activeElement === bar) compute(); else close(); });
     bar.addEventListener('keydown', function (e) {
       var open = !box.hidden && opts.length;
       if (e.key == 'ArrowDown' || e.key == 'ArrowUp') {
