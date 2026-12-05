@@ -43,6 +43,46 @@ SynapseMail is a webmail client for hosting providers, businesses, and self-host
 
 ---
 
+<a id="screenshots"></a>
+
+## 📸 Screenshots
+
+| Lumen | Unified inbox |
+|:---:|:---:|
+| <img src="docs/screenshots/lumen-inbox.webp" alt="SynapseMail Lumen design: light glass inbox in the Blush style" width="100%"> | <img src="docs/screenshots/all-inboxes.webp" alt="SynapseMail unified inbox with messages labeled by receiving address" width="100%"> |
+
+**🎬 A quick tour:** sign in → 2FA code → passcode → inbox → RTL email → security settings
+
+<img src="docs/screenshots/demo-tour.gif" alt="SynapseMail demo: secure webmail sign-in with two-factor authentication, passcode lock, inbox and RTL email" width="100%">
+
+| 🔐 Sign in | 📱 On a phone |
+|:---:|:---:|
+| <img src="docs/screenshots/login-desktop.webp" alt="SynapseMail secure sign-in page for webmail" width="100%"> | <img src="docs/screenshots/login-mobile.webp" alt="SynapseMail mobile webmail sign-in on a phone" width="260"> |
+
+| 🧙 Web installer | 🛠️ Installer help for your hosting |
+|:---:|:---:|
+| <img src="docs/screenshots/installer-own.webp" alt="SynapseMail web installer: prove hosting ownership" width="100%"> | <img src="docs/screenshots/installer-env.webp" alt="SynapseMail installer: server check with nginx rules and fix steps" width="100%"> |
+
+| 🎨 Appearance in Soft Light | 🧑‍💼 Admin panel |
+|:---:|:---:|
+| <img src="docs/screenshots/appearance.webp" alt="SynapseMail Appearance settings: theme cards, animations and background effects in the Soft Light theme" width="100%"> | <img src="docs/screenshots/admin-overview.webp" alt="SynapseMail admin panel overview: mailboxes, 2FA use, blocked sign-ins, deliverability and system health" width="100%"> |
+
+**Lumen**
+
+| 🌙 Lumen Dusk: split view | ✍️ Writing in Lumen Lagoon |
+|:---:|:---:|
+| <img src="docs/screenshots/lumen-reader-dusk.webp" alt="SynapseMail Lumen Dusk: message list and reading pane side by side in dark glass" width="100%"> | <img src="docs/screenshots/lumen-compose-lagoon.webp" alt="SynapseMail Lumen Lagoon: writing a reply in the large compose window" width="100%"> |
+| 🧭 **Choose your look** | 🎨 **Settings › Appearance** |
+| <img src="docs/screenshots/lumen-chooser.webp" alt="SynapseMail look chooser: pick Lumen or Cyber and see it right away" width="100%"> | <img src="docs/screenshots/lumen-appearance.webp" alt="SynapseMail Appearance settings: design first, then the styles of that design" width="100%"> |
+
+<img src="docs/screenshots/lumen-signin.webp" alt="SynapseMail sign-in page in Lumen Blush, with the colour dots and the Appearance button" width="100%">
+
+| 📱 Inbox | 📱 Reading | 📱 Two-factor code |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
+
+---
+
 <a id="install"></a>
 <a id="-install-in-5-minutes"></a>
 
@@ -229,46 +269,6 @@ SynapseMail supports TOTP and an optional passcode for webmail sign-ins. Adminis
 
 **What comes next:** the **server edition** is planned to let administrators make SynapseMail the only webmail on a server
 and work toward protecting the other doors too. See the [roadmap](#roadmap).
-
----
-
-<a id="screenshots"></a>
-
-## 📸 Screenshots
-
-| Lumen | Unified inbox |
-|:---:|:---:|
-| <img src="docs/screenshots/lumen-inbox.webp" alt="SynapseMail Lumen design: light glass inbox in the Blush style" width="100%"> | <img src="docs/screenshots/all-inboxes.webp" alt="SynapseMail unified inbox with messages labeled by receiving address" width="100%"> |
-
-**🎬 A quick tour:** sign in → 2FA code → passcode → inbox → RTL email → security settings
-
-<img src="docs/screenshots/demo-tour.gif" alt="SynapseMail demo: secure webmail sign-in with two-factor authentication, passcode lock, inbox and RTL email" width="100%">
-
-| 🔐 Sign in | 📱 On a phone |
-|:---:|:---:|
-| <img src="docs/screenshots/login-desktop.webp" alt="SynapseMail secure sign-in page for webmail" width="100%"> | <img src="docs/screenshots/login-mobile.webp" alt="SynapseMail mobile webmail sign-in on a phone" width="260"> |
-
-| 🧙 Web installer | 🛠️ Installer help for your hosting |
-|:---:|:---:|
-| <img src="docs/screenshots/installer-own.webp" alt="SynapseMail web installer: prove hosting ownership" width="100%"> | <img src="docs/screenshots/installer-env.webp" alt="SynapseMail installer: server check with nginx rules and fix steps" width="100%"> |
-
-| 🎨 Appearance in Soft Light | 🧑‍💼 Admin panel |
-|:---:|:---:|
-| <img src="docs/screenshots/appearance.webp" alt="SynapseMail Appearance settings: theme cards, animations and background effects in the Soft Light theme" width="100%"> | <img src="docs/screenshots/admin-overview.webp" alt="SynapseMail admin panel overview: mailboxes, 2FA use, blocked sign-ins, deliverability and system health" width="100%"> |
-
-**Lumen**
-
-| 🌙 Lumen Dusk: split view | ✍️ Writing in Lumen Lagoon |
-|:---:|:---:|
-| <img src="docs/screenshots/lumen-reader-dusk.webp" alt="SynapseMail Lumen Dusk: message list and reading pane side by side in dark glass" width="100%"> | <img src="docs/screenshots/lumen-compose-lagoon.webp" alt="SynapseMail Lumen Lagoon: writing a reply in the large compose window" width="100%"> |
-| 🧭 **Choose your look** | 🎨 **Settings › Appearance** |
-| <img src="docs/screenshots/lumen-chooser.webp" alt="SynapseMail look chooser: pick Lumen or Cyber and see it right away" width="100%"> | <img src="docs/screenshots/lumen-appearance.webp" alt="SynapseMail Appearance settings: design first, then the styles of that design" width="100%"> |
-
-<img src="docs/screenshots/lumen-signin.webp" alt="SynapseMail sign-in page in Lumen Blush, with the colour dots and the Appearance button" width="100%">
-
-| 📱 Inbox | 📱 Reading | 📱 Two-factor code |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
 
 ---
 
