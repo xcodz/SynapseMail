@@ -1440,7 +1440,12 @@ $check(strpos($ph, '<rect') === false && strpos($ph, '#1a2117') === false, 'skin
 $tpl = (string) file_get_contents($skin . 'templates/contact.html') . file_get_contents($skin . 'templates/contactedit.html') . file_get_contents($skin . 'templates/contactprint.html');
 $check(substr_count($tpl, 'placeholder="/images/contact-person.svg"') === 3 && strpos($tpl, 'contactpic.svg') === false && preg_match('/\.contact-photo img \{[^}]*background: var\(--panel-2\)/', $css) === 1, 'skin: contact view, edit and print use the theme-aware placeholder');
 $check(strpos($css, 'body .ui-dialog .ui-dialog-content.iframe iframe { display: block; height: 100%; }') !== false, 'skin: framed dialogs (contact import) fill their box');
-$check(preg_match('/html\.iframe \.reader-body::after, html\.iframe \.settings-body::after \{ content: ""; display: block; height: \d+px; \}/', $css) === 1 && strpos($css, '.template-credit { display: none') === false, 'skin: framed pages leave room for the credit, which stays visible');
+$rail_tpl = (string) file_get_contents($skin . 'templates/includes/utility-rail.html');
+$check(preg_match('/html\.iframe \.reader-body::after, html\.iframe \.settings-body::after \{ content: ""; display: block; height: \d+px; \}/', $css) === 1
+    && strpos($css, 'html.iframe .template-credit') === false && strpos($css, ':root:not([data-look="lumen"]) .template-credit { display: none; }') !== false
+    && strpos($css, '@media (max-width: 680px) { .template-credit { display: none !important; } }') !== false
+    && strpos($rail_tpl, '<a class="rail-credit" href="https://synapsecyber.io" target="_blank" rel="noopener noreferrer"><roundcube:label name="synapse_core.poweredby" /> · v<roundcube:var name="env:synapse_version" /></a>') !== false,
+    'skin: the credit never floats over content: Cyber shows it upright in the right rail, Lumen in its margin (framed pages leave it room), phones in About (VERIFY-3.7, the owner\'s choice)');
 
 // Settings > Identities opens the standard identity on wide screens only (CE-034)
 $ui = (string) file_get_contents(__DIR__ . '/../../../skins/synapse/ui.js');
