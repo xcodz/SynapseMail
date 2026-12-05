@@ -69,6 +69,10 @@ $check(synapse_backupkey::from_text($b2kp['key'] ?? '') === $b2s && ($b2kp['buck
     && ($b2kp['path'] ?? '') === 'mail/backups' && strpos($b2kit, $b2d['fingerprint']) !== false && strpos($b2kit, "\u{2014}") === false
     && strpos(synapse_backupkey::readme(), "\u{2014}") === false && strpos($b2kit, 'prefix "mail/backups/"') !== false,
     'recovery kit: holds the key, the fingerprint, the bucket and the path, and reads back');
+$b2guide = (string) @file_get_contents(__DIR__ . '/../../../../docs/MAILBOX-BACKUP.md');
+$check(strpos($b2kit, 'master logins of your mail servers') !== false && strpos($b2kit, 'opens your mail server too') !== false
+    && ($b2guide === '' || strpos($b2guide, 'So the recovery key opens your mail server too') !== false),
+    'W-R9: the kit and the guide say the recovery key also opens the app data copy, with the mail server logins and the Backblaze key');
 $b2h = synapse_backupkey::hashed_name($b2d['names'], 'Alice@Example.com');
 $check(preg_match('/^m-[a-z2-7]{26}$/', $b2h) && $b2h === synapse_backupkey::hashed_name($b2d['names'], ' alice@example.com')
     && $b2h !== synapse_backupkey::hashed_name($b2o['names'], 'alice@example.com') && $b2h !== synapse_backupkey::hashed_name($b2d['names'], 'bob@example.com'),

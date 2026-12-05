@@ -61,7 +61,10 @@ restore. The application key is left out of the kit on purpose: a kit that gets 
 3. **Keep it** in a password manager, and a printed copy somewhere safe. Not on this server and not in the bucket.
 
 > ⚠️ **Without the recovery key nobody can restore these backups, not even SynapseCyber.** With the recovery key
-> **and** access to the bucket, someone can read all backed-up mail. Keep both safe, and keep them apart.
+> **and** access to the bucket, someone can read all backed-up mail **and the daily app data copy**. That copy holds
+> this server's stored secrets: the master logins of your mail servers, saved mailbox passwords and the Backblaze
+> application key. **So the recovery key opens your mail server too**, not only the backed-up mail. Keep the key and
+> the bucket access safe, and keep them apart.
 
 - **Check a recovery key** at any time on the Backups tab. It is checked and not stored.
 - **Replace the recovery key** if it may have leaked, or you lost the kit while the server still runs. New backups use

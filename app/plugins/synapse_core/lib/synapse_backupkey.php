@@ -242,7 +242,10 @@ class synapse_backupkey
             . $line('Application key', 'not in this kit. Keep it in your password manager, or create a new one.')
             . "\nWhat this key does\n"
             . "- Without it, nobody can restore these backups, not even SynapseCyber.\n"
-            . "- With it and access to the bucket, someone can read every backed-up message.\n"
+            . "- With it and access to the bucket, someone can read every backed-up message, and the daily app data copy.\n"
+            . "  That copy holds this server's stored passwords: master logins of your mail servers, saved mailbox\n"
+            . "  passwords and the Backblaze application key. So this key opens your mail server too: keep it like the\n"
+            . "  server's admin password.\n"
             . "- The fingerprint above is shown in Admin > Mailbox backup, so you can tell which kit belongs to which backups.\n\n"
             . "Restore on a new server\n"
             . "1. Install SynapseMail and open Admin > Mailbox backup.\n"
