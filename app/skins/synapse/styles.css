@@ -123,7 +123,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .search-command::after { content: ""; position: absolute; left: 0; top: 0; width: 24px; height: 2px; background: var(--green); }
 .search-command:focus-within { border-color: rgba(180, 204, 119, .58); background: rgba(35, 42, 33, .96); box-shadow: 0 0 0 3px rgba(180, 204, 119, .06); }
 .search-command > svg { color: var(--green); width: 18px; }
-.search-command input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font-weight: 500; }
+.search-command input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font-weight: 500; text-overflow: ellipsis; }
 .search-command input::placeholder { color: #777e74; }
 .search-command kbd { font: 500 10px IBM Plex Mono, monospace; border: 1px solid var(--line-strong); color: var(--muted); padding: 3px 7px; border-radius: 3px; }
 .search-filter { width: 30px; height: 30px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
