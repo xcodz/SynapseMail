@@ -51,6 +51,8 @@ class synapse_backupengine
     public static $test_clock = null;
     public static $test_app = null;
     public static $test_tmp = null;
+    /** tests: called before each mailbox after the first ('item') and before each manifest ('manifest'), with the item id */
+    public static $test_hook = null;
 
     private static function now()
     {
@@ -238,6 +240,7 @@ class synapse_backupengine
             $left = 0;
             $waiting = 0;
             $error = '';
+            $first = true;
             foreach ($items as $it) {
                 $run = self::run_row($day, $it['id']);
                 // done (or given up) for today, unless it was made for another bucket, path, folder name or key (W-R1)
@@ -252,6 +255,17 @@ class synapse_backupengine
                     $left++;
                     continue;
                 }
+                // review W-R3: another install may take over during a run; it is checked again before each mailbox
+                if (!$first) {
+                    self::$test_hook && (self::$test_hook)('item', $it['id']);
+                    $w = synapse_mailbackup::check_writer($store);
+                    if (!$w['ok']) {
+                        $error = $w['error'];
+                        $left++;
+                        continue;
+                    }
+                }
+                $first = false;
                 $r = self::step($store, $c, $keys, $day, $it, $deadline);
                 if ($r['state'] === 'good') {
                     $done++;
@@ -496,6 +510,12 @@ class synapse_backupengine
                 }, $p['folders']),
                 'volumes' => $p['vols'], 'messages' => $p['messages'], 'bytes' => $p['bytes'],
             ];
+            // review W-R3: no manifest when another install took over meanwhile (its volumes stay unfinished, retention removes them)
+            self::$test_hook && (self::$test_hook)('manifest', $it['id']);
+            $w = synapse_mailbackup::check_writer($store);
+            if (!$w['ok']) {
+                return $fail($w['error'], true);
+            }
             $store->put_data($base . 'manifest.smb', synapse_backupvolume::manifest_bytes($manifest, $keys['public'], $keys['auth'], $base . 'manifest.smb'));
             self::save_run($run['id'], ['state' => 'good', 'finished_at' => time(), 'error' => '', 'progress' => json_encode($p, JSON_UNESCAPED_SLASHES)]);
             if ($it['kind'] === 'mailbox') {

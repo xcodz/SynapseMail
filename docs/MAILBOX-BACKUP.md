@@ -195,6 +195,10 @@ You need only the **recovery kit** and your **Backblaze account**.
 
 If the old server is gone, skip step 1.
 
+> ⚠️ **A copy of an install is not a move.** Files and database copied to another server or folder are the same
+> install to the backups, so both would write the same backups. Disconnect mailbox backup on the copy (or on the old
+> one) before its scheduled tasks run. To move, use the steps above.
+
 ## 🔐 Security notes
 
 - **What others see:** Backblaze, and anyone with access to the bucket, see encrypted files, folder names (addresses,

@@ -493,6 +493,39 @@ if ($up) {
         'W-R2: an address with an apostrophe or a slash is backed up under its keyed hash, listed with its address, and its restore starts; no folder inside a day');
     synapse_mailroutes::remove_mailbox((int) $ob);
     array_map('unlink', glob("$home/mail/example.com/o'brien/cur/*"));
+
+    // review W-R3: another install takes over during a run: this one stops before the next mailbox, and before a
+    // manifest (the volumes of that mailbox stay unfinished); nothing more is written
+    $wset3 = $store->get_data('sm/SYNAPSEMAIL-BACKUP.json');
+    $wsettings3 = synapse_mailbackup::$test_settings;
+    $flip = static function () use ($store, $ed) {
+        $s = synapse_backupkey::set_read((string) $store->get_data('sm/SYNAPSEMAIL-BACKUP.json'));
+        $s['writer'] = ['install' => 'eeeeeeeeeeeeeeee', 'since' => '2026-12-02T00:00:00Z'];
+        unset($s['tag']);
+        $store->put_data('sm/SYNAPSEMAIL-BACKUP.json', synapse_backupkey::set_json($s, $ed['auth']));
+    };
+    $files_of = static function ($day) use ($rdir) {
+        return preg_grep('#^sm/' . $day . '/#', array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files']));
+    };
+    $flipped = false;
+    synapse_backupengine::$test_hook = static function ($ev) use (&$flipped, $flip) { if ($ev === 'item' && !$flipped) { $flip(); $flipped = true; } };
+    $tA = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-02']);
+    $modeA = synapse_mailbackup::mode();
+    $filesA = $files_of('2026-12-02');
+    $store->put_data('sm/SYNAPSEMAIL-BACKUP.json', $wset3);
+    synapse_mailbackup::$test_settings = $wsettings3;
+    $flipped = false;
+    synapse_backupengine::$test_hook = static function ($ev, $id) use (&$flipped, $flip) { if ($ev === 'manifest' && $id !== synapse_backupengine::APP_ID && !$flipped) { $flip(); $flipped = true; } };
+    $tB = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-11-30']);
+    $modeB = synapse_mailbackup::mode();
+    $filesB = $files_of('2026-11-30');
+    synapse_backupengine::$test_hook = null;
+    $store->put_data('sm/SYNAPSEMAIL-BACKUP.json', $wset3);
+    synapse_mailbackup::$test_settings = $wsettings3;
+    $check(!$tA['ok'] && strpos($tA['text'], 'took over') !== false && $modeA === 'reader' && $filesA === preg_grep('#/_app/#', $filesA) && $filesA
+        && !$tB['ok'] && strpos($tB['text'], 'took over') !== false && $modeB === 'reader' && preg_grep('#/_app/manifest\.smb$#', $filesB)
+        && count(preg_grep('#/manifest\.smb$#', $filesB)) === 1 && preg_grep('#/alice@example\.com/0+1\.smb$#', $filesB),
+        'W-R3: after another install takes over during a run, this one writes no further mailbox and no further manifest, and stops writing');
     synapse_backupengine::$test_today = '2026-12-05';
 
     // the lock, and another install taking over
