@@ -413,6 +413,15 @@ if ($up) {
         && in_array('sm/2026-11-20/kim@example.com/manifest.smb', $now_names, true) && in_array('sm/2027-06-01/kim@example.com/manifest.smb', $now_names, true),
         'd-R1: with this server\'s clock 400 days ahead of Backblaze, retention deletes nothing and says why; a folder dated in the future is left alone and does not make an older good copy deletable');
 
+    // the day after the autumn DST change is still one day after it (25 hours on the wall clock)
+    $tz = date_default_timezone_get();
+    date_default_timezone_set('Europe/Amsterdam');
+    $ctl(['date' => '2026-10-25 12:00:00']);
+    $dst = synapse_backupretention::prune($store, synapse_mailbackup::config(), '2026-10-26', $vt + 600, $clock);
+    $ctl();
+    date_default_timezone_set($tz);
+    $check($dst['ok'] && strpos($dst['text'], 'clock') === false, 'retention: the day after a DST change counts as one day, so the pass is not skipped');
+
     // the lock, and another install taking over
     $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');
     flock($lockfp, LOCK_EX);

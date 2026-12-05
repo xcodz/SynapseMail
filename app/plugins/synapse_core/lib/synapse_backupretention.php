@@ -70,7 +70,9 @@ class synapse_backupretention
             return ['ok' => false, 'text' => 'Backblaze\'s date could not be read, so no old backup was deleted this time.'] + $out;
         }
         $bday = date('Y-m-d', $bt);
-        if (abs(strtotime($today) - strtotime($bday)) > 86400) {
+        // whole calendar days, counted in UTC, so a DST change never makes two neighbouring days 25 hours apart
+        $utc = new DateTimeZone('UTC');
+        if ((new DateTimeImmutable($today, $utc))->diff(new DateTimeImmutable($bday, $utc))->days > 1) {
             return ['ok' => false, 'text' => 'This server\'s clock says ' . $today . ', but Backblaze says ' . $bday
                 . '. No old backup is deleted until this server\'s date and time zone are right.'] + $out;
         }
