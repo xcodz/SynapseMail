@@ -711,7 +711,6 @@ class synapse_mailroutes
             : 'Add the mail server of ' . substr(strrchr($mb['address'], '@'), 1) . ', or wait until the user signs in.'];
     }
 
-    /** The included flag of every mailbox, from the list's checkboxes: ids not given are excluded */
     /**
      * The ticks of the Mailboxes tab: only the mailboxes the page showed change, so one added after the page loaded (a
      * user who signed in meanwhile) keeps its state (review W-R5)

@@ -12,7 +12,7 @@ sign-ins, and an admin panel for managing security, encrypted backups, and signe
 webmail engine. Runs on shared PHP hosting (cPanel, Plesk, DirectAdmin) or Docker, with the IMAP/SMTP mail server you
 already have.
 
-![Version](https://img.shields.io/badge/version-3.6.2-7fb8cc)
+![Version](https://img.shields.io/badge/version-3.7.0-7fb8cc)
 ![PHP](https://img.shields.io/badge/PHP-8.1%2B-777bb4)
 ![Roundcube](https://img.shields.io/badge/Roundcube-1.7.7-37beff)
 ![2FA](https://img.shields.io/badge/2FA-TOTP-2ea44f)
@@ -45,6 +45,23 @@ Sample data only. No mail server is connected and nothing is sent.
 ---
 
 <a id="new"></a>
+
+## ✨ New in 3.7: one inbox, real search, and mailbox backups
+
+- **All inboxes in one list.** The mail of every inbox you added, in date order, with previews. Next and previous move
+  across inboxes, and a slow inbox never holds the list up.
+- **Search that finds it.** One search across every inbox and folder, a search panel in both designs, search words
+  such as `from:`, `after:`, `has:attachment` or `larger:5M`, chips you can remove, suggestions and recent searches.
+- **Views and saved searches** under the folders: All unread, All flagged, With attachments, VIP senders, and your own
+  saved searches. Mark VIP senders with the crown in an open message.
+- **Mailbox backup to Backblaze B2.** A daily, encrypted copy of every mailbox and of the app data, a recovery kit, and
+  restores into a new folder or the original ones. See [docs/MAILBOX-BACKUP.md](docs/MAILBOX-BACKUP.md).
+- **Install it as an app** on phones and computers, with an offline page, new-mail notifications while it is open, and
+  the unread count on the app icon.
+- **Easier to use:** AA text contrast in every style, keyboard and zoom fixes, lighter pages, a switch for automatic
+  contacts, and a small refresh spinner instead of a message on every refresh.
+
+3.7.0 also brings the fixes prepared for 3.6.2. The [changelog](CHANGELOG.md) has the full list and the known limits.
 
 ## 🔓 New in 3.6.1: SynapseMail is open source
 

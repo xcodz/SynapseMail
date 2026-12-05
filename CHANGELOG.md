@@ -1,6 +1,53 @@
 # SynapseMail changelog
 
-## 3.6.2
+## 3.7.0
+3.7.0 also brings the fixes prepared for 3.6.2, which was not published. They are listed here.
+
+- **All inboxes in one list.** With other inboxes added, the Inbox shows the mail of every inbox in one list, page by
+  page in date order.
+  - Mail of other inboxes shows its preview line, and Next and Previous move across inboxes.
+  - An inbox that does not answer in time is left out of that list and named; the list does not wait for it.
+  - Moving, deleting or archiving a message keeps the list in place.
+- **Search.**
+  - One search finds mail in every inbox: in INBOX, in its subfolders, or in all folders (at most 20 folders of each
+    other inbox; an inbox with more is named).
+  - A search panel in both designs: from, to, subject, words, message text, words to leave out, date, attachments,
+    unread, flagged, size and where to search. It writes the search bar, so the bar always shows the search.
+  - Search words such as `from:`, `after:`, `older_than:30d`, `is:starred`, `has:attachment`, `in:all`, `in:inboxes`,
+    `larger:5M`. A typing mistake is searched as plain text.
+  - A chip under the bar for each condition (removing one searches again), suggestions while you type, contacts after
+    `from:` and `to:`, and your recent searches.
+  - A search that may be slow says so, and Stop ends it.
+- **Views and saved searches** under the folders: All unread, All flagged, With attachments, VIP senders, and the
+  searches you keep with "Save this search".
+- **VIP senders:** mark a sender with the crown beside their name in an open message, or list addresses in Settings ›
+  Preferences › Mailbox.
+- **Automatic contacts** can be turned off in Settings › Preferences › Contacts. Your own addresses and people already
+  in your contacts are not added again.
+- **Mailbox backup to Backblaze B2** (Admin › Mailbox backup):
+  - a daily, encrypted copy of every mailbox and of the app data (SQLite installs), kept for the days you choose;
+  - a recovery key with a recovery kit: without it nobody can restore the backups, not even SynapseCyber;
+  - four ways to read the mail: the mail files of the same cPanel account, a Dovecot master login, a stored mailbox
+    password, or while the user is signed in;
+  - restore into a new "Restored <day>" folder or the original folders, a test restore, and the command line for large
+    restores;
+  - moving to a new server with the kit. The guide is `docs/MAILBOX-BACKUP.md`.
+- **Install SynapseMail as an app** on phones and computers (Add to Home Screen, Install app), with an offline page. Only
+  the app's own files are kept on the device, never mail.
+- **New mail while SynapseMail is open:** a notification if you allow it (Settings › Preferences › Mailbox), and the
+  unread count in the tab title and on the app icon.
+- **The Inbox refresh** shows a small spinner in a corner (on phones the refresh button turns) instead of a message each
+  time.
+- **Accessibility:** text contrast at WCAG AA in every style, keyboard order and focus in menus and panels, zoom allowed
+  on phones, and fields that phones do not zoom into.
+- **Lighter pages:** only the icons SynapseMail uses are shipped, and the skin script is minified in the package.
+- **The "Powered by SynapseCyber" credit** covers nothing any more: in Cyber it stands in the right rail; on phones it
+  is in About and on the sign-in page.
+- **Fixes found in the 3.7 review**, by area: names and addresses shown in messages, recent searches, size searches,
+  search time in All inboxes, backup consistency when the key, bucket or path changes during a day, backups of
+  addresses with unusual characters, taking over the backups from another install, restore jobs, the mailbox list,
+  temporary files, files written by a restore into the mail files, MySQL table settings and saved search names on
+  MySQL.
 - **Reliability fixes.**
   - Rotating the encryption keys in Admin › Security keeps trusted devices trusted and codes already sent for Send As
     valid. Pages that were open during a rotation can still read the re-encrypted values.
@@ -25,8 +72,18 @@
 - The software bill of materials is made from the release zip and gives a version for every component. The Docker
   image's component lists are published per architecture.
 - The map coordinates in the corner of every page are removed.
-- No database change. Updating from 3.6.x replaces files, and the first page that opens adds a key for trusted-device
-  hashes to `config/synapse.inc.php`.
+- **Known limits for admins.**
+  - VIP senders are found with the mail server's FROM search, which matches part of an address: ann@example.com also
+    matches joann@example.com.
+  - A search in other inboxes covers their first 20 folders and names an inbox with more.
+  - The app data copy needs the SQLite database. With MySQL or PostgreSQL, back up the database with its own tools.
+  - A mailbox that only its user's sign-in can read is backed up only while that user is signed in.
+  - Without the recovery key, the backups cannot be restored. Keep the kit safe.
+  - Object Lock on the bucket: keep it off, or its period no longer than your retention, or Backblaze refuses the
+    deletions of old backups.
+- **Updating.** In Admin › Updates or with the zip. The first page that opens after the update runs two database
+  updates (the VIP senders table, and the mailbox backup tables) and, coming from an earlier version, adds a key for
+  trusted-device hashes to `config/synapse.inc.php`.
 
 ## 3.6.1
 - **SynapseMail is now open source.** From this release, SynapseMail's own code is licensed under the GNU General
