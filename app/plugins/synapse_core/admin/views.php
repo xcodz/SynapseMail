@@ -28,7 +28,7 @@ use synapse_platform;
 
 const NAV = [
     'Monitor' => ['overview' => ['Overview', 'layout-dashboard'], 'deliverability' => ['Deliverability', 'mail-check'], 'logs' => ['Logs', 'scroll-text']],
-    'Manage' => ['users' => ['Users', 'users'], 'security' => ['Security', 'shield-check'], 'backup' => ['Backup', 'archive'], 'updates' => ['Updates', 'download']],
+    'Manage' => ['users' => ['Users', 'users'], 'security' => ['Security', 'shield-check'], 'backup' => ['Backup', 'archive'], 'mailbackup' => ['Mailbox backup', 'cloud-upload'], 'updates' => ['Updates', 'download']],
     'Account' => ['account' => ['Admin account', 'user-cog']],
 ];
 

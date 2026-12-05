@@ -38,7 +38,7 @@ use synapse_update;
 
 const IDLE = 900;
 const ABSOLUTE = 8 * 3600;
-const VIEWS = ['overview' => 'Overview', 'users' => 'Users', 'security' => 'Security', 'deliverability' => 'Deliverability', 'backup' => 'Backup', 'updates' => 'Updates', 'logs' => 'Logs', 'account' => 'Admin account'];
+const VIEWS = ['overview' => 'Overview', 'users' => 'Users', 'security' => 'Security', 'deliverability' => 'Deliverability', 'backup' => 'Backup', 'mailbackup' => 'Mailbox backup', 'updates' => 'Updates', 'logs' => 'Logs', 'account' => 'Admin account'];
 const LOGS = ['synapse_security' => 'Security events', 'errors' => 'Errors', 'password' => 'Password changes', 'userlogins' => 'Sign-ins'];
 
 define('INSTALL_PATH', realpath(__DIR__ . '/../../..') . '/');
@@ -54,6 +54,7 @@ require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backup.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_update.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_platform.php';
 require_once __DIR__ . '/views.php';
+require_once __DIR__ . '/mailbackup.php';
 
 // stand-ins for a missing admin, so a wrong name or password costs the same as a wrong code (random, unusable values)
 const ADMIN_DUMMY_TOTP = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -145,6 +146,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (demo() && $do !== 'logout') {
         flash('warn', 'Not available in the demo: the admin panel is read-only here.');
         back();
+    }
+
+    if (strncmp($do, 'b2_', 3) === 0) {
+        mailbackup_action($RC, $db, $admins, $A, $do); // Admin > Mailbox backup (CE-015)
     }
 
     switch ($do) {
@@ -479,6 +484,7 @@ $subtitles = [
     'security' => 'Admin address, 2FA policy, login page and sign-in protection',
     'deliverability' => 'DNS and reputation checks for your mail domains (read-only)',
     'backup' => 'Encrypted backup and restore of the app data',
+    'mailbackup' => 'Encrypted mailbox backups to Backblaze B2, and restores',
     'updates' => 'Install signed SynapseMail releases from the update server or a zip',
     'logs' => 'Security events, errors, password changes and sign-ins',
     'account' => 'Your administrator account',
@@ -488,6 +494,7 @@ switch ($view) {
     case 'security': $content = view_security($RC, $db); break;
     case 'deliverability': $content = view_deliverability($RC, $db); break;
     case 'backup': $content = view_backup($A); unset($A['backup_key']); break;
+    case 'mailbackup': $content = view_mailbackup($A); unset($A['b2_kit'], $A['b2_form']); break; // the new key is shown once
     case 'updates': $content = view_updates($RC, $A); break;
     case 'logs': $content = view_logs($RC); break;
     case 'account': $content = view_account($db, $admins, $A); break;

@@ -23,6 +23,8 @@
  *   synapse_sendas.password                sendas:<user id>
  *   synapse_inbox.password                 inbox:<user id>
  *   synapse_admins.totp_secret             admin:<admin id>
+ *   synapse_settings b2_app_key            b2:admin   (mailbox backups: the B2 application key)
+ *   synapse_settings b2_auth, b2_names     b2:auth, b2:names   (keys made from the backup recovery key)
  */
 class synapse_keys
 {
@@ -210,6 +212,24 @@ class synapse_keys
                 $p['synapse_otp']['secret'] = $new;
 
                 return $db->query("UPDATE {$t} SET `preferences` = ? WHERE `user_id` = ? AND `preferences` = ?", serialize($p), $id, $cur['raw']);
+            },
+        ];
+        // mailbox backups (CE-015): the B2 application key and the keys made from the recovery key
+        $t = $db->table_name('synapse_settings', true);
+        $sealed = ['b2_app_key' => 'b2:admin', 'b2_auth' => 'b2:auth', 'b2_names' => 'b2:names'];
+        $L[] = [
+            'ids' => static function () use ($rows, $t, $sealed) {
+                $keys = array_keys($sealed);
+
+                return array_column($rows("SELECT `k` FROM {$t} WHERE `v` <> '' AND `k` IN (" . implode(', ', array_fill(0, count($keys), '?')) . ')', ...$keys), 'k');
+            },
+            'read' => static function ($id) use ($one, $t, $sealed) {
+                $r = isset($sealed[$id]) ? $one("SELECT `v` FROM {$t} WHERE `k` = ?", $id) : null;
+
+                return $r && $r['v'] !== '' ? ['raw' => $r['v'], 'secret' => $r['v'], 'owner' => $sealed[$id]] : null;
+            },
+            'write' => static function ($id, array $cur, $new) use ($db, $t) {
+                return $db->query("UPDATE {$t} SET `v` = ? WHERE `k` = ? AND `v` = ?", $new, $id, $cur['raw']);
             },
         ];
 

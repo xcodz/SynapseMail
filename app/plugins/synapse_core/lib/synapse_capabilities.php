@@ -29,9 +29,10 @@ class synapse_capabilities
         'sieve' => ['managesieve'],
         'carddav' => ['carddav'],
         'scheduled_tasks' => ['cron'],
+        'mailbox_backups' => ['sodium'],
     ];
     public const LABELS = [
-        'php' => 'PHP 8.1 or newer', 'sqlite' => 'SQLite 3.27 or newer', 'sodium' => 'Signature checks (sodium)', 'zip' => 'Zip files (zip)',
+        'php' => 'PHP 8.1 or newer', 'sqlite' => 'SQLite 3.27 or newer', 'sodium' => 'Signatures and encryption (sodium)', 'zip' => 'Zip files (zip)',
         'intl' => 'International text (intl)', 'openssl' => 'Encryption (openssl)', 'gd' => 'Image thumbnails (gd)', 'fileinfo' => 'File types (fileinfo)',
         'docker' => 'Running in Docker', 'managesieve' => 'Server-side mail rules (ManageSieve, port 4190)',
         'carddav' => 'cPanel address books (CardDAV, port 2080)', 'cron' => 'Scheduled tasks (cron)',

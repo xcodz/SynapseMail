@@ -2207,4 +2207,7 @@ $check(strpos($myf, '`user_id` int UNSIGNED NOT NULL') !== false && strpos($myf,
     && strpos($myf, 'integer NOT NULL REFERENCES') === false && strpos($myf, '`password` mediumtext NOT NULL') !== false,
     'tables: MySQL gets a real foreign key on the unsigned user id, and mediumtext');
 
+// CE-015 mailbox backups to B2: its own file (a local B2 stand-in runs for it)
+require __DIR__ . '/selftest-b2.php';
+
 exit($fail ? 1 : 0);

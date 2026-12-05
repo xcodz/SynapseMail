@@ -112,6 +112,50 @@
     });
   });
 
+  // recovery kit (CE-015): fill a form from a kit file read here (it is never uploaded); download or print the kit
+  all('[data-kit-fill]').forEach(function (inp) {
+    var note = inp.parentNode.querySelector('small'), first = note ? note.textContent : '';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0], form = inp.form;
+      if (!f || !form) return;
+      var say = function (t) { if (note) note.textContent = t; };
+      if (f.size > 65536) { say('This file is not a recovery kit.'); return; }
+      var r = new FileReader();
+      r.onload = function () {
+        var got = {}, map = { 'Recovery key': 'key', 'Bucket name': 'bucket_name', 'Bucket ID': 'bucket_id', 'Path': 'path' }, n = 0;
+        String(r.result || '').split(/\r?\n/).forEach(function (l) {
+          var m = /^(Recovery key|Bucket name|Bucket ID|Path):\s*(\S.*?)\s*$/.exec(l);
+          if (m && !(map[m[1]] in got)) got[map[m[1]]] = m[2];
+        });
+        all('[data-kit-target]', form).forEach(function (field) {
+          if (got[field.dataset.kitTarget]) { field.value = got[field.dataset.kitTarget]; n++; }
+        });
+        say(n ? 'Filled from the kit. ' + first : 'No recovery kit was found in this file.');
+      };
+      r.readAsText(f);
+    });
+  });
+  all('[data-download]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var src = document.getElementById(b.dataset.download);
+      if (!src) return;
+      var url = URL.createObjectURL(new Blob([src.textContent], { type: 'text/plain;charset=utf-8' })), a = document.createElement('a');
+      a.href = url;
+      a.download = b.dataset.filename || 'SynapseMail-Recovery-Kit.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
+  });
+  all('[data-print]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.body.classList.add('adm-print-kit');
+      window.addEventListener('afterprint', function done() { document.body.classList.remove('adm-print-kit'); window.removeEventListener('afterprint', done); });
+      window.print();
+    });
+  });
+
   // idle countdown (server signs out after the same time)
   var idle = document.querySelector('[data-idle]');
   if (idle) {
