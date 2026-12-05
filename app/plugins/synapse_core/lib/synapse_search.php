@@ -176,7 +176,8 @@ class synapse_search
     public static function scope()
     {
         $rcmail = rcmail::get_instance();
-        if ($rcmail->task !== 'mail' || $rcmail->action !== 'search' || !($s = self::scope_of((string) ($_GET['_q'] ?? '')))) {
+        $q = $_GET['_q'] ?? ''; // a string only (_q[]= would be an array)
+        if ($rcmail->task !== 'mail' || $rcmail->action !== 'search' || !($s = self::scope_of(is_string($q) ? $q : ''))) {
             return;
         }
         if ($s['q'] !== null) {

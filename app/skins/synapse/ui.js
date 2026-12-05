@@ -1214,8 +1214,12 @@ var UI = (function () {
     if (row.style) $.extend(tr.style, row.style);
     if (message.replied) flags.push('replied');
     if (message.forwarded) flags.push('forwarded');
-    var inbox = ((rc.env.synapse_inbox || {}).names || {})[message.mbox]; // All inboxes: mail of another address
-    if (inbox) badge = '<span class="channel-badge ib-badge" title="' + esc(t('ib_sent_to', { email: inbox })) + '">' + esc(inbox) + '</span>';
+    // All inboxes: mail of another address. A hit in one of its folders other than INBOX (a search) shows the address
+    // and the folder name, never the internal "@sm#<id>:<folder>" name (review M-R8)
+    var ibNames = (rc.env.synapse_inbox || {}).names || {}, ibm = /^@sm#(\d+):(.+)$/.exec(message.mbox || ''),
+      inbox = ibNames[message.mbox] || (ibm ? ibNames['@sm#' + ibm[1] + ':INBOX'] : ''),
+      ibFolder = ibm && ibm[2] != 'INBOX' ? ($('<div>' + (folder || '') + '</div>').text().replace(/^@sm#\d+:/, '') || ibm[2]) : '';
+    if (inbox) badge = '<span class="channel-badge ib-badge" title="' + esc(t('ib_sent_to', { email: inbox })) + '">' + esc(ibFolder ? inbox + ' · ' + ibFolder : inbox) + '</span>';
     else if (folder) badge = '<span class="channel-badge">' + folder + '</span>';
     else if (message.prio && message.prio < 3) badge = '<span class="channel-badge CYBER">' + esc(t('badge_urgent')) + '</span>';
     else if (message.replied) badge = '<span class="channel-badge">' + esc(t('badge_replied')) + '</span>';

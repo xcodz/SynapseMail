@@ -101,12 +101,19 @@ class synapse_vip
     {
         $want = [];
         $bad = [];
+        $over = 0;
         foreach ($lines as $line) {
             if (trim((string) $line) === '') {
                 continue;
             }
             $e = self::clean($line);
-            $e && count($want) < self::MAX ? $want[$e] = true : $bad[] = trim((string) $line);
+            if ($e === null) {
+                $bad[] = trim((string) $line);
+            } elseif (isset($want[$e]) || count($want) < self::MAX) {
+                $want[$e] = true;
+            } else {
+                $over++; // a valid address past MAX: the list is full, not "not valid" (review M-R8)
+            }
         }
         $now = self::emails($user_id);
         foreach (array_diff($now, array_keys($want)) as $e) {
@@ -116,7 +123,7 @@ class synapse_vip
             self::set($user_id, $e, true);
         }
 
-        return [self::emails($user_id), $bad];
+        return [self::emails($user_id), $bad, $over];
     }
 
     /**
@@ -168,11 +175,13 @@ class synapse_vip
             return $args;
         }
         $lines = preg_split('/[\r\n,;]+/', (string) rcube_utils::get_input_string('_synapse_vip', rcube_utils::INPUT_POST));
-        [, $bad] = self::replace($user->ID, $lines);
-        if ($bad) {
+        [, $bad, $over] = self::replace($user->ID, $lines);
+        if ($bad || $over) {
             $rcmail = rcmail::get_instance();
             // core shows the message as HTML: the refused text is escaped (review M-R2)
-            $rcmail->output->show_message($rcmail->gettext(['name' => 'synapse_core.vip_refused', 'vars' => ['list' => rcube::Q(implode(', ', array_slice($bad, 0, 5)))]]), 'warning');
+            $text = $bad ? $rcmail->gettext(['name' => 'synapse_core.vip_refused', 'vars' => ['list' => rcube::Q(implode(', ', array_slice($bad, 0, 5)))]]) : '';
+            $text .= $over ? ($text !== '' ? ' ' : '') . $rcmail->gettext(['name' => 'synapse_core.vip_full', 'vars' => ['max' => self::MAX]]) : '';
+            $rcmail->output->show_message($text, 'warning');
         }
 
         return $args;

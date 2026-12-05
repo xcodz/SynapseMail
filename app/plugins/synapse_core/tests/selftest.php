@@ -786,6 +786,16 @@ $check(strpos($search_m3, "\$own = !empty(\$rcmail->output) && !empty(\$rcmail->
     && strpos($search_m3, "if (\$rcmail->action === 'search' && !isset(\$_GET['_continue']) && \$own) {") !== false,
     'M-R3: a search from a link of another site is not kept as a recent search (AJAX and request token checked first)');
 
+// review M-R8: another inbox's folder other than INBOX shows its address and folder name in the row, never the internal
+// name; _q[]= is no PHP warning; a valid VIP address past the limit is "the list is full", not "not valid"
+$ui_m8 = (string) file_get_contents($skin13 . '/ui.js');
+$vip_m8 = (string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php');
+$check(strpos($ui_m8, "inbox = ibNames[message.mbox] || (ibm ? ibNames['@sm#' + ibm[1] + ':INBOX'] : '')") !== false
+    && strpos($ui_m8, "esc(ibFolder ? inbox + ' · ' + ibFolder : inbox)") !== false && strpos($ui_m8, ".replace(/^@sm#\\d+:/, '')") !== false
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_search.php'), "self::scope_of(is_string(\$q) ? \$q : '')") !== false
+    && strpos($vip_m8, "\$over++; // a valid address past MAX") !== false && strpos($vip_m8, "'synapse_core.vip_full', 'vars' => ['max' => self::MAX]") !== false,
+    'M-R8: a hit in another inbox\'s folder shows its address and folder name, not "@sm#..."; an array _q is ignored; a valid VIP address past the limit says the list is full');
+
 // review M-R2: core shows messages as HTML, so names and addresses in them are escaped, in the page and on the server
 $ui_m2 = (string) file_get_contents($skin13 . '/ui.js');
 $vip_m2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php');
