@@ -267,14 +267,15 @@ class synapse_backuprestore
         return synapse_backupengine::tmp_dir() . '/b2rst-' . preg_replace('/[^0-9a-f]/', '', (string) ($job['id'] ?? 'x')) . '-' . (int) $vi . '.smb';
     }
 
-    /** Deletes the job's kept volumes, and any left from a restore more than a day ago */
+    /** Deletes the job's kept volumes, and the backup and restore temp files older than a day */
     private static function drop_files(?array $job)
     {
-        foreach (glob(synapse_backupengine::tmp_dir() . '/b2rst-*') ?: [] as $f) {
-            if (($job && strpos(basename($f), 'b2rst-' . ($job['id'] ?? 'x') . '-') === 0) || @filemtime($f) < time() - 86400) {
+        if ($job) {
+            foreach (glob(synapse_backupengine::tmp_dir() . '/b2rst-' . preg_replace('/[^0-9a-f]/', '', (string) ($job['id'] ?? 'x')) . '-*') ?: [] as $f) {
                 @unlink($f);
             }
         }
+        synapse_backupengine::sweep_tmp(); // and what killed requests left, of every kind (review W-R7)
     }
 
     /** The keys made from the typed recovery key, or an error text */

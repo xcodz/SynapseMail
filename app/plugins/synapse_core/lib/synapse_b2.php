@@ -246,7 +246,11 @@ class synapse_b2 implements synapse_store
 
     public function get_data($name, $max = 1048576)
     {
-        $tmp = tempnam(sys_get_temp_dir(), 'smb2');
+        // the app's temp folder (review W-R8): the system one may be outside open_basedir
+        $tmp = tempnam(class_exists('synapse_backupengine', false) ? synapse_backupengine::tmp_dir() : sys_get_temp_dir(), 'smb2');
+        if ($tmp === false) {
+            throw new synapse_store_error('A temporary file cannot be made in temp/ (check that it is writable).', 0, 'tmp');
+        }
         try {
             $this->get($name, $tmp);
             if (filesize($tmp) > $max) {

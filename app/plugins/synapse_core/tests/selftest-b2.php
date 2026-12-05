@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli' || !isset($check)) {
 }
 
 require_once __DIR__ . '/../lib/synapse_mailbackup.php';
+require_once __DIR__ . '/../lib/synapse_backupengine.php';
 
 $check(synapse_capabilities::needed_by('sodium') === ['updates', 'mailbox backups'], 'capabilities: Overview lists mailbox backups as needing sodium');
 
@@ -96,6 +97,7 @@ $check(synapse_b2::encode_name('a b+c/ü~x') === 'a%20b%2Bc/%C3%BC~x', 'B2: name
 
 $b2dir = sys_get_temp_dir() . '/smb2-' . bin2hex(random_bytes(4));
 mkdir($b2dir);
+synapse_backupengine::$test_tmp = $b2dir; // the app's temp folder (no Roundcube here)
 $b2sock = stream_socket_server('tcp://127.0.0.1:0');
 $b2port = (int) substr(strrchr(stream_socket_get_name($b2sock, false), ':'), 1);
 fclose($b2sock);
@@ -408,6 +410,7 @@ $b2wipe();
 @rmdir("$b2dir/files");
 array_map('unlink', glob("$b2dir/*") ?: []);
 @rmdir($b2dir);
+synapse_backupengine::$test_tmp = null;
 
 /* ---------------- part b: mail servers, routes, the mailbox list ---------------- */
 

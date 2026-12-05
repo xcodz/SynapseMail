@@ -79,6 +79,25 @@ class synapse_backupengine
         return rtrim($dir !== '' ? $dir : INSTALL_PATH . 'temp', '/');
     }
 
+    /**
+     * Temp files a killed request can leave (review W-R7): kept restore volumes (b2rst-), the plain text of a big message
+     * being restored (b2msg-) and a backup volume being written (b2vol-). Those older than a day go; a run or restore
+     * busy now uses only newer ones.
+     */
+    public static function sweep_tmp($older_than = 86400)
+    {
+        $n = 0;
+        foreach (['b2rst-*', 'b2msg-*.tmp', 'b2vol-*.tmp'] as $pattern) {
+            foreach (glob(self::tmp_dir() . '/' . $pattern) ?: [] as $f) {
+                if (@filemtime($f) < time() - $older_than && @unlink($f)) {
+                    $n++;
+                }
+            }
+        }
+
+        return $n;
+    }
+
     /** The backup day the schedule points at: today after the daily start, else yesterday (server time) */
     public static function day(array $c, $now = null)
     {
@@ -223,6 +242,7 @@ class synapse_backupengine
             return ['ok' => true, 'busy' => true, 'text' => 'Another backup run is busy. It goes on by itself.', 'done' => 0, 'left' => 0];
         }
         try {
+            self::sweep_tmp();
             // Backblaze may still answer a little after the last step: no new retry starts past this point
             $store = synapse_mailbackup::store(null, null, ['deadline' => $deadline + 10]);
             $w = synapse_mailbackup::check_writer($store);

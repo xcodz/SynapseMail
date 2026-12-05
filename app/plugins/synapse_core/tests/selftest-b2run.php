@@ -493,6 +493,31 @@ if ($up) {
     $check($obst['ok'] && !$second['ok'] && strpos($second['error'], 'going on') !== false && ($kept['folder'] ?? '') === $obf,
         'W-R6: while a restore runs, starting another one is refused and the running job stays as it was');
     synapse_backuprestore::cancel();
+
+    // review W-R7: temp files a killed request left (every kind) go once they are a day old; newer ones stay
+    $tmpf = [];
+    foreach (['b2msg-aaaaaaaaaaaa.tmp', 'b2vol-bbbbbbbbbbbb.tmp', 'b2rst-cccc-0.smb', 'b2msg-dddddddddddd.tmp'] as $i => $n) {
+        file_put_contents($tmpf[$n] = "$rdir/tmp/$n", 'x');
+        touch($tmpf[$n], $i < 3 ? time() - 2 * 86400 : time());
+    }
+    $swept = synapse_backupengine::sweep_tmp();
+    $check($swept >= 3 && !is_file($tmpf['b2msg-aaaaaaaaaaaa.tmp']) && !is_file($tmpf['b2vol-bbbbbbbbbbbb.tmp']) && !is_file($tmpf['b2rst-cccc-0.smb'])
+        && is_file($tmpf['b2msg-dddddddddddd.tmp']), 'W-R7: backup and restore temp files older than a day are removed (b2msg, b2vol, b2rst); a newer one stays');
+    @unlink($tmpf['b2msg-dddddddddddd.tmp']);
+    // review W-R8: a download read into memory goes through the app's temp folder, not the system one (open_basedir)
+    $probe = new class(['key_id' => $bin['key_id'], 'app_key' => $bin['app_key'], 'bucket_id' => $bin['bucket_id'], 'bucket_name' => $bin['bucket_name']],
+        synapse_mailbackup::$test_http, synapse_mailbackup::$test_opt) extends synapse_b2 {
+        public $seen = '';
+        public function get($name, $sink)
+        {
+            $this->seen = (string) $sink;
+
+            return parent::get($name, $sink);
+        }
+    };
+    $pset = $probe->get_data('sm/SYNAPSEMAIL-BACKUP.json');
+    $check($pset !== null && realpath(dirname($probe->seen)) === realpath("$rdir/tmp") && !is_file($probe->seen),
+        'W-R8: a small download is read through a temporary file in the app\'s temp folder, which is removed after');
     $check($obrun['ok'] && $fn[0] === 'alice@example.com' && $fn[1] === $obf && strpos($fn[1], 'm-') === 0 && strpos($fn[2], 'm-') === 0 && !empty($oblist[$obf]['good'])
         && $obst['ok'] && !preg_grep('#/#', array_keys($oblist)),
         'W-R2: an address with an apostrophe or a slash is backed up under its keyed hash, listed with its address, and its restore starts; no folder inside a day');
