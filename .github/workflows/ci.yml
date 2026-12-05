@@ -48,7 +48,8 @@ jobs:
   packaging:
     name: Packaging and scripts
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # each of the about 50 test builds runs the self test (about 40 s on GitHub since the 3.7 backup tests): about 35 min
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
