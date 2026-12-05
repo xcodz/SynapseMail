@@ -147,6 +147,8 @@ The optional WHM plugin sends cPanel’s Webmail login pages (`2095`/`2096`, `we
 
 Follow the [WHM plugin installation instructions](whm-plugin/README.md#install-as-root-on-the-whm-server) once SynapseMail sign-in works. Review the [rollback controls](whm-plugin/README.md#commands) before enabling the server-wide redirect.
 
+<img src="docs/screenshots/whm-install.gif" alt="SynapseMail WHM plugin installer in the terminal: address question, progress with checks, summary" width="100%">
+
 **Scope:** cPanel and WHM retain their own logins. Current Webmail sessions and cPanel’s *Check Email* button can still reach cPanel Webmail. IMAP, POP3, and SMTP follow the mail server’s rules. See the [security model](#security-model).
 
 | WHM › Plugins › SynapseMail Webmail | Uninstall confirmation |
@@ -238,9 +240,6 @@ and work toward protecting the other doors too. See the [roadmap](#roadmap).
 |:---:|:---:|
 | <img src="docs/screenshots/lumen-inbox.webp" alt="SynapseMail Lumen design: light glass inbox in the Blush style" width="100%"> | <img src="docs/screenshots/all-inboxes.webp" alt="SynapseMail unified inbox with messages labeled by receiving address" width="100%"> |
 
-<details>
-<summary>More screenshots and animated tour</summary>
-
 **🎬 A quick tour:** sign in → 2FA code → passcode → inbox → RTL email → security settings
 
 <img src="docs/screenshots/demo-tour.gif" alt="SynapseMail demo: secure webmail sign-in with two-factor authentication, passcode lock, inbox and RTL email" width="100%">
@@ -257,7 +256,19 @@ and work toward protecting the other doors too. See the [roadmap](#roadmap).
 |:---:|:---:|
 | <img src="docs/screenshots/appearance.webp" alt="SynapseMail Appearance settings: theme cards, animations and background effects in the Soft Light theme" width="100%"> | <img src="docs/screenshots/admin-overview.webp" alt="SynapseMail admin panel overview: mailboxes, 2FA use, blocked sign-ins, deliverability and system health" width="100%"> |
 
-</details>
+**Lumen**
+
+| 🌙 Lumen Dusk: split view | ✍️ Writing in Lumen Lagoon |
+|:---:|:---:|
+| <img src="docs/screenshots/lumen-reader-dusk.webp" alt="SynapseMail Lumen Dusk: message list and reading pane side by side in dark glass" width="100%"> | <img src="docs/screenshots/lumen-compose-lagoon.webp" alt="SynapseMail Lumen Lagoon: writing a reply in the large compose window" width="100%"> |
+| 🧭 **Choose your look** | 🎨 **Settings › Appearance** |
+| <img src="docs/screenshots/lumen-chooser.webp" alt="SynapseMail look chooser: pick Lumen or Cyber and see it right away" width="100%"> | <img src="docs/screenshots/lumen-appearance.webp" alt="SynapseMail Appearance settings: design first, then the styles of that design" width="100%"> |
+
+<img src="docs/screenshots/lumen-signin.webp" alt="SynapseMail sign-in page in Lumen Blush, with the colour dots and the Appearance button" width="100%">
+
+| 📱 Inbox | 📱 Reading | 📱 Two-factor code |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
 
 ---
 
@@ -282,6 +293,10 @@ With **Send As** you write from **all of them in SynapseMail**. No more switchin
 - 🧱 **Clear help when something is wrong**: wrong password, App Password needed, a certificate for another name,
   or a hosting firewall that blocks outgoing mail. SynapseMail tells you what happened and **how to fix it**.
 - 🏠 **On your own server**: your addresses, passwords and settings stay with you, not with an outside service.
+
+| 📥 All your addresses in one inbox | 🔀 Or open one inbox at a time |
+|:---:|:---:|
+| <img src="docs/screenshots/all-inboxes.webp" alt="SynapseMail All inboxes: mail of every address in one list, labeled with the address it came to, read on its own server" width="100%"> | <img src="docs/screenshots/inbox-menu.webp" alt="SynapseMail mailbox menu: All inboxes, your own mailbox, or one of your Send As addresses" width="100%"> |
 
 Use a compatible SMTP server that allows the supported sign-in method. Some providers require an app password. 📖 [Send As setup and provider requirements](docs/SEND_AS.md)
 
@@ -488,7 +503,7 @@ SynapseMail is **free and open-source software**.
 The [changelog](CHANGELOG.md) covers each version, and [GitHub Releases](https://github.com/xcodz/SynapseMail/releases) lists the published packages.
 
 <details>
-<summary>Earlier release highlights and Lumen screenshots</summary>
+<summary>Earlier release highlights</summary>
 
 ## 🔓 New in 3.6.1: SynapseMail is open source
 
@@ -532,19 +547,7 @@ the features are those of 3.6.0. Earlier releases stay under the licence they we
 - 🐞 **Fixes:** plain-text mail no longer shows double line breaks, the mailbox menu is no longer cut off and long
   lists scroll, and light themes draw empty panes, contact pictures and the import dialog correctly.
 
-| 🌙 Lumen Dusk: split view | ✍️ Writing in Lumen Lagoon |
-|:---:|:---:|
-| <img src="docs/screenshots/lumen-reader-dusk.webp" alt="SynapseMail Lumen Dusk: message list and reading pane side by side in dark glass" width="100%"> | <img src="docs/screenshots/lumen-compose-lagoon.webp" alt="SynapseMail Lumen Lagoon: writing a reply in the large compose window" width="100%"> |
-| 🧭 **Choose your look** | 🎨 **Settings › Appearance** |
-| <img src="docs/screenshots/lumen-chooser.webp" alt="SynapseMail look chooser: pick Lumen or Cyber and see it right away" width="100%"> | <img src="docs/screenshots/lumen-appearance.webp" alt="SynapseMail Appearance settings: design first, then the styles of that design" width="100%"> |
-
-<img src="docs/screenshots/lumen-signin.webp" alt="SynapseMail sign-in page in Lumen Blush, with the colour dots and the Appearance button" width="100%">
-
-| 📱 Inbox | 📱 Reading | 📱 Two-factor code |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/lumen-mobile-inbox.webp" alt="SynapseMail Lumen on a phone: inbox with two-line rows" width="240"> | <img src="docs/screenshots/lumen-mobile-reader.webp" alt="SynapseMail Lumen on a phone: reading a message" width="240"> | <img src="docs/screenshots/lumen-mobile-2fa.webp" alt="SynapseMail Lumen on a phone: the authenticator code step above the keyboard" width="240"> |
-
-[See Cyber screenshots](#screenshots)
+[See the Lumen and Cyber screenshots](#screenshots)
 
 <a id="new-356"></a>
 ## 🛡️ 3.5.6 and 3.5.5: security updates
@@ -568,10 +571,6 @@ the features are those of 3.6.0. Earlier releases stay under the licence they we
 <a id="new-353"></a>
 
 ## ✨ New in 3.5.x: send **and read** from every address
-
-| 📥 All your addresses in one inbox | 🔀 Or open one inbox at a time |
-|:---:|:---:|
-| <img src="docs/screenshots/all-inboxes.webp" alt="SynapseMail All inboxes: mail of every address in one list, labeled with the address it came to, read on its own server" width="100%"> | <img src="docs/screenshots/inbox-menu.webp" alt="SynapseMail mailbox menu: All inboxes, your own mailbox, or one of your Send As addresses" width="100%"> |
 
 - 🐳 **Official Docker image** for **amd64 and arm64**: `ghcr.io/xcodz/synapsemail`. One command starts it
   ([🐳 Docker](#docker)), and all settings and data stay in one volume.
