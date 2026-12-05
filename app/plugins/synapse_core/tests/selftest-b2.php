@@ -586,22 +586,58 @@ if ($imapup) {
 
     // the user's own choice (R3 by the user)
     $mrdb->query('DELETE FROM synapse_b2_mailboxes WHERE id = ?', $dave);
-    $st0 = synapse_mailroutes::user_state('dave@example.net');
+    $st0 = synapse_mailroutes::user_state('dave@example.net', 5, 'dave@example.net');
     $o1 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'wrong', true);
     $o2 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'dave-pw', true);
-    $st1 = synapse_mailroutes::user_state('dave@example.net');
+    $st1 = synapse_mailroutes::user_state('dave@example.net', 5, 'dave@example.net');
     $dv = synapse_mailroutes::mailbox_by_address('dave@example.net');
     synapse_mailroutes::user_signed_in(5, 'dave@example.net', 'dave@example.net', 'dave-new-pw');
     $pwnew = synapse_mailroutes::mailbox_password(synapse_mailroutes::mailbox_by_address('dave@example.net'));
-    $stb = synapse_mailroutes::user_state('bob@example.org');
+    $stb = synapse_mailroutes::user_state('bob@example.org', 2, 'bob');
     synapse_mailbackup::$test_settings = ['b2' => json_encode(['mode' => 'writer', 'user_optin' => false])];
-    $stoff = synapse_mailroutes::user_state('eve@example.net');
+    $stoff = synapse_mailroutes::user_state('eve@example.net', 6, 'eve@example.net');
     $gone = synapse_mailroutes::optin_off_all();
     $check($st0 === ['offer' => true, 'on' => false, 'admin' => false] && !$o1['ok'] && $o2['ok'] && $st1['on'] && $dv['password_by'] === 'user' && $dv['user_id'] === 5
         && $pwnew === 'dave-new-pw' && !$stb['offer'] && !$stoff['offer'] && $gone === 1 && synapse_mailroutes::mailbox_by_address('dave@example.net')['password'] === '',
         'user choice: offered only when the admin allows it and no master login or files cover the mailbox; stored after a test sign-in, renewed at sign-in, deleted when the admin turns it off');
     $u0 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'dave-pw', false);
     $check($u0['ok'], 'user choice: turning it off always works');
+
+    // review b-R1: an address from a user's identity (which the user can edit) never acts on someone else's row
+    synapse_mailbackup::$test_settings = ['b2' => json_encode(['mode' => 'writer', 'user_optin' => true])];
+    $box = static function ($addr) { return synapse_mailroutes::mailbox_by_address($addr); };
+    $ceo = synapse_mailroutes::add_mailbox('ceo@example.net');
+    $grace = synapse_mailroutes::add_mailbox('grace@example.net', 'grace@example.net', 'user', 8);
+    $mrdb->query("UPDATE synapse_b2_mailboxes SET password = ?, password_by = 'user' WHERE id = ?", synapse_secret::seal('grace-pw', "b2:mbox:$grace", $mrring), $grace);
+    $mrdb->query("INSERT INTO users (user_id, username) VALUES (7, 'mallory')");
+    $mrdb->query("INSERT INTO identities (identity_id, user_id, email, standard) VALUES (7, 7, 'CEO@example.net', 1)");
+    synapse_mailroutes::user_signed_in(7, 'ceo@example.net', 'mallory', 'mallory-pw');
+    synapse_mailroutes::user_signed_in(7, 'grace@example.net', 'mallory', 'mallory-pw');
+    synapse_mailroutes::sync_users();
+    $off = synapse_mailroutes::user_optin(7, 'grace@example.net', 'mallory', 'mallory-pw', false);
+    $onm = synapse_mailroutes::user_optin(7, 'ceo@example.net', 'mallory', 'dave-pw', true);
+    $stm = synapse_mailroutes::user_state('grace@example.net', 7, 'mallory');
+    $check($box('ceo@example.net')['user_id'] === 0 && $box('ceo@example.net')['password'] === '' && $off['ok'] && $onm['ok']
+        && synapse_mailroutes::mailbox_password($box('grace@example.net')) === 'grace-pw' && $box('grace@example.net')['user_id'] === 8
+        && $stm === ['offer' => false, 'on' => false, 'admin' => false] && synapse_mailroutes::user_state('ceo@example.net', 7, 'mallory')['offer'] === false,
+        'b-R1: a user whose address comes from an identity cannot claim a hand-added mailbox, replace or delete another user\'s password, or opt in for it (at sign-in, in the list sync, in Settings)');
+    synapse_mailroutes::user_signed_in(7, 'mal@example.net', 'mallory', 'mallory-pw');
+    $mal = $box('mal@example.net');
+    $listed = synapse_mailroutes::mailboxes()[$mal['id'] ?? 0] ?? [];
+    $check($mal && $mal['user_id'] === 7 && $mal['login'] === 'mallory' && $mal['source'] === 'identity' && ($listed['source'] ?? '') === 'identity'
+        && synapse_mailroutes::user_address('mallory', 'Mal@Example.net') === ['mal@example.net', 'identity'] && synapse_mailroutes::user_address('Grace@Example.net', 'x@y.z') === ['grace@example.net', 'user'],
+        'b-R1: an identity address that nobody uses yet is listed with the real sign-in name as login and marked as coming from the identity');
+    synapse_mailroutes::user_signed_in(8, 'grace@example.net', 'grace@example.net', 'grace-new-pw');
+    $gnew = synapse_mailroutes::mailbox_password($box('grace@example.net'));
+    $goff = synapse_mailroutes::user_optin(8, 'grace@example.net', 'grace@example.net', '', false);
+    $frank = synapse_mailroutes::add_mailbox('frank@example.net', 'frank@example.net', 'admin');
+    synapse_mailroutes::user_signed_in(9, 'frank@example.net', 'Frank@Example.net', 'frank-pw');
+    $mrdb->query("INSERT INTO users (user_id, username) VALUES (10, 'heidi@example.net')");
+    $heidi = synapse_mailroutes::add_mailbox('heidi@example.net');
+    synapse_mailroutes::sync_users();
+    $check($gnew === 'grace-new-pw' && $goff['ok'] && $box('grace@example.net')['password'] === '' && $box('frank@example.net')['user_id'] === 9
+        && $box('heidi@example.net')['user_id'] === 10 && synapse_mailroutes::owns($box('frank@example.net'), 9, 'x') && !synapse_mailroutes::owns($box('frank@example.net'), 7, 'frank@example.net'),
+        'b-R1: the owner still renews and deletes their password; a hand-added mailbox is claimed when the sign-in name is that address (at sign-in and in the list sync)');
     synapse_mailroutes::$test_ssl = [];
 }
 proc_terminate($imapproc);

@@ -580,6 +580,7 @@ class synapse_mailroutes
 
     /**
      * Adds the mailboxes of users who signed in and are not in the list yet (included, route chosen automatically).
+     * The address is the sign-in name when it is one, else the user's identity (shown as such in the admin list).
      *
      * @return int how many were added
      */
@@ -598,23 +599,29 @@ class synapse_mailroutes
         }
         $added = 0;
         foreach ($rows as $u) {
-            $address = self::clean_address($u['username']) ?? self::clean_address($u['email']);
-            if ($address === null) {
+            if (($ua = self::user_address($u['username'], $u['email'])) === null) {
                 continue;
             }
+            [$address, $source] = $ua;
             if (!array_key_exists($address, $known)) {
-                $added += self::add_mailbox($address, (string) $u['username'], 'user', (int) $u['user_id']) ? 1 : 0;
+                $added += self::add_mailbox($address, (string) $u['username'], $source, (int) $u['user_id']) ? 1 : 0;
                 $known[$address] = (int) $u['user_id'];
-            } elseif ($known[$address] === 0) {
-                // added by hand before its user signed in: now R4 can serve it too
+            } elseif ($known[$address] === 0 && $source === 'user') {
+                // added by hand before its user signed in with that very address: now R4 can serve it too. An address
+                // from an identity never links a row (review b-R1).
                 self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `user_id` = ? WHERE `address` = ? AND `user_id` = 0', (int) $u['user_id'], $address);
+                $known[$address] = (int) $u['user_id'];
             }
         }
 
         return $added;
     }
 
-    /** @return int new id, 0 when it is already in the list or the address is not valid */
+    /**
+     * @param string $source admin (added by hand), user (its sign-in name is the address), identity (address from the
+     *                       user's identity; the login stays the real sign-in name)
+     * @return int new id, 0 when it is already in the list or the address is not valid
+     */
     public static function add_mailbox($address, $login = '', $source = 'admin', $user_id = 0)
     {
         if (($address = self::clean_address($address)) === null) {
@@ -623,7 +630,8 @@ class synapse_mailroutes
         $login = trim((string) $login);
         $tbl = self::t('synapse_b2_mailboxes');
         $n = self::exec("INSERT INTO {$tbl} (`address`, `login`, `user_id`, `source`, `included`, `password`, `password_by`, `route`, `tested_at`, `test_result`, `last_run`, `last_result`, `created_at`)"
-            . " VALUES (?, ?, ?, ?, 1, '', '', '', 0, '', 0, '', ?)", $address, $login !== '' ? mb_substr($login, 0, 255) : $address, (int) $user_id, $source === 'user' ? 'user' : 'admin', time());
+            . " VALUES (?, ?, ?, ?, 1, '', '', '', 0, '', 0, '', ?)", $address, $login !== '' ? mb_substr($login, 0, 255) : $address, (int) $user_id,
+            in_array($source, ['user', 'identity'], true) ? $source : 'admin', time());
         $row = $n > 0 ? self::rows("SELECT `id` FROM {$tbl} WHERE `address` = ?", $address) : [];
 
         return $row ? (int) $row[0]['id'] : 0;
@@ -803,14 +811,57 @@ class synapse_mailroutes
     /* ---------------- the user's own choice (R3 by the user) ---------------- */
 
     /**
-     * What the user's Settings show: 'offer' a switch (backups run, the admin allows it, and no route without a
-     * password reads this mailbox), whether it is 'on', or that the admin set it up ('admin').
+     * The address a signed-in user's mailbox is listed under, and where it came from: 'user' when the sign-in name is
+     * that address, 'identity' when the sign-in name is not an address and the user's identity (which the user can
+     * edit) gave it. Null when neither is an address.
+     *
+     * @return array|null [address, source]
      */
-    public static function user_state($address)
+    public static function user_address($login, $identity_email)
+    {
+        if (($a = self::clean_address($login)) !== null) {
+            return [$a, 'user'];
+        }
+        $a = self::clean_address($identity_email);
+
+        return $a !== null ? [$a, 'identity'] : null;
+    }
+
+    /**
+     * May this signed-in user change this row (review b-R1)? Only a row of the user's own, or a row nobody owns yet
+     * (added by hand) when the sign-in name itself is that address. An address taken from an identity never claims or
+     * changes a row of someone else.
+     */
+    public static function owns(array $mb, $user_id, $login)
+    {
+        if ((int) $user_id > 0 && (int) $mb['user_id'] === (int) $user_id) {
+            return true;
+        }
+
+        return (int) $mb['user_id'] === 0 && ($a = self::clean_address($login)) !== null && $a === $mb['address'];
+    }
+
+    /** A row nobody owned becomes this user's (owns() decided it may) */
+    private static function claim(array $mb, $user_id)
+    {
+        if ($mb['user_id'] === 0) {
+            self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `user_id` = ? WHERE `id` = ? AND `user_id` = 0', (int) $user_id, $mb['id']);
+        }
+    }
+
+    /**
+     * What the user's Settings show: 'offer' a switch (backups run, the admin allows it, and no route without a
+     * password reads this mailbox), whether it is 'on', or that the admin set it up ('admin'). A row of someone else
+     * shows nothing.
+     */
+    public static function user_state($address, $user_id, $login)
     {
         $c = synapse_mailbackup::config();
         $mb = self::mailbox_by_address($address);
         $out = ['offer' => false, 'on' => false, 'admin' => false];
+        if ($mb && !self::owns($mb, $user_id, $login)) {
+            return $out;
+        }
         if ($mb) {
             $out['on'] = $mb['password'] !== '' && $mb['password_by'] === 'user';
             $out['admin'] = $mb['password'] !== '' && $mb['password_by'] === 'admin';
@@ -827,13 +878,16 @@ class synapse_mailroutes
 
     /**
      * The user turns "Include my mailbox in backups" on (stores the password of this session after a test sign-in)
-     * or off (deletes the stored password).
+     * or off (deletes the password the user stored). Only on the user's own row (owns()).
      *
      * @return array ['ok', 'text']
      */
     public static function user_optin($user_id, $address, $login, $password, $on)
     {
         $mb = self::mailbox_by_address($address);
+        if ($mb && !self::owns($mb, $user_id, $login)) {
+            return ['ok' => true, 'text' => '']; // someone else's row: nothing changes
+        }
         if (!$on) {
             if ($mb && $mb['password_by'] === 'user') {
                 self::forget_password($mb['id']);
@@ -841,21 +895,27 @@ class synapse_mailroutes
 
             return ['ok' => true, 'text' => ''];
         }
-        $state = self::user_state($address);
+        $state = self::user_state($address, $user_id, $login);
         if ($state['on'] || !$state['offer']) {
             return ['ok' => true, 'text' => ''];
         }
         if (!$mb) {
-            self::add_mailbox($address, $login, 'user', $user_id);
-            $mb = self::mailbox_by_address($address);
+            self::add_mailbox($address, $login, self::user_address($login, $address)[1] ?? 'identity', $user_id);
+        } else {
+            self::claim($mb, $user_id);
+        }
+        $mb = self::mailbox_by_address($address);
+        if (!$mb || $mb['user_id'] !== (int) $user_id) {
+            return ['ok' => false, 'text' => 'The mailbox could not be added.'];
         }
 
-        return $mb ? self::set_password($mb, (string) $password, 'user') : ['ok' => false, 'text' => 'The mailbox could not be added.'];
+        return self::set_password($mb, (string) $password, 'user');
     }
 
     /**
      * After a sign-in: the mailbox joins the list (when backups are connected), and a password the user stored is
-     * replaced by the one that just worked, so a password changed elsewhere does not stop the backups.
+     * replaced by the one that just worked, so a password changed elsewhere does not stop the backups. Only the
+     * user's own row changes (owns()); an address another user owns is left alone.
      */
     public static function user_signed_in($user_id, $address, $login, $password)
     {
@@ -864,16 +924,17 @@ class synapse_mailroutes
         }
         $mb = self::mailbox_by_address($address);
         if (!$mb) {
-            self::add_mailbox($address, $login, 'user', $user_id);
+            self::add_mailbox($address, $login, self::user_address($login, $address)[1] ?? 'identity', $user_id);
 
             return;
         }
-        if ($mb['user_id'] === 0) {
-            self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `user_id` = ? WHERE `id` = ?', (int) $user_id, $mb['id']);
+        if (!self::owns($mb, $user_id, $login)) {
+            return;
         }
+        self::claim($mb, $user_id);
         if ($mb['password_by'] === 'user' && $password !== '' && self::mailbox_password($mb) !== $password) {
-            self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `password` = ? WHERE `id` = ? AND `password_by` = ?',
-                self::seal($password, 'b2:mbox:' . $mb['id']), $mb['id'], 'user');
+            self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `password` = ? WHERE `id` = ? AND `password_by` = ? AND `user_id` = ?',
+                self::seal($password, 'b2:mbox:' . $mb['id']), $mb['id'], 'user', (int) $user_id);
         }
     }
 

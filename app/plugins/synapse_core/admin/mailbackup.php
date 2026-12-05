@@ -441,6 +441,12 @@ function server_page(array $s, array $A)
         server_form($v, $s['id']) . '<details class="adm-more"><summary>Remove</summary><p class="adm-hint">The master login is deleted from this server. Backups already made stay in the bucket.</p>' . $delete . '</details>');
 }
 
+/** Why a mailbox is in the list, short; an address from a user's identity says so (review b-R1) */
+function source_text(array $r)
+{
+    return ['admin' => 'added here', 'user' => 'signs in', 'identity' => 'from the user\'s identity (signs in as ' . $r['login'] . ')'][$r['source']] ?? '';
+}
+
 function test_result($json)
 {
     $t = json_decode((string) $json, true);
@@ -457,13 +463,13 @@ function mailbox_list(array $rows)
     $tags = ['inc' => 0, 'exc' => 0, 'none' => 0];
     foreach ($rows as $r) {
         [$ok, $text] = test_result($r['test_result']);
-        $tag = ($r['included'] ? 'inc' : 'exc') . ($r['effective'] === '' ? ' none' : '');
+        $tag = ($r['included'] ? 'inc' : 'exc') . ($r['effective'] === '' ? ' none' : '') . ($r['source'] === 'identity' ? ' identity' : '');
         $tags[$r['included'] ? 'inc' : 'exc']++;
         $tags['none'] += $r['effective'] === '' ? 1 : 0;
         $test = $ok === null ? '<span class="adm-dim">not tested</span>'
             : badge($ok ? 'ok' : 'fail', $ok ? 'Passed' : 'Failed') . ' <small class="adm-dim" title="' . h($text) . '">' . h(short_time(gmdate('Y-m-d H:i:s', $r['tested_at']) . ' +0000')) . '</small>';
         $body .= '<tr data-search="' . h($r['address']) . '" data-tags="' . $tag . '">'
-            . '<td class="adm-span"><b class="adm-mono">' . h($r['address']) . '</b><small class="adm-dim"> ' . ($r['source'] === 'admin' ? 'added here' : 'signs in') . '</small></td>'
+            . '<td class="adm-span"><b class="adm-mono">' . h($r['address']) . '</b><small class="adm-dim"> ' . h(source_text($r)) . '</small></td>'
             . '<td class="adm-span" data-label="Route">' . route_badge($r['effective']) . ($r['effective'] === '' ? '<small class="adm-dim"> ' . h($r['why']) . '</small>' : '') . '</td>'
             . '<td data-label="Last test">' . $test . '</td>'
             . '<td class="adm-dim" data-label="Last backup">' . ($r['last_run'] ? h(short_time(gmdate('Y-m-d H:i:s', $r['last_run']) . ' +0000')) : 'not yet') . '</td>'
@@ -495,7 +501,8 @@ function mailbox_page(array $mb, array $servers)
     $facts = '<dl class="adm-dl"><dt>Route</dt><dd>' . route_badge($r['route']) . ($r['why'] !== '' ? '<br><small class="adm-dim">' . h($r['why']) . '</small>' : '') . '</dd>'
         . '<dt>Mail server</dt><dd>' . ($r['route'] === 'R1' ? 'files on this server' : ($r['server'] ? h($r['server']['name']) . ' <span class="adm-mono adm-dim">' . h($r['server']['host']) . '</span>' : '<span class="adm-dim">none for this domain</span>')) . '</dd>'
         . '<dt>Sign-in name</dt><dd class="adm-mono">' . h($mb['login']) . '</dd>'
-        . '<dt>In the list because</dt><dd>' . ($mb['source'] === 'admin' ? 'an admin added it' : 'its user signed in') . '</dd>'
+        . '<dt>In the list because</dt><dd>' . ['admin' => 'an admin added it', 'user' => 'its user signed in',
+            'identity' => 'its user signed in as ' . h($mb['login']) . '; the address is from the user\'s identity, which the user can change'][$mb['source']] . '</dd>'
         . '<dt>Password</dt><dd>' . h($pw) . '</dd>'
         . '<dt>Backed up</dt><dd>' . ($mb['included'] ? 'yes' : 'no, excluded') . '</dd>'
         . '<dt>Last test</dt><dd>' . ($ok === null ? 'never' : badge($ok ? 'ok' : 'fail', $ok ? 'Passed' : 'Failed') . ' ' . h(gmdate('M j, Y H:i', $mb['tested_at'])) . ' UTC<br><small>' . h($text) . '</small>') . '</dd></dl>';

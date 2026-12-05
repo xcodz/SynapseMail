@@ -34,12 +34,16 @@ class synapse_backupprefs
         require_once __DIR__ . '/synapse_mailroutes.php';
     }
 
-    /** The address of the signed-in mailbox, as the backup list names it */
+    /**
+     * The address of the signed-in mailbox, as the backup list names it: the sign-in name when it is an address, else
+     * the identity. Every change goes through synapse_mailroutes::owns(), so an identity address never reaches a row
+     * of someone else (review b-R1).
+     */
     private static function address(rcmail $rcmail)
     {
         self::load();
 
-        return synapse_mailroutes::clean_address($rcmail->get_user_name()) ?? synapse_mailroutes::clean_address($rcmail->get_user_email());
+        return synapse_mailroutes::user_address($rcmail->get_user_name(), $rcmail->get_user_email())[0] ?? null;
     }
 
     /** Hook preferences_list */
@@ -52,7 +56,7 @@ class synapse_backupprefs
         if (($address = self::address($rcmail)) === null) {
             return $args;
         }
-        $st = synapse_mailroutes::user_state($address);
+        $st = synapse_mailroutes::user_state($address, $rcmail->user->ID, $rcmail->get_user_name());
         if (!$st['offer'] && !$st['on'] && !$st['admin']) {
             return $args;
         }
@@ -81,7 +85,7 @@ class synapse_backupprefs
             return $args;
         }
         $on = !empty($_POST['_synapse_backup']);
-        $st = synapse_mailroutes::user_state($address);
+        $st = synapse_mailroutes::user_state($address, $rcmail->user->ID, $rcmail->get_user_name());
         if ($on === $st['on'] || $st['admin']) {
             return $args;
         }
