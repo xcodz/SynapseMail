@@ -558,6 +558,12 @@ $check(strpos($router4, '$targets = $search && $search !== \'ALL\' ? $this->sm_s
     && synapse_inbox::SEARCH_FOLDERS === 20 && substr_count($inbox4, "!in_array(\$rcmail->action, ['list', 'search'], true)") === 2 && $labels4,
     'search: All inboxes searches every inbox (INBOX, subfolders or all folders, at most 20 each); a skipped, failed or capped inbox is named; count, pages and next/previous share one result; only UIDs and numeric keys stay in the session');
 
+// review M-R1: in All inboxes the own folders are searched one by one too, with the same time as another inbox's; the
+// folders searched in time count and the own mailbox is named
+$check(strpos($router4, "if (\$out && synapse_inbox::over(\$t0, synapse_inbox::BUDGET / 2)) {\n                            break; // the time is used up: the folders searched so far count") !== false
+    && strpos($router4, "if (count(\$own) < count(\$folders)) {\n                    synapse_inbox::say_search(0, 'ib_search_partial');") !== false,
+    'M-R1: an All inboxes search of the own folders stops when its time is used up; the folders searched count and the own mailbox is named');
+
 // CE-004 R1: a search over many folders of a slow inbox stops when the time for other inboxes is used up; the folders
 // not searched or not sorted in time leave the result (its total still matches the rows) and the inbox is named
 $partial4 = true;

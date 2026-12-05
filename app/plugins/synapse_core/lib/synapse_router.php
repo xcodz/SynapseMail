@@ -524,14 +524,23 @@ trait synapse_router
         $found = [];
         foreach ($by as $iid => $folders) {
             if ($iid === 0) {
-                $own = $this->sm_own(function () use ($folders, $search, $charset, $sort) {
+                // review M-R1: core's time slices apply only to one search over a list of folders; folder by folder, the
+                // own mailbox gets the time another inbox gets, the folders searched in time count, and it is named
+                $t0 = microtime(true);
+                $own = $this->sm_own(function () use ($folders, $search, $charset, $sort, $t0) {
                     $out = [];
                     foreach ($folders as $name => $real) {
+                        if ($out && synapse_inbox::over($t0, synapse_inbox::BUDGET / 2)) {
+                            break; // the time is used up: the folders searched so far count
+                        }
                         $out[$name] = parent::search($real, $search, $charset, $sort);
                     }
 
                     return $out;
                 });
+                if (count($own) < count($folders)) {
+                    synapse_inbox::say_search(0, 'ib_search_partial');
+                }
                 foreach ($own as $name => $r) {
                     if ($r->is_error()) {
                         synapse_inbox::say_search(0, 'ib_search_failed');
