@@ -2121,6 +2121,13 @@ $check(strpos($my, 'AUTO_INCREMENT PRIMARY KEY') !== false && stripos($my, "text
     && strpos($pg, 'SERIAL PRIMARY KEY') !== false && strpos($pg, 'AUTOINCREMENT') === false && strpos($lite, 'INTEGER PRIMARY KEY AUTOINCREMENT') !== false
     && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_factors.php'), "ON CONFLICT DO NOTHING") !== false,
     'tables: MySQL and PostgreSQL get their own auto-increment and insert-if-missing; SQLite is unchanged');
+// review M-R5: MySQL tables have DYNAMIC rows (a key over varchar(255) utf8mb4 needs them where COMPACT is the default),
+// and the VIP table is made once per request
+$myvip = synapse_schema::ddl($fakedb('mysql'), 'synapse_vip');
+$check(strpos($myvip, 'PRIMARY KEY (`user_id`, `email`)') !== false && substr($myvip, -strlen(' ROW_FORMAT=DYNAMIC ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')) === ' ROW_FORMAT=DYNAMIC ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+    && strpos(synapse_schema::ddl($fakedb('postgres'), 'synapse_vip'), 'ROW_FORMAT') === false && strpos(synapse_schema::ddl($fakedb('sqlite'), 'synapse_vip'), 'ROW_FORMAT') === false
+    && strpos((string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php'), "if (!\$ready) {\n            synapse_schema::table(\$db, 'synapse_vip');") !== false,
+    'M-R5: MySQL tables are made with DYNAMIC rows (the VIP key fits on servers that default to COMPACT); the VIP table is made once per request');
 
 // an install from before 3.6 (schema version 0, with users) gets a database copy before its first migration
 $sdir2 = sys_get_temp_dir() . '/smsnap0-' . bin2hex(random_bytes(4));

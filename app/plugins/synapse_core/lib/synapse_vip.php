@@ -29,8 +29,12 @@ class synapse_vip
 
     private static function db()
     {
+        static $ready = false;
         $db = rcube::get_instance()->get_dbh();
-        synapse_schema::table($db, 'synapse_vip');
+        if (!$ready) {
+            synapse_schema::table($db, 'synapse_vip'); // once per request, as synapse_inbox does (review M-R5)
+            $ready = true;
+        }
 
         return $db;
     }

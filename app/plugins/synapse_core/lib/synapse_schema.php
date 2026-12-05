@@ -150,7 +150,9 @@ class synapse_schema
                 // text holds 64 KB on MySQL; mediumtext as on the other databases' text
                 $sql = preg_replace('/`(\w+)` text NOT NULL/i', '`$1` mediumtext NOT NULL', $sql);
 
-                return $sql . ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+                // DYNAMIC rows, as Roundcube's own tables: a key over varchar(255) utf8mb4 (synapse_vip) is over the 767
+                // bytes COMPACT rows allow on servers that still default to them (review M-R5)
+                return $sql . ' ROW_FORMAT=DYNAMIC ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
             case 'postgres':
             case 'pgsql':
                 return str_replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY', $sql);
