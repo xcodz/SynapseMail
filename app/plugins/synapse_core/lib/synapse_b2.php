@@ -21,8 +21,9 @@ require_once __DIR__ . '/synapse_store.php';
  * - One sign-in (b2_authorize_account) per run; an expired token is renewed once.
  * - 429 and 503 wait (Retry-After, else 1, 2, 4 ... s) and try again, never past the run's deadline.
  * - An upload that fails for a reason Backblaze lists (401, 408, 5xx, no answer) gets a new upload URL.
- * - The API and download addresses come from the sign-in answer; only https addresses of backblazeb2.com are used,
- *   so a wrong answer cannot send the key or a file elsewhere.
+ * - The API, download and upload addresses come from Backblaze's answers; only https addresses of backblazeb2.com and
+ *   Backblaze's upload pods (pod-<digits>.backblaze.com, where b2_get_upload_url points) are used, so a wrong answer
+ *   cannot send the key or a file elsewhere.
  * - Names are sent percent-encoded with "/" kept ("+" becomes %2B).
  */
 class synapse_b2 implements synapse_store
@@ -30,7 +31,7 @@ class synapse_b2 implements synapse_store
     public const AUTH_URL = 'https://api.backblazeb2.com';
     /** what a backup key must be allowed to do */
     public const NEEDS = ['listFiles', 'readFiles', 'writeFiles', 'deleteFiles'];
-    private const HOSTS = '~^https://([a-z0-9-]+\.)*backblazeb2\.com(:443)?(/|$)~i';
+    private const HOSTS = '~^https://(([a-z0-9-]+\.)*backblazeb2\.com|pod-[0-9-]+\.backblaze\.com)(:443)?(/|$)~i';
     private const TRIES = 6;
     private const MAX_WAIT = 64;
 

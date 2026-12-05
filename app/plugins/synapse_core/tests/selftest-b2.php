@@ -251,8 +251,15 @@ if ($b2up) {
     $rh->setAccessible(true);
     $check($e && $e->reason === 'bad_answer' && $e2 && $e2->reason === 'bad_answer' && $rh->invoke($real, 'https://api005.backblazeb2.com')
         && $rh->invoke($real, 'https://f005.backblazeb2.com') && !$rh->invoke($real, 'http://api005.backblazeb2.com') && !$rh->invoke($real, 'https://backblazeb2.com.evil.example')
-        && !$rh->invoke($real, 'https://user@api005.backblazeb2.com') && !$rh->invoke($real, 'https://evilbackblazeb2.com'),
-        'B2: API, download and upload addresses must be https on backblazeb2.com, so the key and files go nowhere else');
+        && !$rh->invoke($real, 'https://user@api005.backblazeb2.com') && !$rh->invoke($real, 'https://evilbackblazeb2.com')
+        // the upload address Backblaze really gives (L-R1, live check): an upload pod on backblaze.com, and nothing else there
+        && $rh->invoke($real, 'https://pod-000-1118-15.backblaze.com/b2api/v4/b2_upload_file/abc/c005_v0001')
+        && !$rh->invoke($real, 'https://pod-000-1118-15.backblaze.com.attacker.net/b2api/v4/b2_upload_file')
+        && !$rh->invoke($real, 'https://evil.backblaze.com.attacker.net/') && !$rh->invoke($real, 'https://backblaze.com.evil/')
+        && !$rh->invoke($real, 'https://x.backblaze.com/b2api/v4/b2_upload_file') && !$rh->invoke($real, 'https://backblaze.com/')
+        && !$rh->invoke($real, 'http://pod-000-1118-15.backblaze.com/b2api/v4/b2_upload_file')
+        && !$rh->invoke($real, 'https://user@pod-000-1118-15.backblaze.com/'),
+        'B2: API, download and upload addresses must be https on backblazeb2.com or a Backblaze upload pod, so the key and files go nowhere else');
 
     /* ---------------- connection, recovery key, adopting on a new install, take over ---------------- */
 
