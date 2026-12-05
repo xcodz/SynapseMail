@@ -559,6 +559,8 @@
 :root[data-look="lumen"] .search-suggest { border: 1px solid var(--glass-edge); border-radius: var(--r-card); background: var(--pop); box-shadow: var(--shadow-pop); padding: 8px;
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); }
 :root[data-look="lumen"] .search-command input:focus-visible { outline: 0; }
+/* the bar shows the focus instead: a solid accent ring (the tint alone is under 3:1) */
+:root[data-look="lumen"] .search-command:has(input:focus-visible) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 5px var(--pick); }
 :root[data-look="lumen"] .search-stop { height: 30px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 :root[data-look="lumen"] .sp-slow { color: color-mix(in srgb, var(--red) 70%, var(--text)); }
 :root[data-look="lumen"] .ss-head { font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
