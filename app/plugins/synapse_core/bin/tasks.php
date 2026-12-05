@@ -18,6 +18,7 @@
 //   php /home/you/synapsemail/plugins/synapse_core/bin/tasks.php
 // One run at a time (lock); each task has a time budget and the run stops starting new tasks when the total budget is
 // used. Everything works without it; with it, old rows are removed in the background and the update check runs daily.
+// Mailbox backups, when they are on, run last with their own budget (Admin › Mailbox backup › Time per cron run).
 if (PHP_SAPI !== 'cli') {
     // a cron job that runs php-cgi instead of the command-line PHP (common on cPanel) would otherwise end silently
     if (strpos(PHP_SAPI, 'cgi') === 0 && empty($_SERVER['REQUEST_METHOD'])) {
@@ -112,6 +113,25 @@ foreach ($tasks as $name => [$budget, $task]) {
 }
 // heartbeat: Admin > Overview shows that scheduled tasks run
 synapse_core::set_setting('cron_last', (string) time());
+
+// mailbox backups (CE-015): after the tasks above, with their own time (1 to 14 minutes, Admin › Mailbox backup)
+$b2 = json_decode((string) synapse_core::setting('b2'), true);
+if (is_array($b2) && ($b2['mode'] ?? '') === 'writer' && !empty($b2['enabled'])) {
+    require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backupengine.php';
+    if (synapse_backupkey::available()) {
+        $secs = 60 * max(1, min(14, (int) synapse_mailbackup::config()['budget']));
+        @set_time_limit($secs + 300);
+        $t = microtime(true);
+        try {
+            $r = synapse_backupengine::run($t + $secs, 'cron');
+            $out = ($r['ok'] ? '' : 'FAILED: ') . $r['text'];
+        } catch (\Throwable $e) {
+            $out = 'FAILED: ' . $e->getMessage();
+        }
+        $failed += strpos($out, 'FAILED') === 0 ? 1 : 0;
+        printf("synapse-tasks: %-12s %s (%.1f s)\n", 'mailbackup', $out, microtime(true) - $t);
+    }
+}
 flock($lock, LOCK_UN);
 fclose($lock);
 exit($failed ? 1 : 0);

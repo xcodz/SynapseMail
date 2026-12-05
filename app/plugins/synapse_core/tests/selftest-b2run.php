@@ -1,0 +1,386 @@
+<?php
+
+/*!
+ * SynapseMail
+ * Copyright (c) 2026 SynapseCyber.io.
+ * Developed by Milad Ahmadipour (https://milad.io).
+ *
+ * This file is part of SynapseMail, which is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+ * ANY WARRANTY; see the GNU General Public License for details: https://www.gnu.org/licenses/
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// Mailbox backups, part c (CE-015): the volume format and the backup engine. Run from selftest-b2.php; everything runs
+// against local stand-ins (tests/b2stub.php, tests/imapstub.php), a Maildir and a small SQLite file in a temp folder.
+if (PHP_SAPI !== 'cli' || !isset($check)) {
+    http_response_code(404);
+    exit;
+}
+
+require_once __DIR__ . '/../lib/synapse_backupengine.php';
+
+$rk = synapse_backupkey::derive(synapse_backupkey::create());
+$rdir = sys_get_temp_dir() . '/smrun-' . bin2hex(random_bytes(4));
+mkdir($rdir);
+
+/* ---------------- the volume format ---------------- */
+
+$big = str_repeat("Lorem ipsum dolor sit amet, 0123456789\r\n", 70000); // about 2.7 MB
+$vfile = "$rdir/v.smb";
+$vfp = fopen($vfile, 'w+b');
+$v = new synapse_backupvolume($vfp, $rk['public'], 'p/2026-12-05/a@example.com/000001.smb');
+$v->begin(['f' => 'INBOX', 'u' => 1, 'fl' => ['\\Seen'], 'd' => '05-Dec-2026 10:00:00 +0000', 'n' => 5]);
+$v->data('Hello');
+$v->end();
+$v->begin(['f' => 'INBOX', 'u' => 2, 'fl' => [], 'd' => '', 'n' => strlen($big)]);
+$sink = $v->sink();
+foreach (str_split($big, 8192) as $piece) {
+    fwrite($sink, $piece);
+}
+fclose($sink);
+$v->end();
+$v->begin(['f' => 'INBOX', 'u' => 3, 'fl' => [], 'd' => '', 'n' => 9]);
+$v->cancel();
+$vinfo = $v->close(true);
+$vread = static function ($file, $kp, $name, &$msgs = null) {
+    $msgs = [];
+    $cur = null;
+    $fp = fopen($file, 'rb');
+    try {
+        return synapse_backupvolume::read($fp, $kp, $name, static function ($type, $payload) use (&$msgs, &$cur) {
+            if ($type === 'M' || $type === 'A') {
+                $cur = json_decode($payload, true) + ['body' => ''];
+            } elseif ($type === 'D') {
+                $cur['body'] .= $payload;
+            } elseif ($type === 'E') {
+                $msgs[] = $cur;
+                $cur = null;
+            } else {
+                $cur = null;
+            }
+        });
+    } finally {
+        fclose($fp);
+    }
+};
+$r1 = $vread($vfile, $rk['keypair'], 'p/2026-12-05/a@example.com/000001.smb', $m1);
+$check($vinfo['messages'] === 2 && $r1['sha256'] === $vinfo['sha256'] && $r1['sha256'] === hash_file('sha256', $vfile) && count($m1) === 2
+    && $m1[0]['body'] === 'Hello' && $m1[0]['fl'] === ['\\Seen'] && $m1[1]['body'] === $big && $vinfo['size'] < strlen($big) + 4096
+    && strpos((string) file_get_contents($vfile), 'Lorem ipsum') === false,
+    'volume: messages in 1 MiB pieces (also through the stream the IMAP client writes to) come back whole; a dropped message is left out; nothing readable in the file');
+$verr = static function (callable $fn) {
+    try {
+        $fn();
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+
+    return '';
+};
+$raw = (string) file_get_contents($vfile);
+$other = synapse_backupkey::derive(synapse_backupkey::create());
+$hl = unpack('n', substr($raw, 5, 2))[1];
+$pos = 5 + 2 + $hl + 80 + 24;
+$chunks = [];
+while ($pos < strlen($raw)) {
+    $len = unpack('N', substr($raw, $pos, 4))[1];
+    $chunks[] = [$pos, 4 + $len];
+    $pos += 4 + $len;
+}
+$tamper = static function ($bytes) use ($rdir, $vread, $verr, $rk) {
+    file_put_contents("$rdir/t.smb", $bytes);
+
+    return $verr(static function () use ($vread, $rdir, $rk) { $vread("$rdir/t.smb", $rk['keypair'], 'p/2026-12-05/a@example.com/000001.smb'); });
+};
+$e1 = $verr(static function () use ($vread, $vfile, $rk) { $vread($vfile, $rk['keypair'], 'p/2026-12-05/b@example.com/000001.smb'); });
+$e2 = $verr(static function () use ($vread, $vfile, $other) { $vread($vfile, $other['keypair'], 'p/2026-12-05/a@example.com/000001.smb'); });
+$flip = $raw;
+$flip[$chunks[1][0] + 100] = chr(ord($flip[$chunks[1][0] + 100]) ^ 1);
+$e3 = $tamper($flip);
+$e4 = $tamper(substr($raw, 0, end($chunks)[0]));
+$e5 = $tamper($raw . 'x');
+$swap = $raw;
+$swap = substr($raw, 0, $chunks[1][0]) . substr($raw, $chunks[2][0], $chunks[2][1]) . substr($raw, $chunks[1][0], $chunks[1][1]) . substr($raw, $chunks[2][0] + $chunks[2][1]);
+$e6 = $tamper($swap);
+$check(strpos($e1, 'another place') !== false && strpos($e2, 'not encrypted for this recovery key') !== false && strpos($e3, 'damaged') !== false
+    && strpos($e4, 'incomplete') !== false && strpos($e5, 'after its end') !== false && strpos($e6, 'damaged') !== false,
+    'volume: refused when moved to another path, opened with another key, changed, cut before its last part, extended, or its parts reordered');
+
+$mname = 'p/2026-12-05/a@example.com/manifest.smb';
+$mf = synapse_backupvolume::manifest_bytes(['day' => '2026-12-05', 'volumes' => [['name' => '000001.smb', 'sha256' => $vinfo['sha256']]]], $rk['public'], $rk['auth'], $mname);
+$mok = synapse_backupvolume::manifest_read($mf, $rk['keypair'], $rk['auth'], $mname);
+// someone with bucket access and the public key, but not the recovery key, writes a manifest of their own
+$fake = synapse_backupvolume::manifest_bytes(['day' => '2026-12-05', 'volumes' => []], $rk['public'], $other['auth'], $mname);
+$e7 = $verr(static function () use ($fake, $rk, $mname) { synapse_backupvolume::manifest_read($fake, $rk['keypair'], $rk['auth'], $mname); });
+$e8 = $verr(static function () use ($mf, $rk) { synapse_backupvolume::manifest_read($mf, $rk['keypair'], $rk['auth'], 'p/2026-12-04/a@example.com/manifest.smb'); });
+$check($mok['volumes'][0]['sha256'] === $vinfo['sha256'] && $mok['format'] === synapse_backupvolume::MANIFEST_FORMAT && strpos($e7, 'not written by an install with this recovery key') !== false
+    && strpos($e8, 'another place') !== false,
+    'manifest: opens with the recovery key; one made with only the public key is refused (its tag is wrong), and one moved to another day is refused');
+
+/* ---------------- the engine against local stand-ins ---------------- */
+
+$free_port = static function () {
+    $s = stream_socket_server('tcp://127.0.0.1:0');
+    $p = (int) substr(strrchr(stream_socket_get_name($s, false), ':'), 1);
+    fclose($s);
+
+    return $p;
+};
+$wait_port = static function ($port) {
+    for ($i = 0; $i < 100 && !($fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.1)); $i++) {
+        usleep(50000);
+    }
+    $fp && fclose($fp);
+
+    return (bool) $fp;
+};
+// B2 stand-in
+mkdir("$rdir/b2");
+$bport = $free_port();
+$bproc = proc_open([PHP_BINARY, '-S', "127.0.0.1:$bport", __DIR__ . '/b2stub.php'], [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $bpipes, null, ['B2STUB_DIR' => "$rdir/b2"] + getenv());
+// IMAP stand-in with a mailbox: INBOX (one large message), Sent, and a folder that cannot be selected
+$cnf = "$rdir/ossl.cnf";
+file_put_contents($cnf, "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\nbasicConstraints=CA:TRUE\n");
+$ikey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => $cnf]);
+$icrt = openssl_csr_sign(openssl_csr_new(['commonName' => 'localhost'], $ikey, ['config' => $cnf, 'digest_alg' => 'sha256']), null, $ikey, 2, ['config' => $cnf, 'x509_extensions' => 'ext', 'digest_alg' => 'sha256']);
+openssl_x509_export($icrt, $icert);
+openssl_pkey_export($ikey, $ikeypem, null, ['config' => $cnf]);
+file_put_contents("$rdir/ca.pem", $icert);
+file_put_contents("$rdir/server.pem", $icert . $ikeypem);
+file_put_contents("$rdir/accounts.json", json_encode(['dave@example.net' => 'dave-pw', 'bob' => 'bob-pw', 'erin@example.net' => 'erin-pw']));
+$imail = ['folders' => [
+    ['name' => 'INBOX', 'attrs' => ['\\HasNoChildren'], 'uidvalidity' => 7, 'messages' => [
+        ['uid' => 1, 'flags' => ['\\Seen'], 'date' => '01-Dec-2026 09:00:00 +0000', 'body' => "Subject: one\r\n\r\nfirst"],
+        ['uid' => 4, 'flags' => ['\\Seen', '\\Flagged', '$Forwarded'], 'date' => '02-Dec-2026 09:00:00 +0000', 'body' => "Subject: two\r\n\r\n" . $big],
+        ['uid' => 9, 'flags' => [], 'date' => '03-Dec-2026 09:00:00 +0000', 'body' => "Subject: three\r\n\r\nthird"],
+    ]],
+    ['name' => 'Sent', 'attrs' => ['\\HasNoChildren', '\\Sent'], 'uidvalidity' => 9, 'messages' => [
+        ['uid' => 2, 'flags' => ['\\Seen'], 'date' => '04-Dec-2026 09:00:00 +0000', 'body' => "Subject: sent\r\n\r\nout"],
+    ]],
+    ['name' => 'Archive', 'attrs' => ['\\Noselect', '\\HasChildren'], 'uidvalidity' => 1, 'messages' => []],
+]];
+file_put_contents("$rdir/mail.json", json_encode($imail));
+$iports = [$free_port(), $free_port()];
+$iproc = proc_open([PHP_BINARY, __DIR__ . '/imapstub.php', (string) $iports[0], (string) $iports[1], "$rdir/server.pem", "$rdir/accounts.json", 'backup', 'master-pw', "$rdir/mail.json"],
+    [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $ipipes);
+$up = $wait_port($bport) && $wait_port($iports[0]);
+$check($up, 'engine: the local stand-ins for Backblaze and a mail server run');
+
+if ($up) {
+    // this install: database, key ring, Maildir (R1), app data files, temp folder
+    $edb = new synapse_selftest_db("$rdir/e.db");
+    $edb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `username` text, `preferences` text)');
+    $edb->query('CREATE TABLE identities (`identity_id` integer PRIMARY KEY, `user_id` integer, `email` text, `del` integer NOT NULL DEFAULT 0, `standard` integer NOT NULL DEFAULT 0)');
+    synapse_schema::migrate($edb);
+    $ering = synapse_secret::make_ring(['k1' => synapse_secret::new_key()], 'k1');
+    synapse_mailroutes::$test_db = $edb;
+    synapse_mailroutes::$test_ring = synapse_mailbackup::$test_ring = $ering;
+    synapse_mailroutes::$test_ssl = ['cafile' => "$rdir/ca.pem"];
+    $home = "$rdir/home";
+    foreach (['cur', 'new', 'tmp', '.Sent/cur', '.Sent/new', '.Sent/tmp'] as $d) {
+        mkdir("$home/mail/example.com/alice/$d", 0700, true);
+    }
+    file_put_contents("$home/mail/example.com/alice/cur/100.host:2,S", "Subject: a1\r\n\r\nalpha");
+    file_put_contents("$home/mail/example.com/alice/cur/200.host:2,FR", "Subject: a2\r\n\r\n" . substr($big, 0, 1500000));
+    file_put_contents("$home/mail/example.com/alice/new/300.host", "Subject: a3\r\n\r\ngamma");
+    file_put_contents("$home/mail/example.com/alice/.Sent/cur/150.host:2,S", "Subject: as\r\n\r\nsent");
+    synapse_mailroutes::$test_home = $home;
+    $appdb = new PDO("sqlite:$rdir/app.db");
+    $appdb->exec("CREATE TABLE users (user_id integer PRIMARY KEY, username text); INSERT INTO users VALUES (1, 'alice@example.com');");
+    $appdb = null;
+    file_put_contents("$rdir/synapse.inc.php", "<?php\n\$config['des_key'] = 'abcdefghijklmnopqrstuvwx';\n");
+    synapse_backupengine::$test_app = ['db' => "$rdir/app.db", 'cfg' => "$rdir/synapse.inc.php"];
+    mkdir("$rdir/tmp");
+    synapse_backupengine::$test_tmp = "$rdir/tmp";
+    $vt = 1000.0;
+    $tick = 0.0;
+    $clock = static function () use (&$vt, &$tick) {
+        return $vt += $tick;
+    };
+    synapse_backupengine::$test_clock = $clock;
+
+    // connect, make and confirm the recovery key (this install writes the set), turn backups on
+    synapse_mailbackup::$test_settings = [];
+    synapse_mailbackup::$test_http = new GuzzleHttp\Client();
+    $bopt = ['auth_url' => "http://127.0.0.1:$bport", 'hosts' => '~^http://127\.0\.0\.1:' . $bport . '(/|$)~'];
+    synapse_mailbackup::$test_opt = $bopt + ['clock' => $clock, 'sleep' => static function ($s) use (&$vt) { $vt += $s; }];
+    $bin = ['bucket_name' => 'synapse-stub-bucket', 'bucket_id' => 'b2stubbucket000000000001', 'key_id' => '00stubkeyid0000000000001', 'app_key' => 'K00stubApplicationKey00000000', 'path' => 'sm'];
+    synapse_mailbackup::connect($bin);
+    $ek = synapse_mailbackup::key_create();
+    synapse_mailbackup::key_confirm($ek['key']);
+    synapse_mailbackup::save_options(['enabled' => true, 'names' => 'address']);
+    $ed = synapse_backupkey::derive(synapse_backupkey::from_text($ek['key']));
+    $store = synapse_mailbackup::store();
+
+    // mail servers and the mailbox list: alice (R1), bob (R2 through a master login), dave (R3), erin (R4)
+    $edb->query("INSERT INTO synapse_b2_servers (id, name, host, port, security, domains, private_ok, master_mode, master_user, master_password, created_at, tested_at)"
+        . " VALUES (1, 'Org', 'localhost', ?, 'ssl', 'example.org', 1, 'dovecot', 'backup', ?, 0, 0), (2, 'Net', 'localhost', ?, 'starttls', '', 1, '', '', '', 0, 0)",
+        $iports[0], synapse_secret::seal('master-pw', 'b2:server:1', $ering), $iports[1]);
+    $edb->query("INSERT INTO users (user_id, username) VALUES (1, 'alice@example.com'), (2, 'bob'), (4, 'erin@example.net')");
+    $edb->query("INSERT INTO identities (identity_id, user_id, email, standard) VALUES (2, 2, 'bob@example.org', 1)");
+    synapse_mailroutes::sync_users();
+    $dave = synapse_mailroutes::add_mailbox('dave@example.net');
+    $edb->query("UPDATE synapse_b2_mailboxes SET password = ?, password_by = 'admin' WHERE id = ?", synapse_secret::seal('dave-pw', "b2:mbox:$dave", $ering), $dave);
+    $routes = array_column(synapse_mailroutes::mailboxes(), 'effective', 'address');
+
+    // reads a backup back with the recovery key: manifest (tag checked), every volume (hash from the manifest)
+    $restore = static function ($day, $folder) use ($store, $ed, $vread, $rdir) {
+        $base = "sm/$day/$folder/";
+        $m = synapse_backupvolume::manifest_read($store->get_data($base . 'manifest.smb', 16777216), $ed['keypair'], $ed['auth'], $base . 'manifest.smb');
+        $msgs = [];
+        foreach ($m['volumes'] as $vol) {
+            $f = "$rdir/dl.smb";
+            $store->get($base . $vol['name'], $f);
+            $r = $vread($f, $ed['keypair'], $base . $vol['name'], $got);
+            if ($r['sha256'] !== $vol['sha256']) {
+                throw new RuntimeException('hash');
+            }
+            $msgs = array_merge($msgs, $got);
+            unlink($f);
+        }
+
+        return [$m, $msgs];
+    };
+    $sig = static function (array $msgs) {
+        $out = array_map(static function ($m) { return $m['f'] . '|' . $m['u'] . '|' . implode(' ', $m['fl'] ?? []) . '|' . md5($m['body']); }, $msgs);
+        sort($out);
+
+        return $out;
+    };
+
+    $run1 = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-05']);
+    $runs = synapse_backupengine::runs('2026-12-05');
+    $states = array_map(static function ($r) { return $r['state']; }, $runs);
+    $check($routes === ['alice@example.com' => 'R1', 'bob@example.org' => 'R2', 'dave@example.net' => 'R3', 'erin@example.net' => 'R4']
+        && $run1['ok'] && $run1['done'] === 4 && $run1['left'] === 0 && $run1['waiting'] === 1 && $states === [0 => 'good', 1 => 'good', 2 => 'good', 4 => 'good'],
+        'engine: one run backs up the app data and the mailboxes read by files (R1), a master login (R2) and a password (R3); R4 waits for its user');
+
+    [$ma, $alice] = $restore('2026-12-05', 'alice@example.com');
+    $want_alice = $sig([
+        ['f' => 'INBOX', 'u' => '100.host', 'fl' => ['\\Seen'], 'body' => "Subject: a1\r\n\r\nalpha"],
+        ['f' => 'INBOX', 'u' => '200.host', 'fl' => ['\\Flagged', '\\Answered'], 'body' => "Subject: a2\r\n\r\n" . substr($big, 0, 1500000)],
+        ['f' => 'INBOX', 'u' => '300.host', 'fl' => [], 'body' => "Subject: a3\r\n\r\ngamma"],
+        ['f' => 'Sent', 'u' => '150.host', 'fl' => ['\\Seen'], 'body' => "Subject: as\r\n\r\nsent"],
+    ]);
+    [$mb, $bob] = $restore('2026-12-05', 'bob@example.org');
+    $want_imap = $sig(array_merge(...array_map(static function ($f) {
+        return array_map(static function ($m) use ($f) { return ['f' => $f['name'], 'u' => $m['uid'], 'fl' => $m['flags'], 'body' => $m['body']]; }, $f['messages']);
+    }, $imail['folders'])));
+    [$md, $daveb] = $restore('2026-12-05', 'dave@example.net');
+    [$mapp, $app] = $restore('2026-12-05', '_app');
+    $appj = json_decode((string) gzdecode($app[0]['body'] ?? ''), true);
+    $check($sig($alice) === $want_alice && $ma['messages'] === 4 && array_column($ma['folders'], 'messages', 'name') === ['INBOX' => 3, 'Sent' => 1]
+        && $sig($bob) === $want_imap && $mb['route'] === 'R2' && array_column($mb['folders'], 'name') === ['INBOX', 'Sent'] && $mb['folders'][1]['special'] === ['\\sent']
+        && $mb['folders'][0]['uidvalidity'] === 7 && $sig($daveb) === $want_imap && $md['route'] === 'R3'
+        && ($appj['meta']['format'] ?? 0) === 1 && strpos((string) base64_decode($appj['config'] ?? ''), 'des_key') !== false && $mapp['kind'] === 'app',
+        'restore check: every message comes back with its folder, flags and body (Maildir, master login, password); folders that cannot be selected are skipped; the app data copy holds the database and config');
+
+    $names = $b2files = array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files']);
+    $plain = implode("\n", array_map(static function ($f) use ($rdir) { return (string) file_get_contents($f); }, glob("$rdir/b2/files/*")));
+    $check(in_array('sm/2026-12-05/_app/manifest.smb', $names, true) && in_array('sm/2026-12-05/bob@example.org/000001.smb', $names, true)
+        && strpos($plain, 'Lorem ipsum') === false && strpos($plain, 'des_key') === false && strpos($plain, 'alpha') === false && glob("$rdir/tmp/b2vol-*") === [],
+        'bucket: <path>/<day>/<mailbox>/ volumes and a manifest; no message, address book or key is readable in any file; temp/ is empty after the run');
+
+    // a second run the same day has nothing to do; R4 runs in its user's session, with the session's connection
+    $again = synapse_backupengine::run($vt + 600, 'cron');
+    [$conn, $cerr] = synapse_mailroutes::imap_open(synapse_mailroutes::server(2), 'erin@example.net', ['password' => 'erin-pw']);
+    synapse_mailbackup::save_options(['schedule' => '00:00']);
+    $other_user = $conn ? synapse_backupengine::session_step(1, $conn) : null;
+    $sess = $conn ? synapse_backupengine::session_step(4, $conn) : null; // the webmail's default: 8 seconds
+    [$me, $erin] = $restore(synapse_backupengine::day(synapse_mailbackup::config()), 'erin@example.net');
+    $check(strpos($again['text'], 'all done for 2026-12-05 (1 mailbox waits for its user to sign in)') !== false && $again['done'] === 0 && $again['left'] === 0 && $conn && $other_user === null && ($sess['done'] ?? 0) === 1
+        && $sig($erin) === $want_imap && $me['route'] === 'R4' && $conn->selected === null,
+        'R4: the scheduled run leaves it; a step in its own user\'s session backs it up (another user\'s session does nothing), and the session\'s connection selects its folder again');
+    $conn && $conn->closeConnection();
+
+    // hashed folder names: the bucket shows no address
+    synapse_mailbackup::save_options(['names' => 'hashed', 'schedule' => '02:00']);
+    $run2 = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-06']);
+    $names = array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files']);
+    $day6 = array_values(array_filter($names, static function ($n) { return strpos($n, 'sm/2026-12-06/') === 0; }));
+    $hashed = synapse_backupkey::hashed_name($ed['names'], 'dave@example.net');
+    [$mh] = $restore('2026-12-06', $hashed);
+    $check($run2['ok'] && $day6 && !preg_grep('/@/', $day6) && in_array("sm/2026-12-06/$hashed/manifest.smb", $day6, true) && $mh['address'] === 'dave@example.net',
+        'hashed names: the folders of a day show no address; the manifest inside still names the mailbox for a restore');
+    synapse_mailbackup::save_options(['names' => 'address']);
+
+    // resume: small volumes; Backblaze fails the 5th upload (a run stops half way through a mailbox), then runs with
+    // little time each; every run continues where the last one stopped
+    synapse_backupengine::$test_target = 600000;
+    synapse_mailbackup::set_setting('b2_rate', '200000');
+    file_put_contents("$rdir/b2/ctl.json", json_encode(['faults' => ['b2_upload_file' => array_merge(array_fill(0, 4, 'ok'), array_fill(0, 6, 503))]]));
+    $busy = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-07']);
+    file_put_contents("$rdir/b2/ctl.json", '{}');
+    $partial = array_filter(synapse_backupengine::runs('2026-12-07'), static function ($r) { return $r['state'] === 'running' && (int) $r['volumes'] > 0; });
+    $tick = 3.0;
+    $first = synapse_backupengine::run($vt + 20, 'admin', ['day' => '2026-12-07']);
+    $more = [];
+    for ($i = 0; $i < 30; $i++) {
+        $tick = 1.0;
+        $more[] = $r = synapse_backupengine::run($vt + 40, 'admin', ['day' => '2026-12-07']);
+        if ($r['left'] === 0 && $r['ok']) {
+            break;
+        }
+    }
+    $tick = 0.0;
+    [$mr, $bobr] = $restore('2026-12-07', 'bob@example.org');
+    [$mra, $alicer] = $restore('2026-12-07', 'alice@example.com');
+    $check(!$busy['ok'] && strpos($busy['text'], 'busy') !== false && $partial && $first['left'] > 0 && end($more)['left'] === 0
+        && $sig($bobr) === $want_imap && count($mr['volumes']) === 2 && $sig($alicer) === $want_alice && count($mra['volumes']) >= 2,
+        'resume: a Backblaze outage half way through a mailbox keeps the uploaded volumes, a run out of time stops cleanly, and later runs finish with every message once');
+
+    // a stopped day: the next day's run marks the unfinished one as stopped
+    $edb->query("INSERT INTO synapse_b2_runs (day, mailbox_id, state, started_at, finished_at, progress, volumes, messages, bytes, error) VALUES ('2026-12-01', 99, 'running', 0, 0, '', 0, 0, 0, '')");
+    synapse_backupengine::$test_target = null;
+    synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
+    $old = $edb->query("SELECT state FROM synapse_b2_runs WHERE day = '2026-12-01'")->fetchColumn();
+
+    // the lock, and another install taking over
+    $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');
+    flock($lockfp, LOCK_EX);
+    $locked = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-09']);
+    flock($lockfp, LOCK_UN);
+    fclose($lockfp);
+    $set = synapse_backupkey::set_read((string) $store->get_data('sm/SYNAPSEMAIL-BACKUP.json'));
+    $set['writer'] = ['install' => 'ffffffffffffffff', 'since' => '2026-12-09T00:00:00Z'];
+    unset($set['tag']);
+    $store->put_data('sm/SYNAPSEMAIL-BACKUP.json', synapse_backupkey::set_json($set, $ed['auth']));
+    $taken = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-09']);
+    $names = array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files']);
+    $status = json_decode((string) synapse_mailbackup::setting('b2_status'), true);
+    $check($old === 'stopped' && !empty($locked['busy']) && !$taken['ok'] && strpos($taken['text'], 'took over') !== false && synapse_mailbackup::mode() === 'reader'
+        && !preg_grep('#^sm/2026-12-09/#', $names) && strpos((string) ($status['text'] ?? ''), 'took over') !== false,
+        'runs: an unfinished older day is marked stopped; a run that finds the lock taken waits; after another install took over, nothing is written and the admin page says why');
+
+    // b-R2: the real owner takes back a row another user made from their identity
+    $edb->query("INSERT INTO users (user_id, username) VALUES (7, 'mallory'), (8, 'ceo@example.org')");
+    $edb->query("INSERT INTO identities (identity_id, user_id, email, standard) VALUES (7, 7, 'ceo@example.org', 1)");
+    synapse_mailroutes::user_signed_in(7, 'ceo@example.org', 'mallory', 'x');
+    $mbx = synapse_mailroutes::mailbox_by_address('ceo@example.org');
+    $edb->query("UPDATE synapse_b2_mailboxes SET password = 'sm2:k1:x', password_by = 'user' WHERE id = ?", $mbx['id']);
+    synapse_mailbackup::save_config(['mode' => 'writer'] + synapse_mailbackup::config());
+    synapse_mailroutes::user_signed_in(8, 'ceo@example.org', 'CEO@example.org', 'ceo-pw');
+    $mbx2 = synapse_mailroutes::mailbox_by_address('ceo@example.org');
+    $check($mbx['source'] === 'identity' && $mbx['user_id'] === 7 && $mbx2['user_id'] === 8 && $mbx2['source'] === 'user' && $mbx2['login'] === 'CEO@example.org'
+        && $mbx2['password'] === '' && $mbx2['password_by'] === '',
+        'b-R2: the user who signs in with an address takes over the row another user made from their identity; the password stored there is deleted');
+
+    synapse_mailroutes::$test_db = synapse_mailroutes::$test_ring = synapse_mailroutes::$test_home = null;
+    synapse_mailroutes::$test_ssl = [];
+    synapse_mailbackup::$test_settings = synapse_mailbackup::$test_ring = synapse_mailbackup::$test_http = null;
+    synapse_mailbackup::$test_opt = [];
+    synapse_backupengine::$test_app = synapse_backupengine::$test_tmp = synapse_backupengine::$test_clock = null;
+    unset($edb);
+}
+proc_terminate($bproc);
+proc_close($bproc);
+proc_terminate($iproc);
+proc_close($iproc);
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($rdir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+    $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
+}
+rmdir($rdir);

@@ -60,13 +60,16 @@ $fail = static function ($status, $code, $h = []) use ($answer) {
     $answer($status, ['status' => $status, 'code' => $code, 'message' => "stub $code"], $h);
 };
 // one injected answer per call, in order: a status, "expired" (401 expired_auth_token), "slow" (429 with Retry-After: 7),
-// "busy" (503 with Retry-After: 20) or "limit" (400 auth_token_limit)
+// "busy" (503 with Retry-After: 20), "limit" (400 auth_token_limit), or "ok" (this call goes through)
 $fault = static function ($call) use (&$ctl, $dir, $fail) {
     if (empty($ctl['faults'][$call])) {
         return;
     }
     $f = array_shift($ctl['faults'][$call]);
     file_put_contents("$dir/ctl.json", json_encode($ctl));
+    if ($f === 'ok') {
+        return; // this call goes through; the next entries apply to later calls
+    }
     if ($f === 'expired') {
         $fail(401, 'expired_auth_token');
     }

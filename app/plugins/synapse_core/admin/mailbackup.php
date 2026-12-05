@@ -25,6 +25,7 @@
 
 namespace SynapseMail\Admin;
 
+use synapse_backupengine;
 use synapse_backupkey;
 use synapse_core;
 use synapse_mailbackup;
@@ -32,12 +33,13 @@ use synapse_mailroutes;
 
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailbackup.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailroutes.php';
+require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backupengine.php';
 
 const B2_SERVER_FIELDS = ['name', 'host', 'security', 'port', 'domains', 'private_ok', 'master_mode', 'master_user', 'test_mailbox'];
 
 function mailbackup_action($RC, $db, $admins, array &$A, $do)
 {
-    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect',
+    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect', 'b2_run',
         'b2_server_save', 'b2_server_delete', 'b2_included', 'b2_mailbox_add', 'b2_mailbox_password', 'b2_mailbox_remove', 'b2_optin'];
     // this page waits at most 30 s for Backblaze, so it answers before PHP or the web server gives up (review a-R1)
     synapse_mailbackup::interactive();
@@ -157,6 +159,48 @@ function mailbackup_action($RC, $db, $admins, array &$A, $do)
             synapse_mailbackup::disconnect();
             audit('disconnected mailbox backups from the B2 bucket ' . $c['bucket_name'] . ', path ' . $c['path']);
             flash('ok', 'Disconnected. This server forgot the connection; the backups in the bucket are unchanged.');
+            break;
+
+        /* ---------------- part c: Run now ---------------- */
+
+        case 'b2_run':
+            if (synapse_mailbackup::mode() !== 'writer') {
+                flash('fail', 'Only the install that writes the backups can run them.');
+                break;
+            }
+            $A['b2_run_until'] = time() + 3600;
+            audit('started a mailbox backup run from the admin page');
+            back('mailbackup', ['run' => 1]);
+            // no break: back() exits
+
+        case 'b2_step':
+            $json = !empty($_POST['json']);
+            if ((int) ($A['b2_run_until'] ?? 0) < time()) {
+                $r = ['ok' => false, 'text' => 'This run has ended. Press Run now to start again.'];
+                $again = false;
+            } else {
+                // a step of 20 s, inside the page's 30 s for Backblaze
+                $r = synapse_backupengine::run(microtime(true) + 20, 'admin', ['day' => date('Y-m-d')]);
+                $again = empty($r['busy']) ? $r['ok'] && $r['left'] > 0 : true;
+                if (!$again) {
+                    unset($A['b2_run_until']);
+                    audit('mailbox backup run from the admin page ended: ' . $r['text']);
+                }
+            }
+            if ($json) {
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => $r['ok'], 'text' => $r['text'], 'again' => $again, 'busy' => !empty($r['busy']),
+                    'next' => self_url(['view' => 'mailbackup'] + ($again ? ['run' => 1] : []))]);
+                exit;
+            }
+            flash($r['ok'] ? 'ok' : 'fail', $r['text']);
+            back('mailbackup', $again ? ['run' => 1] : []);
+            // no break: back() exits
+
+        case 'b2_run_stop':
+            unset($A['b2_run_until']);
+            audit('stopped the mailbox backup run on the admin page');
+            flash('ok', 'Stopped. What was uploaded stays; the next run continues from there.');
             break;
 
         /* ---------------- part b: mail servers and the mailbox list ---------------- */
@@ -325,6 +369,7 @@ function view_mailbackup(array $A)
             if ($c['mode'] === 'reader') {
                 $out[] = reader_section($c);
             } else {
+                $out[] = runs_section($c, $A);
                 $out[] = options_section($c);
             }
             $out[] = key_section($c);
@@ -332,6 +377,61 @@ function view_mailbackup(array $A)
     }
 
     return '<div class="adm-sections">' . implode('', array_filter($out)) . '</div>';
+}
+
+/* ---------------- part c: backup runs ---------------- */
+
+function runs_section(array $c, array $A)
+{
+    $running = (int) ($A['b2_run_until'] ?? 0) > time() && isset($_GET['run']);
+    $day = $running ? date('Y-m-d') : synapse_backupengine::day($c);
+    $st = synapse_backupengine::status($day);
+    $items = [];
+    if (synapse_backupengine::app_files() !== null) {
+        $items[] = ['id' => synapse_backupengine::APP_ID, 'label' => 'App data', 'sub' => 'users, settings, keys', 'route' => 'app'];
+    }
+    foreach (synapse_mailroutes::mailboxes() as $mb) {
+        if ($mb['included']) {
+            $items[] = ['id' => $mb['id'], 'label' => $mb['address'], 'sub' => $mb['effective'] !== '' ? $mb['effective'] : 'no route', 'route' => $mb['effective']];
+        }
+    }
+    $rows = '';
+    $count = ['good' => 0, 'all' => count($items)];
+    foreach ($items as $it) {
+        $r = $st['runs'][$it['id']] ?? null;
+        $state = $r['state'] ?? '';
+        $count['good'] += $state === 'good' ? 1 : 0;
+        $badge = [
+            'good' => badge('ok', 'Done'), 'running' => badge('info', 'In progress'), 'failed' => badge('fail', 'Failed'), 'stopped' => badge('warn', 'Stopped'),
+        ][$state] ?? ($it['route'] === 'R4' ? badge('off', 'Waits for sign-in') : ($it['route'] === '' ? badge('warn', 'No route') : badge('off', 'Not started')));
+        $rows .= '<tr><td class="adm-span"><b class="adm-mono">' . h($it['label']) . '</b> <small class="adm-dim">' . h($it['sub']) . '</small></td>'
+            . '<td data-label="State">' . $badge . '</td>'
+            . '<td class="adm-num" data-label="Messages">' . ($r ? number_format((int) $r['messages']) : '<span class="adm-dim">0</span>') . '</td>'
+            . '<td class="adm-num" data-label="Size">' . ($r ? h(size((int) $r['bytes'])) : '<span class="adm-dim">0</span>') . '</td>'
+            . '<td class="adm-num" data-label="Files">' . ($r ? (int) $r['volumes'] + ($state === 'good' ? 1 : 0) : 0) . '</td>'
+            . '<td class="adm-span" data-label="Note">' . ($r && $r['error'] !== '' ? '<small>' . h($r['error']) . '</small>' : '<span class="adm-dim">' . ($state === 'good' ? h(short_time(gmdate('Y-m-d H:i:s', (int) $r['finished_at']) . ' +0000')) : '') . '</span>') . '</td></tr>';
+    }
+    $last = $st['last'];
+    $cron = (int) synapse_core::setting('cron_last');
+    $facts = '<dl class="adm-dl"><dt>Backup day</dt><dd>' . h($day) . ' · ' . $count['good'] . ' of ' . $count['all'] . ' done</dd>'
+        . '<dt>Last run</dt><dd>' . ($last ? h(short_time(gmdate('Y-m-d H:i:s', (int) $last['time']) . ' +0000')) . ' UTC, ' . h(['cron' => 'scheduled', 'admin' => 'Run now'][$last['who']] ?? $last['who']) . ': '
+            . ($last['ok'] ? '' : badge('fail', 'Failed') . ' ') . h($last['text']) : 'never') . '</dd>'
+        . '<dt>Scheduled tasks</dt><dd>' . ($cron && time() - $cron < 7200 ? 'last ran ' . h(short_time(gmdate('Y-m-d H:i:s', $cron) . ' +0000')) . ' UTC'
+            : badge('warn', 'Not running') . ' Add a cron job every 15 minutes: <code>php ' . h(INSTALL_PATH . 'plugins/synapse_core/bin/tasks.php') . '</code>. Until then, use Run now.') . '</dd></dl>';
+    $table = '<div class="adm-table-wrap"><table class="adm-table adm-cards"><thead><tr><th scope="col">Backup</th><th scope="col">State</th><th scope="col" class="adm-num">Messages</th>'
+        . '<th scope="col" class="adm-num">Size</th><th scope="col" class="adm-num">Files</th><th scope="col">Note</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+    if ($running) {
+        $action = '<div class="adm-run" role="status" aria-live="polite"><p id="b2RunText">Backing up. Keep this page open; each step takes up to 20 seconds.</p></div>'
+            . '<form method="post" class="adm-form" id="b2Step" data-auto="1"><input type="hidden" name="csrf" value="' . h($GLOBALS['A']['csrf']) . '"><input type="hidden" name="do" value="b2_step">'
+            . '<div class="adm-form-actions">' . button('Continue', ['tone' => 'ghost', 'icon' => 'play']) . '</div></form>'
+            . form('b2_run_stop', '<div class="adm-form-actions">' . button('Stop', ['tone' => 'ghost', 'icon' => 'square']) . '</div>', 'adm-form');
+    } else {
+        $action = form('b2_run', code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Run now', ['icon' => 'play']) . '</div>'
+            . '<p class="adm-hint">Backs up what is not done today while this page stays open, in steps of 20 seconds. For hosts without scheduled tasks, or to test.</p>', 'adm-form');
+    }
+
+    return card('Backup runs', '<p class="adm-hint">Each day every included mailbox and the app data are copied in full. Mailboxes read while their users are signed in (R4) are backed up during their sessions.</p>'
+        . $facts . $table . '<div class="adm-run-actions">' . $action . '</div>', ['icon' => 'history']);
 }
 
 /* ---------------- part b: mail servers and mailboxes ---------------- */
@@ -447,6 +547,18 @@ function source_text(array $r)
     return ['admin' => 'added here', 'user' => 'signs in', 'identity' => 'from the user\'s identity (signs in as ' . $r['login'] . ')'][$r['source']] ?? '';
 }
 
+/** The last finished backup of a mailbox, or the last run's error */
+function last_backup(array $mb)
+{
+    $r = json_decode((string) $mb['last_result'], true);
+    $good = $mb['last_run'] ? h(gmdate('M j, Y H:i', $mb['last_run'])) . ' UTC' : 'not yet';
+    if (is_array($r) && !empty($r['ok'])) {
+        return $good . ' <small class="adm-dim">' . number_format((int) ($r['messages'] ?? 0)) . ' messages, ' . h(size((int) ($r['bytes'] ?? 0))) . '</small>';
+    }
+
+    return $good . (is_array($r) && !empty($r['text']) ? '<br>' . badge('fail', 'Last try failed') . ' <small>' . h($r['text']) . '</small>' : '');
+}
+
 function test_result($json)
 {
     $t = json_decode((string) $json, true);
@@ -505,6 +617,7 @@ function mailbox_page(array $mb, array $servers)
             'identity' => 'its user signed in as ' . h($mb['login']) . '; the address is from the user\'s identity, which the user can change'][$mb['source']] . '</dd>'
         . '<dt>Password</dt><dd>' . h($pw) . '</dd>'
         . '<dt>Backed up</dt><dd>' . ($mb['included'] ? 'yes' : 'no, excluded') . '</dd>'
+        . '<dt>Last backup</dt><dd>' . last_backup($mb) . '</dd>'
         . '<dt>Last test</dt><dd>' . ($ok === null ? 'never' : badge($ok ? 'ok' : 'fail', $ok ? 'Passed' : 'Failed') . ' ' . h(gmdate('M j, Y H:i', $mb['tested_at'])) . ' UTC<br><small>' . h($text) . '</small>') . '</dd></dl>';
     $test = form('b2_mailbox_test', $id . '<input type="hidden" name="stay" value="1"><div class="adm-form-actions">' . button('Test the route', ['icon' => 'plug', 'attrs' => ['data-busy' => 'Testing…']]) . '</div>', 'adm-form');
     $set = '<details class="adm-more"><summary>' . ($mb['password'] === '' ? 'Enter its password (R3)' : 'Change its password') . '</summary>'

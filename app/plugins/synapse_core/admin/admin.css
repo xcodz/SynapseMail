@@ -300,6 +300,10 @@ textarea.adm-input { height: auto; padding: 10px 12px; line-height: 1.5; resize:
 .adm-more { border-top: 1px solid var(--line); padding-top: 14px; }
 .adm-more summary { color: var(--text); font-weight: 600; cursor: pointer; }
 .adm-more > p, .adm-more > .adm-form { margin-top: 14px; }
+.adm-run { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.adm-run p { margin: 0; }
+.adm-run-actions { max-width: 560px; margin-top: 16px; display: grid; gap: 12px; }
+.adm-card-b > .adm-dl { margin-bottom: 14px; }
 .adm-picker { margin: 0; min-width: 280px; }
 .adm-grid-deliv { grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); }
 .adm-grid-deliv .adm-span-2 { grid-column: auto; }

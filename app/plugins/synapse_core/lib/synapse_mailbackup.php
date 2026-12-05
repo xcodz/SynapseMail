@@ -122,6 +122,34 @@ class synapse_mailbackup
         return self::open_get('b2_app_key', 'b2:admin');
     }
 
+    /** A settings row of the backups (status, measured upload speed), through the same test hook */
+    public static function setting($k)
+    {
+        return self::get($k);
+    }
+
+    public static function set_setting($k, $v)
+    {
+        self::put($k, $v);
+    }
+
+    /**
+     * What writing backups needs: the current public key and its fingerprint, the authentication key (manifest tags)
+     * and the name key (hashed folder names). Null when this install does not write the backups or a key cannot be read.
+     */
+    public static function writer_keys()
+    {
+        $c = self::config();
+        $public = base64_decode((string) $c['public'], true);
+        $auth = self::open_get('b2_auth', 'b2:auth');
+        $names = self::open_get('b2_names', 'b2:names');
+        if ($c['mode'] !== 'writer' || $public === false || strlen($public) !== 32 || $auth === null || $names === null) {
+            return null;
+        }
+
+        return ['public' => $public, 'fingerprint' => $c['fingerprint'], 'auth' => $auth, 'names' => $names];
+    }
+
     /* ---------------- checks of what the admin entered ---------------- */
 
     /**
@@ -201,9 +229,9 @@ class synapse_mailbackup
      * ADMIN_SECONDS in all (retries and each request), so the page answers before PHP or the web server gives up.
      * The scheduled runs keep the saved request timeout and their own deadline.
      */
-    public static function interactive($now = null)
+    public static function interactive($now = null, $seconds = self::ADMIN_SECONDS)
     {
-        self::$deadline = ($now ?? microtime(true)) + self::ADMIN_SECONDS;
+        self::$deadline = ($now ?? microtime(true)) + $seconds;
     }
 
     /** Back to the scheduled-run behaviour (tests) */

@@ -681,3 +681,6 @@ $check($b2rk['done'] >= 3 && strpos($b2rows['b2_auth'], 'sm2:k2:') === 0 && syna
 unset($b2kdb);
 array_map('unlink', glob("$b2kdir/*") ?: []);
 rmdir($b2kdir);
+
+// part c: the volume format and the backup engine
+require __DIR__ . '/selftest-b2run.php';

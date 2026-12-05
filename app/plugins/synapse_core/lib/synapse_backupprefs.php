@@ -117,6 +117,33 @@ class synapse_backupprefs
         return $args;
     }
 
+    /**
+     * Hook refresh (the webmail's periodic request): an R4 mailbox (no stored password, no master login) is backed up in
+     * short steps while its user is signed in, with the session's own connection. At most one step every two minutes,
+     * only while backups are on, and never while another inbox is open.
+     */
+    public static function refresh($args)
+    {
+        $c = json_decode((string) synapse_core::setting('b2'), true);
+        $rcmail = rcmail::get_instance();
+        if (!is_array($c) || ($c['mode'] ?? '') !== 'writer' || empty($c['enabled']) || empty($rcmail->user->ID)
+            || time() - (int) ($_SESSION['synapse_b2_step'] ?? 0) < 120 || (class_exists('synapse_inbox', false) && synapse_inbox::active())) {
+            return $args;
+        }
+        $_SESSION['synapse_b2_step'] = time();
+        try {
+            require_once __DIR__ . '/synapse_backupengine.php';
+            $storage = $rcmail->get_storage();
+            if (synapse_backupkey::available() && $storage instanceof rcube_imap && $storage->check_connection()) {
+                synapse_backupengine::session_step($rcmail->user->ID, $storage->conn);
+            }
+        } catch (Throwable $e) {
+            rcube::raise_error($e, true, false); // a backup problem never disturbs the webmail
+        }
+
+        return $args;
+    }
+
     /** Hook password_change: a password the user stored for backups becomes the new one */
     public static function password_change($args)
     {

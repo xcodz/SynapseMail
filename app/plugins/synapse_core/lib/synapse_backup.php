@@ -37,6 +37,21 @@ class synapse_backup
     /** @return array [encrypted file contents, key for humans] */
     public static function create($db_file, $cfg_file, $version)
     {
+        $payload = self::payload($db_file, $cfg_file, $version);
+        $key = random_bytes(32);
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt($payload, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, self::MAGIC);
+
+        return [self::MAGIC . $iv . $tag . $ct, self::key_to_text($key)];
+    }
+
+    /**
+     * The app data as one gzip of JSON {meta, db, config}: a consistent SQLite snapshot without caches and sessions,
+     * and config/synapse.inc.php. Used by create() (the .smbk file) and by the daily copy in the mailbox backups.
+     */
+    public static function payload($db_file, $cfg_file, $version)
+    {
         $snap = self::snapshot($db_file, dirname($db_file) . '/backup-' . bin2hex(random_bytes(6)) . '.tmp');
         try {
             $pdo = new PDO('sqlite:' . $snap, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -56,12 +71,8 @@ class synapse_backup
         } finally {
             @unlink($snap);
         }
-        $key = random_bytes(32);
-        $iv = random_bytes(12);
-        $tag = '';
-        $ct = openssl_encrypt($payload, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, self::MAGIC);
 
-        return [self::MAGIC . $iv . $tag . $ct, self::key_to_text($key)];
+        return $payload;
     }
 
     /** Decrypt and validate a backup; throws RuntimeException with a message for the admin */

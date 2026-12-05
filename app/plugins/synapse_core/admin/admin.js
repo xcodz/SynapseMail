@@ -112,6 +112,25 @@
     });
   });
 
+  // mailbox backups, Run now (CE-015): steps of the run while the page is open; the Continue button works without this
+  var step = document.getElementById('b2Step');
+  if (step && step.dataset.auto) {
+    var out = document.getElementById('b2RunText');
+    var go = function () {
+      var fd = new FormData(step);
+      fd.append('json', '1');
+      fetch(location.href, { method: 'POST', body: fd, credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          out.textContent = j.text;
+          if (j.again) setTimeout(go, j.busy ? 5000 : 400);
+          else setTimeout(function () { location.href = j.next; }, 1500);
+        })
+        .catch(function () { out.textContent = 'The connection to this page was lost. Press Continue.'; });
+    };
+    go();
+  }
+
   // recovery kit (CE-015): fill a form from a kit file read here (it is never uploaded); download or print the kit
   all('[data-kit-fill]').forEach(function (inp) {
     var note = inp.parentNode.querySelector('small'), first = note ? note.textContent : '';

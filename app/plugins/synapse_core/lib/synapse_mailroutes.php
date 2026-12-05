@@ -611,6 +611,8 @@ class synapse_mailroutes
                 // from an identity never links a row (review b-R1).
                 self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `user_id` = ? WHERE `address` = ? AND `user_id` = 0', (int) $u['user_id'], $address);
                 $known[$address] = (int) $u['user_id'];
+            } elseif ($source === 'user' && $known[$address] !== (int) $u['user_id'] && ($mb = self::mailbox_by_address($address)) && self::take_back($mb, $u['user_id'], $u['username'])) {
+                $known[$address] = (int) $u['user_id']; // b-R2: the real owner takes a row made from someone's identity
             }
         }
 
@@ -662,14 +664,16 @@ class synapse_mailroutes
     }
 
     /**
-     * The list for the admin page: every mailbox with its route (R1 to R4, or '' when none fits) and its server.
-     * Sealed passwords are not returned, only whether one is stored.
+     * The list for the admin page: every mailbox (or one user's) with its route (R1 to R4, or '' when none fits) and its
+     * server. Sealed passwords are not returned, only whether one is stored.
      */
-    public static function mailboxes()
+    public static function mailboxes($user_id = null)
     {
         $servers = self::servers();
         $out = [];
-        foreach (self::rows('SELECT * FROM ' . self::t('synapse_b2_mailboxes') . ' ORDER BY `address`') as $r) {
+        $rows = $user_id === null ? self::rows('SELECT * FROM ' . self::t('synapse_b2_mailboxes') . ' ORDER BY `address`')
+            : self::rows('SELECT * FROM ' . self::t('synapse_b2_mailboxes') . ' WHERE `user_id` = ? ORDER BY `address`', (int) $user_id);
+        foreach ($rows as $r) {
             $r = self::typed($r);
             $route = self::route($r, $servers);
             $r['has_password'] = $r['password'] !== '';
@@ -929,6 +933,8 @@ class synapse_mailroutes
             return;
         }
         if (!self::owns($mb, $user_id, $login)) {
+            self::take_back($mb, $user_id, $login); // b-R2: only a row made from someone's identity, for the real owner
+
             return;
         }
         self::claim($mb, $user_id);
@@ -936,6 +942,26 @@ class synapse_mailroutes
             self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . ' SET `password` = ? WHERE `id` = ? AND `password_by` = ? AND `user_id` = ?',
                 self::seal($password, 'b2:mbox:' . $mb['id']), $mb['id'], 'user', (int) $user_id);
         }
+    }
+
+    /**
+     * Review b-R2: a row another user made from their identity goes to the user whose sign-in name is that address.
+     * The password stored there was the other user's and is deleted. Returns true when the row moved.
+     */
+    private static function take_back(array $mb, $user_id, $login)
+    {
+        if ($mb['source'] !== 'identity' || (int) $user_id <= 0 || self::clean_address($login) !== $mb['address']) {
+            return false;
+        }
+        $n = self::exec('UPDATE ' . self::t('synapse_b2_mailboxes') . " SET `user_id` = ?, `login` = ?, `source` = 'user',"
+            . " `password` = CASE WHEN `password_by` = 'user' THEN '' ELSE `password` END, `password_by` = CASE WHEN `password_by` = 'user' THEN '' ELSE `password_by` END"
+            . " WHERE `id` = ? AND `source` = 'identity' AND `user_id` = ?", (int) $user_id, mb_substr(trim((string) $login), 0, 255), $mb['id'], $mb['user_id']);
+        if ($n > 0 && class_exists('synapse_core', false) && defined('RCUBE_INSTALL_PATH')) {
+            synapse_core::security_log('mailbox backups: ' . $mb['address'] . ' moved to the user who signs in with it (it came from the identity of user '
+                . $mb['user_id'] . ($mb['password_by'] === 'user' ? '; that user\'s stored password was deleted' : '') . ')');
+        }
+
+        return $n > 0;
     }
 
     /** The admin no longer lets users store their password: every password a user stored is deleted */
