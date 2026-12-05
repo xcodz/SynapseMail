@@ -131,6 +131,38 @@
     go();
   }
 
+  // mailbox backups, restore (CE-015): the key (and a mailbox password) stay in this page's memory for the steps,
+  // never in the page or the browser's storage; closing the page drops them
+  var rest = document.getElementById('b2Restore');
+  if (rest) {
+    rest.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var fd = new FormData(rest), key = String(fd.get('recovery') || ''), pw = String(fd.get('mbox_pw') || ''), csrf = String(fd.get('csrf'));
+      var box = document.getElementById('b2RestoreBox'), out = document.getElementById('b2RestoreText');
+      all('input[name=recovery], input[name=mbox_pw], input[name=code]', rest).forEach(function (i) { i.value = ''; });
+      rest.hidden = true;
+      box.hidden = false;
+      out.textContent = 'Opening the backup…';
+      fd.append('json', '1');
+      var send = function (data) {
+        return fetch(location.href, { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (r) { return r.json(); });
+      };
+      var done = function (j) {
+        key = pw = '';
+        out.textContent = j.text;
+        setTimeout(function () { location.href = j.next; }, j.ok ? 2500 : 6000);
+      };
+      var step = function () {
+        var f = new FormData();
+        f.append('csrf', csrf); f.append('do', 'b2_restore_step'); f.append('recovery', key); f.append('mbox_pw', pw); f.append('json', '1');
+        send(f).then(function (j) { if (j.again) { out.textContent = j.text; setTimeout(step, 300); } else done(j); })
+          .catch(function () { key = pw = ''; out.textContent = 'The connection to this page was lost. Enter the key again to go on.'; });
+      };
+      send(fd).then(function (j) { if (j.again) { out.textContent = j.text; step(); } else done(j); })
+        .catch(function () { key = pw = ''; out.textContent = 'The connection to this page was lost. Enter the key again to go on.'; });
+    });
+  }
+
   // recovery kit (CE-015): fill a form from a kit file read here (it is never uploaded); download or print the kit
   all('[data-kit-fill]').forEach(function (inp) {
     var note = inp.parentNode.querySelector('small'), first = note ? note.textContent : '';

@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli' || !isset($check)) {
 }
 
 require_once __DIR__ . '/../lib/synapse_backupengine.php';
+require_once __DIR__ . '/../lib/synapse_backuprestore.php';
 
 $rk = synapse_backupkey::derive(synapse_backupkey::create());
 $rdir = sys_get_temp_dir() . '/smrun-' . bin2hex(random_bytes(4));
@@ -428,6 +429,147 @@ if ($up) {
     $check($old === 'stopped' && !empty($locked['busy']) && !$taken['ok'] && strpos($taken['text'], 'took over') !== false && synapse_mailbackup::mode() === 'reader'
         && !preg_grep('#^sm/2026-12-09/#', $names) && strpos((string) ($status['text'] ?? ''), 'took over') !== false,
         'runs: an unfinished older day is marked stopped; a run that finds the lock taken waits; after another install took over, nothing is written and the admin page says why');
+
+    /* ---------------- part e: restore (this install is restore-only now, as a new server after a move) ---------------- */
+
+    $appended = static function () use ($rdir) {
+        return json_decode((string) @file_get_contents("$rdir/mail.json.appended.json"), true) ?: ['folders' => [], 'messages' => []];
+    };
+    $restore_run = static function (array $o, $key, $pw = '', $span = 600) use ($store, &$vt, $clock) {
+        $c = synapse_mailbackup::config();
+        synapse_backuprestore::cancel();
+        $st = synapse_backuprestore::start($store, $c, $o, $key, $pw);
+        $out = ['start' => $st, 'steps' => 0, 'end' => null];
+        while ($st['ok'] && $out['steps'] < 60) {
+            $out['end'] = synapse_backuprestore::step($store, $c, $key, $pw, $vt + $span, $clock);
+            $out['steps']++;
+            if ($out['end']['done'] || !$out['end']['ok']) {
+                break;
+            }
+        }
+
+        return $out;
+    };
+    $bobsrc = [];
+    foreach ($imail['folders'] as $f) {
+        foreach ($f['messages'] as $m) {
+            $bobsrc[] = $f['name'] . '|' . md5($m['body']);
+        }
+    }
+    sort($bobsrc);
+    $wrongk = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'test' => true], synapse_backupkey::to_text(synapse_backupkey::create()));
+    $typok = $ek['key'];
+    $typok[3] = $typok[3] === 'A' ? 'B' : 'A';
+    $typor = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'test' => true], $typok);
+    $t1 = $restore_run(['day' => '2026-12-07', 'folder' => 'bob@example.org', 'test' => true], $ek['key']);
+    $check(synapse_mailbackup::mode() === 'reader' && !$wrongk['ok'] && strpos($wrongk['error'], 'not encrypted for this recovery key') !== false && !$typor['ok'] && strpos($typor['error'], 'characters of the recovery key are wrong') !== false
+        && $t1['end']['ok'] && $t1['end']['done'] && $t1['end']['job']['checked'] === 4 && strpos($t1['end']['text'], 'Test restore finished') !== false && $appended()['messages'] === [],
+        'restore: a key that is not this backup\'s or has a typo is refused; a test restore checks every file and message and writes nothing');
+
+    // into bob's mailbox through the master login, under "Restored <day>", in short steps (the cursor moves inside a volume)
+    $tick = 1.0;
+    $r1 = $restore_run(['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $byid = (int) synapse_mailroutes::mailbox_by_address('bob@example.org')['id'], 'mode' => 'restored'], $ek['key'], '', 4);
+    $tick = 0.0;
+    $w = $appended();
+    $got = array_map(static function ($m) { return str_replace('Restored 2026-12-07.', '', $m['folder']) . '|' . $m['md5']; }, $w['messages']);
+    sort($got);
+    $flags = array_column(array_map(static function ($m) { return [$m['md5'], $m['flags']]; }, $w['messages']), 1, 0);
+    $check($r1['end']['done'] && $r1['end']['ok'] && $r1['steps'] > 2 && $got === $bobsrc && in_array('Restored 2026-12-07', $w['folders'], true)
+        && in_array('Restored 2026-12-07.Sent', $w['folders'], true) && $flags[md5("Subject: two\r\n\r\n" . $big)] === ['\\Seen', '\\Flagged', '$Forwarded']
+        && $w['messages'][0]['date'] === '01-Dec-2026 09:00:00 +0000',
+        'restore: every message goes back once, with its flags and date, into "Restored <day>" with the folders of the backup, also when it runs in many short steps');
+
+    // one folder into its original place, into a mailbox read with its stored password (R3)
+    $r2 = $restore_run(['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => (int) synapse_mailroutes::mailbox_by_address('dave@example.net')['id'], 'mode' => 'original', 'only' => 'Sent'], $ek['key']);
+    $bad_only = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $byid, 'only' => 'Nope'], $ek['key']);
+    $w2 = $appended()['messages'];
+    $check($r2['end']['done'] && $r2['end']['job']['written'] === 1 && $r2['end']['job']['skipped'] === 3 && end($w2)['folder'] === 'Sent' && !$bad_only['ok'] && strpos($bad_only['error'], 'INBOX, Sent') !== false,
+        'restore: one folder of a backup into the original folder of another mailbox; a folder the backup does not have is named with the ones it has');
+
+    // a mailbox no stored secret can write (R4): its password is asked for and used for this restore only
+    $erin_id = (int) synapse_mailroutes::mailbox_by_address('erin@example.net')['id'];
+    $nopw = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $erin_id], $ek['key']);
+    $r3 = $restore_run(['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $erin_id], $ek['key'], 'erin-pw');
+    $check(!$nopw['ok'] && strpos($nopw['error'], 'enter its password') !== false && $r3['end']['done'] && $r3['end']['job']['written'] === 4 && $r3['end']['job']['target']['needs_password']
+        && strpos(json_encode(synapse_mailbackup::$test_settings), 'erin-pw') === false && strpos(json_encode(synapse_mailbackup::$test_settings), $ek['key']) === false,
+        'restore: a mailbox read only while its user is signed in takes its password for this restore; neither the password nor the key is stored with the job');
+
+    // into the Maildir of this account (R1): tmp then cur, flags in the file name, folders subscribed, quota recounted
+    file_put_contents("$home/mail/example.com/alice/maildirsize", "0S\n");
+    $r4 = $restore_run(['day' => '2026-12-07', 'folder' => 'alice@example.com', 'target' => (int) synapse_mailroutes::mailbox_by_address('alice@example.com')['id']], $ek['key']);
+    $inbox = glob("$home/mail/example.com/alice/.Restored 2026-12-07.INBOX/cur/*") ?: [];
+    $sent = glob("$home/mail/example.com/alice/.Restored 2026-12-07.Sent/cur/*") ?: [];
+    $subs = (string) @file_get_contents("$home/mail/example.com/alice/subscriptions");
+    $bodies = array_map('md5_file', $inbox);
+    sort($bodies);
+    $want = [md5("Subject: a1\r\n\r\nalpha"), md5("Subject: a2\r\n\r\n" . substr($big, 0, 1500000)), md5("Subject: a3\r\n\r\ngamma")];
+    sort($want);
+    $check($r4['end']['done'] && count($inbox) === 3 && count($sent) === 1 && $bodies === $want && count(preg_grep('/:2,FR$/', $inbox)) === 1 && count(preg_grep('/:2,S$/', $sent)) === 1
+        && strpos($subs, "Restored 2026-12-07\n") !== false && strpos($subs, "Restored 2026-12-07.INBOX\n") !== false && !is_file("$home/mail/example.com/alice/maildirsize")
+        && glob("$home/mail/example.com/alice/.Restored 2026-12-07.INBOX/tmp/*") === [],
+        'restore (R1): messages land in the Maildir with their flags in the file names, the folders are subscribed, and Dovecot recounts the quota');
+
+    // a file replaced in the bucket stops the restore before anything of it is written; another key cannot go on with a job
+    $store->put_data('sm/2026-12-07/dave@example.net/000001.smb', 'replaced');
+    $r5 = $restore_run(['day' => '2026-12-07', 'folder' => 'dave@example.net', 'test' => true], $ek['key']);
+    synapse_backuprestore::cancel();
+    $s6 = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-08', 'folder' => 'bob@example.org', 'test' => true], $ek['key']);
+    $o6 = synapse_backuprestore::step($store, synapse_mailbackup::config(), synapse_backupkey::to_text(synapse_backupkey::create()), '', $vt + 600, $clock);
+    $check(!$r5['end']['ok'] && strpos($r5['end']['text'], 'is not the one its manifest lists') !== false && $r5['end']['job']['state'] === 'failed'
+        && $s6['ok'] && !$o6['ok'] && !$o6['done'] && strpos($o6['text'], 'another recovery key') !== false,
+        'restore: a volume changed or replaced in the bucket stops it with a plain reason; a job goes on only with the key it was started with');
+
+    // the app data copy: a test restore opens and checks it
+    $r7 = $restore_run(['day' => '2026-12-08', 'folder' => '_app', 'test' => true], $ek['key']);
+    $check($r7['end']['ok'] && $r7['end']['done'] && strpos($r7['end']['text'], 'opens with this key. Nothing was changed') !== false,
+        'restore: the app data copy of a day opens with the key (test restore)');
+    synapse_backuprestore::cancel();
+
+    // the app data restore keeps this server's backup connection, install id, mail servers and mailbox list (sealed again)
+    $adir = "$rdir/app2";
+    mkdir($adir);
+    $ringA = synapse_secret::make_ring(['k7' => synapse_secret::new_key()], 'k7');
+    $ringB = synapse_secret::make_ring(['k1' => synapse_secret::new_key()], 'k1');
+    $cfgline = static function (array $ring, $kid) {
+        return "<?php\n\$config['des_key'] = 'abcdefghijklmnopqrstuvwx';\n\$config['synapse_keys'] = ['" . $kid . "' => '" . base64_encode($ring['keys'][$kid]) . "'];\n\$config['synapse_key_id'] = '" . $kid . "';\n";
+    };
+    file_put_contents("$adir/a.php", $cfgline($ringA, 'k7'));
+    file_put_contents("$adir/b.php", $cfgline($ringB, 'k1'));
+    foreach (['a', 'b'] as $x) {
+        $xdb = new synapse_selftest_db("$adir/$x.db");
+        $xdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `username` text, `preferences` text)');
+        $xdb->query('CREATE TABLE session (`sess_id` text, `changed` text, `ip` text, `vars` text)');
+        synapse_schema::migrate($xdb);
+        if ($x === 'a') {
+            $xdb->query("INSERT INTO users (user_id, username) VALUES (1, 'ann@example.com'), (2, 'bo')");
+            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'aaaaaaaaaaaaaaaa'), ('b2', '{\"mode\":\"writer\",\"path\":\"old\"}')");
+        } else {
+            $xdb->query("INSERT INTO users (user_id, username) VALUES (5, 'zed@example.com'), (6, 'bo')");
+            $xdb->query("INSERT INTO synapse_settings (k, v) VALUES ('install_id', 'bbbbbbbbbbbbbbbb'), ('b2', '{\"mode\":\"reader\",\"path\":\"sm\"}'), ('b2_app_key', ?)",
+                synapse_secret::seal('APPKEY', 'b2:admin', $ringB));
+            $xdb->query("INSERT INTO synapse_b2_servers (id, name, host, port, security, domains, private_ok, master_mode, master_user, master_password, created_at, tested_at)"
+                . " VALUES (3, 'B', 'mail.example.com', 993, 'ssl', '', 0, 'dovecot', 'm', ?, 0, 0)", synapse_secret::seal('MPW', 'b2:server:3', $ringB));
+            $xdb->query("INSERT INTO synapse_b2_mailboxes (id, address, login, user_id, source, included, password, password_by, route, tested_at, test_result, last_run, last_result, created_at)"
+                . " VALUES (4, 'bo@example.com', 'bo', 6, 'user', 1, ?, 'admin', '', 0, '', 0, '', 0), (5, 'zed@example.com', 'zed@example.com', 5, 'user', 1, '', '', '', 0, '', 0, '', 0)",
+                synapse_secret::seal('BOPW', 'b2:mbox:4', $ringB));
+        }
+        unset($xdb);
+    }
+    $abackup = json_decode((string) gzdecode(synapse_backup::payload("$adir/a.db", "$adir/a.php", 'test')), true);
+    synapse_backuprestore::$test_ring = $ringB;
+    $abefore = synapse_backuprestore::app_restore($abackup, "$adir/b.db", "$adir/b.php");
+    synapse_backuprestore::$test_ring = null;
+    $bdb = new PDO("sqlite:$adir/b.db");
+    $bset = $bdb->query('SELECT k, v FROM synapse_settings')->fetchAll(PDO::FETCH_KEY_PAIR);
+    $bmb = $bdb->query('SELECT id, user_id, password FROM synapse_b2_mailboxes ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+    $bsrv = $bdb->query('SELECT master_password FROM synapse_b2_servers WHERE id = 3')->fetchColumn();
+    $busers = $bdb->query('SELECT username FROM users ORDER BY user_id')->fetchAll(PDO::FETCH_COLUMN);
+    $bdb = null;
+    $check($busers === ['ann@example.com', 'bo'] && $bset['install_id'] === 'bbbbbbbbbbbbbbbb' && strpos($bset['b2'], '"reader"') !== false
+        && synapse_secret::open($bset['b2_app_key'], 'b2:admin', $ringA) === 'APPKEY' && synapse_secret::open($bsrv, 'b2:server:3', $ringA) === 'MPW'
+        && (int) $bmb[0]['user_id'] === 2 && synapse_secret::open($bmb[0]['password'], 'b2:mbox:4', $ringA) === 'BOPW' && (int) $bmb[1]['user_id'] === 0
+        && strpos((string) file_get_contents("$adir/b.php"), "'k7' =>") !== false && is_file($abefore),
+        'app data restore: users and settings come back from the backup; this server keeps its install id, backup connection, mail servers and mailbox list, its secrets sealed again with the restored keys');
 
     // b-R2: the real owner takes back a row another user made from their identity
     $edb->query("INSERT INTO users (user_id, username) VALUES (7, 'mallory'), (8, 'ceo@example.org')");

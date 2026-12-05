@@ -27,6 +27,7 @@ namespace SynapseMail\Admin;
 
 use synapse_backupengine;
 use synapse_backupkey;
+use synapse_backuprestore;
 use synapse_core;
 use synapse_mailbackup;
 use synapse_mailroutes;
@@ -34,12 +35,13 @@ use synapse_mailroutes;
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailbackup.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailroutes.php';
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backupengine.php';
+require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_backuprestore.php';
 
 const B2_SERVER_FIELDS = ['name', 'host', 'security', 'port', 'domains', 'private_ok', 'master_mode', 'master_user', 'test_mailbox'];
 
 function mailbackup_action($RC, $db, $admins, array &$A, $do)
 {
-    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect', 'b2_run',
+    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect', 'b2_run', 'b2_restore_start',
         'b2_server_save', 'b2_server_delete', 'b2_included', 'b2_mailbox_add', 'b2_mailbox_password', 'b2_mailbox_remove', 'b2_optin'];
     // this page waits at most 30 s for Backblaze, so it answers before PHP or the web server gives up (review a-R1)
     synapse_mailbackup::interactive();
@@ -49,7 +51,14 @@ function mailbackup_action($RC, $db, $admins, array &$A, $do)
     }
     // part b actions belong to the Mailboxes tab (and a server or mailbox page)
     $more = strncmp($do, 'b2_server_', 10) === 0 || strncmp($do, 'b2_mailbox_', 11) === 0 || in_array($do, ['b2_included', 'b2_optin'], true) ? ['tab' => 'mailboxes'] : [];
+    $more = strncmp($do, 'b2_restore_', 11) === 0 ? ['tab' => 'restore'] : $more;
     if (in_array($do, $stepup, true) && ($err = admin_stepup($RC, $db, $admins, $A['id'])) !== true) {
+        if (!empty($_POST['json'])) {
+            header('Content-Type: application/json');
+            echo json_encode(['ok' => false, 'text' => $err, 'again' => false, 'next' => self_url(['view' => 'mailbackup'] + $more + array_intersect_key($_POST, array_flip(['day']))
+                + (isset($_POST['folder']) ? ['rb' => (string) $_POST['folder']] : []))]);
+            exit;
+        }
         flash('fail', $err);
         if ($do === 'b2_connect') {
             $A['b2_form'] = array_intersect_key($_POST, array_flip(['bucket_name', 'bucket_id', 'key_id', 'path']));
@@ -159,6 +168,60 @@ function mailbackup_action($RC, $db, $admins, array &$A, $do)
             synapse_mailbackup::disconnect();
             audit('disconnected mailbox backups from the B2 bucket ' . $c['bucket_name'] . ', path ' . $c['path']);
             flash('ok', 'Disconnected. This server forgot the connection; the backups in the bucket are unchanged.');
+            break;
+
+        /* ---------------- part e: restore ---------------- */
+
+        case 'b2_restore_start':
+        case 'b2_restore_step':
+            $json = !empty($_POST['json']);
+            $key = (string) ($_POST['recovery'] ?? '');
+            $pw = (string) ($_POST['mbox_pw'] ?? '');
+            try {
+                $store = synapse_mailbackup::store();
+                if ($do === 'b2_restore_start') {
+                    $o = ['day' => $_POST['day'] ?? '', 'folder' => $_POST['folder'] ?? '', 'target' => (int) ($_POST['target'] ?? 0),
+                        'mode' => $_POST['mode'] ?? '', 'only' => $_POST['only'] ?? '', 'test' => !empty($_POST['test'])];
+                    $s = synapse_backuprestore::start($store, synapse_mailbackup::config(), $o, $key, $pw);
+                    $r = ['ok' => $s['ok'], 'done' => !$s['ok'], 'text' => $s['ok'] ? 'Opened with your key. ' . synapse_backuprestore::progress($s['job']) : $s['error']];
+                    $j = $s['job'] ?? null;
+                    audit($s['ok'] ? ($j['test'] ? 'started a test restore of ' : 'started a restore of ') . $j['folder'] . ' from ' . $j['day']
+                        . ($j['target'] ? ' into ' . $j['target']['address'] . ' (' . $j['mode'] . ($j['only'] !== '' ? ', folder ' . $j['only'] : '') . ')' : '')
+                        : 'could not start a restore: ' . $s['error']);
+                } else {
+                    $r = synapse_backuprestore::step($store, synapse_mailbackup::config(), $key, $pw, microtime(true) + 20);
+                    if ($r['done'] && !empty($r['job'])) {
+                        audit('restore of ' . $r['job']['folder'] . ' from ' . $r['job']['day'] . ' ended: ' . $r['text']);
+                    }
+                }
+            } catch (\synapse_store_error $e) {
+                $r = ['ok' => false, 'done' => false, 'text' => $e->getMessage()];
+            }
+            $key = $pw = '';
+            if (!empty($r['app_restored'])) {
+                // the admin accounts are the restored ones now: sign in again
+                $A = ['csrf' => bin2hex(random_bytes(16)), 'flash' => ['ok', $r['text']]];
+                session_regenerate_id(true);
+            }
+            $next = !empty($r['app_restored']) ? self_url() : self_url(['view' => 'mailbackup', 'tab' => 'restore']);
+            if ($json) {
+                header('Content-Type: application/json');
+                echo json_encode(['ok' => $r['ok'], 'text' => $r['text'], 'again' => $r['ok'] && !$r['done'], 'next' => $next]);
+                exit;
+            }
+            if (empty($r['app_restored'])) {
+                flash($r['ok'] ? 'ok' : 'fail', $r['text']);
+            }
+            header('Location: ' . $next, true, 303);
+            exit;
+
+        case 'b2_restore_cancel':
+            $j = synapse_backuprestore::job();
+            synapse_backuprestore::cancel();
+            if ($j) {
+                audit(($j['state'] === 'running' ? 'stopped the restore of ' : 'closed the restore of ') . $j['folder'] . ' from ' . $j['day']);
+            }
+            flash('ok', $j && $j['state'] === 'running' ? 'Stopped. The messages written so far stay where they are.' : 'Closed.');
             break;
 
         /* ---------------- part c: Run now ---------------- */
@@ -354,15 +417,19 @@ function view_mailbackup(array $A)
             $out[] = connection_section($c, $A);
             break;
         default:
-            $tab = ($_GET['tab'] ?? '') === 'mailboxes' ? 'mailboxes' : 'backups';
+            $tab = in_array($_GET['tab'] ?? '', ['mailboxes', 'restore'], true) ? $_GET['tab'] : 'backups';
             $nav = '';
-            foreach (['backups' => 'Backups', 'mailboxes' => 'Mailboxes'] as $k => $label) {
+            foreach (['backups' => 'Backups', 'mailboxes' => 'Mailboxes', 'restore' => 'Restore'] as $k => $label) {
                 $nav .= '<a class="' . ($k === $tab ? 'active' : '') . '" href="' . h(self_url(['view' => 'mailbackup'] + ($k === 'backups' ? [] : ['tab' => $k]))) . '"'
                     . ($k === $tab ? ' aria-current="page"' : '') . '>' . h($label) . '</a>';
             }
             $out[] = '<nav class="adm-tabs" aria-label="Mailbox backup">' . $nav . '</nav>';
             if ($tab === 'mailboxes') {
                 $out = array_merge($out, mailboxes_tab($c, $A));
+                break;
+            }
+            if ($tab === 'restore') {
+                $out = array_merge($out, restore_tab($c));
                 break;
             }
             $out[] = status_strip($c);
@@ -445,6 +512,104 @@ function retention_text()
 
     return h(short_time(gmdate('Y-m-d H:i:s', (int) $r['time']) . ' +0000')) . ' UTC: ' . (!empty($r['ok']) ? '' : badge('fail', 'Stopped') . ' ')
         . h($r['text']) . (empty($r['done']) && !empty($r['ok']) ? ' <span class="adm-dim">(goes on with the next run)</span>' : '');
+}
+
+/* ---------------- part e: restore ---------------- */
+
+function restore_tab(array $c)
+{
+    $job = synapse_backuprestore::job();
+    if ($job) {
+        return [restore_job($job)];
+    }
+    // the bucket is read while this page loads: at most 30 s, like the actions
+    synapse_mailbackup::interactive();
+    try {
+        $store = synapse_mailbackup::store();
+        $days = synapse_backuprestore::days($store, $c);
+        $day = in_array($_GET['day'] ?? '', $days, true) ? $_GET['day'] : ($days[0] ?? '');
+        $backups = $day !== '' ? synapse_backuprestore::backups($store, $c, $day) : [];
+    } catch (\synapse_store_error $e) {
+        return [section('Restore', '', '<p>' . badge('fail', 'Backblaze') . ' ' . h($e->getMessage()) . '</p>')];
+    }
+    if (!$days) {
+        return [section('Restore', '', empty_state('history', 'No backups yet', 'The bucket holds no backup day at ' . $c['path'] . '/ yet.'))];
+    }
+    $opts = '';
+    foreach ($days as $d) {
+        $opts .= '<option value="' . h($d) . '"' . ($d === $day ? ' selected' : '') . '>' . h($d) . '</option>';
+    }
+    $pick = '<form method="get" class="adm-form adm-inline">' . (isset($_GET['k']) ? '<input type="hidden" name="k" value="' . h($_GET['k']) . '">' : '')
+        . '<input type="hidden" name="view" value="mailbackup"><input type="hidden" name="tab" value="restore">'
+        . '<label class="adm-field"><span>Backup day</span><select name="day" data-ui-select>' . $opts . '</select></label>'
+        . '<div class="adm-form-actions">' . button('Show', ['tone' => 'ghost', 'icon' => 'search']) . '</div></form>';
+    $rows = '';
+    foreach ($backups as $folder => $b) {
+        $rows .= '<tr><td class="adm-span"><b class="adm-mono">' . h($b['label']) . '</b>' . ($b['label'] !== $folder && $folder !== '_app' ? ' <small class="adm-dim adm-mono">' . h($folder) . '</small>' : '') . '</td>'
+            . '<td data-label="State">' . ($b['good'] ? badge('ok', 'Complete') : badge('warn', 'Unfinished')) . '</td>'
+            . '<td class="adm-actions">' . ($b['good'] ? '<a class="adm-btn ghost sm" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'restore', 'day' => $day, 'rb' => $folder])) . '">' . icon('history') . '<span>Restore…</span></a>' : '<span class="adm-dim">cannot be restored</span>') . '</td></tr>';
+    }
+    $list = section('Restore', 'Pick a day, then a backup. Mail goes into a new folder "Restored &lt;day&gt;" by default, so nothing is overwritten. You need the recovery key from your kit; it is used for each step and never stored.',
+        $pick . '<div class="adm-table-wrap"><table class="adm-table adm-cards"><thead><tr><th scope="col">Backup</th><th scope="col">State</th><th scope="col" class="adm-actions">Actions</th></tr></thead><tbody>' . $rows . '</tbody></table></div>');
+    $rb = (string) ($_GET['rb'] ?? '');
+
+    return isset($backups[$rb]) && $backups[$rb]['good'] ? [restore_form($day, $rb, $backups[$rb]['label']), $list] : [$list];
+}
+
+function restore_form($day, $folder, $label)
+{
+    $hidden = '<input type="hidden" name="day" value="' . h($day) . '"><input type="hidden" name="folder" value="' . h($folder) . '">';
+    $test = checkbox('test', 'Test restore only', false, 'Downloads and checks every file and counts the messages. Nothing is written.');
+    if ($folder === '_app') {
+        $what = '<ul class="adm-facts"><li>Users, settings, contacts, Send As, 2FA and the keys that open stored passwords come back as they were on ' . h($day) . '.</li>'
+            . '<li><b>Everyone, including you, signs in again</b>, with the admin account from the backup.</li>'
+            . '<li>This server keeps its own backup connection, recovery key, mail servers and mailbox list.</li>'
+            . '<li>The data from before is saved in db/ first.</li></ul>';
+        $fields = $what . $test;
+        $title = 'Restore app data from ' . $day;
+    } else {
+        $boxes = ['' => 'Choose a mailbox'];
+        $sel = '';
+        foreach (synapse_mailroutes::mailboxes() as $mb) {
+            $boxes[$mb['id']] = $mb['address'] . ' (' . ($mb['effective'] !== '' ? $mb['effective'] : 'no route') . ')';
+            $sel = $mb['address'] === $label ? (string) $mb['id'] : $sel;
+        }
+        $fields = '<div class="adm-grid2">' . select('Restore into', 'target', $boxes, $sel, 'A mailbox in the list (Mailboxes tab). Not needed for a test.')
+            . select('Where', 'mode', ['restored' => 'New folder "Restored ' . $day . '"', 'original' => 'Original folders'], 'restored',
+                'Original folders may get a second copy of messages that are still there.')
+            . input('Only this folder (optional)', 'only', ['class' => 'adm-mono-input', 'hint' => 'Its name in the backup, for example INBOX or Sent.', 'attrs' => ['autocomplete' => 'off', 'spellcheck' => 'false']])
+            . input('Mailbox password (if needed)', 'mbox_pw', ['type' => 'password', 'class' => 'adm-mono-input', 'hint' => 'Only for a mailbox without a master login or stored password. Used for this restore only.', 'attrs' => ['autocomplete' => 'new-password']])
+            . '</div>' . $test;
+        $title = 'Restore ' . $label . ' from ' . $day;
+    }
+
+    return section($title, 'Each file is checked against the backup\'s manifest before anything is written. Keep this page open while it runs; if it closes, enter the key again to go on.',
+        '<form method="post" class="adm-form" id="b2Restore"><input type="hidden" name="csrf" value="' . h($GLOBALS['A']['csrf']) . '"><input type="hidden" name="do" value="b2_restore_start">'
+        . $hidden . $fields . recovery_input(true, 'Recovery key') . code_input('Your authenticator code')
+        . '<div class="adm-form-actions">' . button('Start', ['icon' => 'history', 'attrs' => ['data-busy' => 'Opening…']]) . '</div></form>'
+        . '<div class="adm-run" role="status" aria-live="polite" hidden id="b2RestoreBox"><p id="b2RestoreText"></p></div>');
+}
+
+/** A restore that is going on, done or stopped */
+function restore_job(array $job)
+{
+    $state = ['running' => badge('info', 'Going on'), 'done' => badge('ok', 'Finished'), 'failed' => badge('fail', 'Stopped')][$job['state']] ?? '';
+    $facts = '<dl class="adm-dl"><dt>Backup</dt><dd class="adm-mono">' . h($job['folder']) . ' · ' . h($job['day']) . '</dd>'
+        . '<dt>Into</dt><dd>' . ($job['test'] ? 'nothing (test restore)' : ($job['target'] ? h($job['target']['address']) . ', ' . ($job['mode'] === 'original' ? 'original folders' : '"Restored ' . h($job['day']) . '"') . ($job['only'] !== '' ? ', only ' . h($job['only']) : '') : 'this server\'s app data')) . '</dd>'
+        . '<dt>State</dt><dd>' . $state . ' ' . h(synapse_backuprestore::progress($job)) . '</dd>'
+        . '<dt>Key</dt><dd class="adm-mono">' . h($job['fingerprint']) . '</dd></dl>';
+    $go = '';
+    if ($job['state'] === 'running') {
+        $go = '<form method="post" class="adm-form" id="b2Restore"><input type="hidden" name="csrf" value="' . h($GLOBALS['A']['csrf']) . '"><input type="hidden" name="do" value="b2_restore_step">'
+            . recovery_input(true, 'Recovery key, to go on')
+            . (!empty($job['target']['needs_password']) ? input('Mailbox password', 'mbox_pw', ['type' => 'password', 'class' => 'adm-mono-input', 'attrs' => ['autocomplete' => 'new-password', 'required' => true]]) : '')
+            . '<div class="adm-form-actions">' . button('Go on', ['icon' => 'play', 'attrs' => ['data-busy' => 'Working…']]) . '</div></form>'
+            . '<div class="adm-run" role="status" aria-live="polite" hidden id="b2RestoreBox"><p id="b2RestoreText"></p></div>';
+    }
+    $close = form('b2_restore_cancel', '<div class="adm-form-actions">' . button($job['state'] === 'running' ? 'Stop this restore' : 'Close', ['tone' => 'ghost', 'icon' => 'x']
+        + ($job['state'] === 'running' ? ['attrs' => ['data-confirm' => 'Stop the restore? The messages written so far stay.']] : [])) . '</div>', 'adm-form');
+
+    return section('Restore', $job['state'] === 'running' ? 'Keep this page open while it runs. If it was closed, enter the recovery key again: it goes on where it stopped.' : '', $facts . $go . $close);
 }
 
 /* ---------------- part b: mail servers and mailboxes ---------------- */

@@ -67,7 +67,7 @@ class synapse_backupengine
         return self::db()->table_name('synapse_b2_runs', true);
     }
 
-    private static function tmp_dir()
+    public static function tmp_dir()
     {
         if (self::$test_tmp !== null) {
             return self::$test_tmp;

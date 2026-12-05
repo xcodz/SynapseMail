@@ -15,7 +15,8 @@
 
 // A tiny IMAP stand-in for the self test (mailbox backups): TLS from the start on one port, STARTTLS on the other,
 // sign-in with a password, as "user*master", or with SASL PLAIN and an authorization id. With a mail file it also
-// lists folders and serves messages read-only (LIST, EXAMINE, UID SEARCH, UID FETCH of flags, dates, sizes and bodies).
+// lists folders and serves messages read-only (LIST, EXAMINE, UID SEARCH, UID FETCH of flags, dates, sizes and bodies),
+// and takes restored mail (NAMESPACE, CREATE, STATUS, APPEND), recorded in <mail json>.appended.json for the test.
 //   php imapstub.php <tls port> <starttls port> <cert+key pem> <accounts json: {"user": "password"}> <master user> <master password> [mail json]
 // mail json: {"folders": [{"name", "attrs": [..], "uidvalidity", "messages": [{"uid", "flags": [..], "date", "body"}]}]}
 if (PHP_SAPI !== 'cli' || $argc < 7) {
@@ -60,7 +61,21 @@ $in_set = static function ($uid, $set) {
 
     return false;
 };
-$serve = static function ($c, $implicit) use ($login_ok, $mail, $in_set) {
+$written = static function (?array $add = null) use ($mailfile) {
+    $f = $mailfile . '.appended.json';
+    $w = json_decode((string) @file_get_contents($f), true) ?: ['folders' => [], 'messages' => []];
+    if ($add !== null) {
+        isset($add['folder']) && !in_array($add['folder'], $w['folders'], true) && $w['folders'][] = $add['folder'];
+        isset($add['message']) && $w['messages'][] = $add['message'];
+        file_put_contents($f, json_encode($w));
+    }
+
+    return $w;
+};
+$unquote = static function ($a) {
+    return preg_match('/^"(.*)"$/s', $a, $m) ? stripcslashes($m[1]) : $a;
+};
+$serve = static function ($c, $implicit) use ($login_ok, $mail, $in_set, $written, $unquote) {
     stream_set_timeout($c, 5);
     if ($implicit && !@stream_socket_enable_crypto($c, true, STREAM_CRYPTO_METHOD_TLS_SERVER)) {
         return;
@@ -104,7 +119,38 @@ $serve = static function ($c, $implicit) use ($login_ok, $mail, $in_set) {
                 fwrite($c, $in ? "{$tag} OK logged in\r\n" : "{$tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n");
                 break;
             case 'STATUS':
+                $box = $unquote(preg_replace('/ \(.*$/', '', $arg));
+                if ($in && $mail() && !isset($mail()[$box]) && !in_array($box, $written()['folders'], true)) {
+                    fwrite($c, "{$tag} NO no such folder\r\n");
+                    break;
+                }
                 fwrite($c, $in ? "* STATUS INBOX (MESSAGES 3)\r\n{$tag} OK done\r\n" : "{$tag} BAD not signed in\r\n");
+                break;
+            case 'NAMESPACE':
+                fwrite($c, "* NAMESPACE ((\"\" \".\")) NIL NIL\r\n{$tag} OK done\r\n");
+                break;
+            case 'CREATE':
+                $box = $unquote($arg);
+                if (isset($mail()[$box]) || in_array($box, $written()['folders'], true)) {
+                    fwrite($c, "{$tag} NO [ALREADYEXISTS] exists\r\n");
+                    break;
+                }
+                $written(['folder' => $box]);
+                fwrite($c, "{$tag} OK created\r\n");
+                break;
+            case 'APPEND':
+                if (!$in || !preg_match('/^(".*?(?<!\\\\)"|\S+) \(([^)]*)\)(?: "([^"]+)")? \{(\d+)\}$/', $arg, $p)) {
+                    fwrite($c, "{$tag} BAD append\r\n");
+                    break;
+                }
+                fwrite($c, "+ go ahead\r\n");
+                $body = '';
+                while (strlen($body) < (int) $p[4] && !feof($c)) {
+                    $body .= fread($c, (int) $p[4] - strlen($body));
+                }
+                fgets($c, 8192); // the line end after the literal
+                $written(['message' => ['folder' => $unquote($p[1]), 'flags' => array_values(array_filter(explode(' ', $p[2]), 'strlen')), 'date' => $p[3] ?? '', 'md5' => md5($body), 'size' => strlen($body)]]);
+                fwrite($c, "{$tag} OK [APPENDUID 1 " . count($written()['messages']) . "] done\r\n");
                 break;
             case 'LIST':
                 $folders = $mail();
