@@ -32,6 +32,8 @@ require_once __DIR__ . '/synapse_backupengine.php';
 class synapse_backuprestore
 {
     public const JOB = 'b2_restore';
+    /** the cursor, saved after every written message (small, so saving it often costs little) */
+    public const POS = 'b2_restore_pos';
     /** a message larger than this is held in temp/ (owner-only) while it is written, then deleted */
     public const BIG = 33554432;
     private const MANIFEST_MAX = 16777216;
@@ -42,8 +44,9 @@ class synapse_backuprestore
     public const KEEP_SETTINGS = ['b2', 'install_id', 'b2_status', 'b2_rate', 'b2_pruned', 'b2_retention', self::JOB];
     public const KEEP_SEALED = ['b2_app_key' => 'b2:admin', 'b2_auth' => 'b2:auth', 'b2_names' => 'b2:names'];
 
-    /** tests: the key ring of this server */
+    /** tests: the key ring of this server; stop like a killed request after this many written messages */
     public static $test_ring = null;
+    public static $test_die = null;
 
     /* ---------------- the app data, keeping this server's backup settings ---------------- */
 
@@ -215,24 +218,60 @@ class synapse_backuprestore
 
     /* ---------------- the job ---------------- */
 
+    /** The job, with the newest saved cursor (a request that died after a message keeps its place) */
     public static function job()
     {
         $j = json_decode((string) synapse_mailbackup::setting(self::JOB), true);
+        if (!is_array($j)) {
+            return null;
+        }
+        $p = json_decode((string) synapse_mailbackup::setting(self::POS), true);
+        if (is_array($p) && ($p['id'] ?? null) === ($j['id'] ?? false) && [(int) $p['vi'], (int) $p['mi']] > [(int) $j['vi'], (int) $j['mi']]) {
+            foreach (['vi', 'mi', 'written', 'checked', 'skipped'] as $k) {
+                $j[$k] = (int) $p[$k];
+            }
+        }
 
-        return is_array($j) ? $j : null;
+        return $j;
     }
 
     private static function save(array $job)
     {
         $job['updated'] = time();
         synapse_mailbackup::set_setting(self::JOB, json_encode($job, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        self::mark($job);
 
         return $job;
     }
 
+    /** Saves only the cursor: after every written message, so a step that dies writes at most one message twice */
+    private static function mark(array $job)
+    {
+        synapse_mailbackup::set_setting(self::POS, json_encode(array_intersect_key($job, array_flip(['id', 'vi', 'mi', 'written', 'checked', 'skipped']))));
+    }
+
     public static function cancel()
     {
+        $j = self::job();
+        $j && self::drop_files($j);
         synapse_mailbackup::set_setting(self::JOB, '');
+        synapse_mailbackup::set_setting(self::POS, '');
+    }
+
+    /** The checked, encrypted volume kept in temp/ between steps (owner-only) */
+    private static function volume_file(array $job, $vi)
+    {
+        return synapse_backupengine::tmp_dir() . '/b2rst-' . preg_replace('/[^0-9a-f]/', '', (string) ($job['id'] ?? 'x')) . '-' . (int) $vi . '.smb';
+    }
+
+    /** Deletes the job's kept volumes, and any left from a restore more than a day ago */
+    private static function drop_files(?array $job)
+    {
+        foreach (glob(synapse_backupengine::tmp_dir() . '/b2rst-*') ?: [] as $f) {
+            if (($job && strpos(basename($f), 'b2rst-' . ($job['id'] ?? 'x') . '-') === 0) || @filemtime($f) < time() - 86400) {
+                @unlink($f);
+            }
+        }
     }
 
     /** The keys made from the typed recovery key, or an error text */
@@ -281,7 +320,7 @@ class synapse_backuprestore
         }
         $kind = $m['kind'] === 'app' ? 'app' : 'mailbox';
         $test = !empty($o['test']);
-        $job = ['day' => $day, 'folder' => $folder, 'base' => $base, 'kind' => $kind, 'fingerprint' => $d['fingerprint'], 'test' => $test,
+        $job = ['id' => bin2hex(random_bytes(8)), 'day' => $day, 'folder' => $folder, 'base' => $base, 'kind' => $kind, 'fingerprint' => $d['fingerprint'], 'test' => $test,
             'address' => (string) ($m['address'] ?? ''), 'mode' => ($o['mode'] ?? '') === 'original' ? 'original' : 'restored', 'only' => '', 'target' => null,
             'folders' => array_values($m['folders']), 'volumes' => array_values($m['volumes']), 'messages' => (int) ($m['messages'] ?? 0),
             'vi' => 0, 'mi' => 0, 'written' => 0, 'checked' => 0, 'skipped' => 0, 'state' => 'running', 'error' => '', 'started' => time()];
@@ -368,9 +407,11 @@ class synapse_backuprestore
         $fail = static function ($text) use (&$job) {
             $job['state'] = 'failed';
             $job['error'] = $text;
+            self::drop_files($job);
 
             return ['ok' => false, 'done' => true, 'text' => $text, 'job' => self::save($job)];
         };
+        self::drop_files(null); // leftovers of restores more than a day ago
         $target = null;
         if ($job['kind'] === 'mailbox' && !$job['test']) {
             $mb = synapse_mailroutes::mailbox((int) $job['target']['id']);
@@ -385,11 +426,32 @@ class synapse_backuprestore
             while ($job['vi'] < count($job['volumes'])) {
                 $vol = $job['volumes'][$job['vi']];
                 $name = $job['base'] . $vol['name'];
-                $tmp = synapse_backupengine::tmp_dir() . '/b2rst-' . bin2hex(random_bytes(6)) . '.tmp';
+                // the volume is downloaded once and kept (encrypted, owner-only) until its last message is written (review e-R1)
+                $tmp = self::volume_file($job, $job['vi']);
+                if (!is_file($tmp) || filesize($tmp) !== (int) $vol['size']) {
+                    $part = $tmp . '.part';
+                    @unlink($part);
+                    try {
+                        $store->get($name, $part);
+                    } catch (synapse_store_error $e) {
+                        @unlink($part);
+                        if ($e->status !== 0) {
+                            throw $e;
+                        }
+                        $mb = number_format((int) $vol['size'] / 1048576, 1);
+
+                        return ['ok' => false, 'done' => false, 'job' => $job, 'text' => 'The file ' . $vol['name'] . ' (' . $mb . ' MB) could not be downloaded within one step on this connection.'
+                            . ' For a slow link, run this restore on the server\'s command line, which has no time limit: php plugins/synapse_core/bin/b2-restore.php --day=' . $job['day']
+                            . ' --backup=' . $job['folder'] . ($job['test'] ? ' --test' : '') . ' (stop it here first).'];
+                    }
+                    @chmod($part, 0600);
+                    rename($part, $tmp);
+                }
                 try {
-                    $store->get($name, $tmp);
                     // the file must be the one the manifest names, before any of it is decrypted (review of part c)
                     if (filesize($tmp) !== (int) $vol['size'] || !hash_equals((string) $vol['sha256'], (string) hash_file('sha256', $tmp))) {
+                        @unlink($tmp);
+
                         return $fail('The file ' . $vol['name'] . ' of this backup is not the one its manifest lists (it was changed or replaced). The restore stopped; ' . ($job['test'] ? 'nothing was written.' : 'the messages written before it stay.'));
                     }
                     $fp = fopen($tmp, 'rb');
@@ -397,7 +459,8 @@ class synapse_backuprestore
                     $open = null;
                     $buf = null;
                     try {
-                        synapse_backupvolume::read($fp, $d['keypair'], $name, static function ($type, $payload) use (&$job, &$count, &$open, &$buf, $target, $delims, $deadline, $now, $pause) {
+                        $marked = $now();
+                        synapse_backupvolume::read($fp, $d['keypair'], $name, static function ($type, $payload) use (&$job, &$count, &$open, &$buf, &$marked, $target, $delims, $deadline, $now, $pause) {
                             if ($type === 'M' || $type === 'A') {
                                 if ($open !== null) {
                                     throw new RuntimeException('A message in this backup has no end. The restore stopped.');
@@ -431,10 +494,18 @@ class synapse_backuprestore
                                     } elseif ($target) {
                                         $target->append((string) ($open['f'] ?? 'INBOX'), (string) ($delims[$open['f'] ?? ''] ?? ''), $buf, (array) ($open['fl'] ?? []), (string) ($open['d'] ?? ''));
                                         $job['written']++;
+                                        if (self::$test_die !== null && --self::$test_die === 0) {
+                                            throw new LogicException('test: the request stopped here');
+                                        }
                                     } else {
                                         $job['checked']++;
                                     }
                                     $job['mi'] = $count;
+                                    // after a write at once; otherwise (checks, folders left out) every 2 s
+                                    if ($target && !$open['_app'] || $now() - $marked >= 2) {
+                                        self::mark($job);
+                                        $marked = $now();
+                                    }
                                     if (!$open['_app'] && $now() >= $deadline - 2) {
                                         throw $pause;
                                     }
@@ -460,9 +531,13 @@ class synapse_backuprestore
                     if ($count !== (int) $vol['messages']) {
                         throw new RuntimeException($vol['name'] . ' holds ' . $count . ' messages, but its manifest says ' . (int) $vol['messages'] . '. The restore stopped.');
                     }
-                } finally {
-                    @unlink($tmp);
+                } catch (RuntimeException $e) {
+                    if (!$e instanceof synapse_restore_write_error) {
+                        @unlink($tmp);
+                    }
+                    throw $e;
                 }
+                @unlink($tmp); // its last message is written
                 if ($job['kind'] === 'app') {
                     break;
                 }
@@ -494,6 +569,7 @@ class synapse_backuprestore
             return $fail('The backup lists ' . $job['messages'] . ' messages, but ' . $total . ' were found. The restore stopped.');
         }
         $job['state'] = 'done';
+        self::drop_files($job);
         $job = self::save($job);
 
         return ['ok' => true, 'done' => true, 'text' => self::progress($job), 'job' => $job];

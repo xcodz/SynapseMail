@@ -479,6 +479,43 @@ if ($up) {
         && $w['messages'][0]['date'] === '01-Dec-2026 09:00:00 +0000',
         'restore: every message goes back once, with its flags and date, into "Restored <day>" with the folders of the backup, also when it runs in many short steps');
 
+    // review e-R1: a volume is downloaded once even when the steps are short; a request that dies after a write leaves
+    // at most that one message twice; a download that does not fit in a step names the command line
+    $downloads = static function () use ($rdir) {
+        return count(array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['calls'] ?? [], 'download'));
+    };
+    $vols07 = count(synapse_backupvolume::manifest_read($store->get_data('sm/2026-12-07/bob@example.org/manifest.smb', 16777216), $ed['keypair'], $ed['auth'], 'sm/2026-12-07/bob@example.org/manifest.smb')['volumes']);
+    $d0 = $downloads();
+    $n0 = count($appended()['messages']);
+    synapse_backuprestore::cancel();
+    synapse_backuprestore::$test_die = 2;
+    synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $byid, 'mode' => 'restored'], $ek['key']);
+    try {
+        synapse_backuprestore::step($store, synapse_mailbackup::config(), $ek['key'], '', $vt + 600, $clock);
+        $died = false;
+    } catch (LogicException $e) {
+        $died = true;
+    }
+    synapse_backuprestore::$test_die = null;
+    $after_die = synapse_backuprestore::job();
+    $tick = 1.0;
+    for ($i = 0, $rd = null; $i < 40 && !($rd['done'] ?? false); $i++) {
+        $rd = synapse_backuprestore::step($store, synapse_mailbackup::config(), $ek['key'], '', $vt + 4, $clock);
+    }
+    $tick = 0.0;
+    $dl = $downloads() - $d0;
+    $dup = count($appended()['messages']) - $n0;
+    $slow = synapse_mailbackup::store(null, null, ['deadline' => $vt - 1, 'hard' => true]);
+    synapse_backuprestore::cancel();
+    synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'test' => true], $ek['key']);
+    $rs = synapse_backuprestore::step($slow, synapse_mailbackup::config(), $ek['key'], '', $vt + 600, $clock);
+    $kept = glob("$rdir/tmp/b2rst-*");
+    synapse_backuprestore::cancel();
+    $check($died && $after_die['mi'] === 1 && $after_die['written'] === 1 && $rd['done'] && $rd['ok'] && $i > 2 && $dup === 5 && $dl === 1 + $vols07
+        && !$rs['ok'] && !$rs['done'] && strpos($rs['text'], 'could not be downloaded within one step') !== false && strpos($rs['text'], 'bin/b2-restore.php --day=2026-12-07 --backup=bob@example.org --test') !== false
+        && $kept === [] && glob("$rdir/tmp/b2rst-*") === [],
+        'e-R1: each volume is downloaded once over many short steps; a request that dies after a write writes that one message twice, no more; a download too slow for a step names the command line; nothing is left in temp/');
+
     // one folder into its original place, into a mailbox read with its stored password (R3)
     $r2 = $restore_run(['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => (int) synapse_mailroutes::mailbox_by_address('dave@example.net')['id'], 'mode' => 'original', 'only' => 'Sent'], $ek['key']);
     $bad_only = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-07', 'folder' => 'bob@example.org', 'target' => $byid, 'only' => 'Nope'], $ek['key']);
