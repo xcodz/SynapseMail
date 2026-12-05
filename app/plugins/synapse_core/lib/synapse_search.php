@@ -46,7 +46,7 @@ class synapse_search
 
     /**
      * IMAP SEARCH criteria for an operator added or fixed here; null leaves the token to Roundcube (its own
-     * operators, and values that are not valid). Each result is one criterion, so "-" and OR apply to all of it.
+     * operators, and values that are not valid); false makes the token plain text (a size Roundcube would misread). Each result is one criterion, so "-" and OR apply to all of it.
      */
     public static function criteria($option, $value, ?DateTimeImmutable $now = null)
     {
@@ -92,6 +92,16 @@ class synapse_search
             case 'in':
                 // the scope is set before the search (scope()); as a criterion it matches every message
                 return isset(self::SCOPES[strtolower($value)]) ? 'ALL' : null;
+            case 'larger':
+            case 'smaller':
+                // review M-R4: a number with an optional K, M or G (and B), up to IMAP's 4 GB; anything else is plain
+                // text, never a LARGER without a number or with a negative one (Roundcube's own reading)
+                if (!preg_match('/^([0-9]{1,12}(?:\.[0-9]{1,3})?)\s*([kmg]?)b?$/i', $value, $m)) {
+                    return false;
+                }
+                $n = (float) $m[1] * ['' => 1, 'k' => 1024, 'm' => 1048576, 'g' => 1073741824][strtolower($m[2])];
+
+                return $n <= 4294967295 ? strtoupper($option) . ' ' . (int) floor($n) : false;
         }
 
         return null;

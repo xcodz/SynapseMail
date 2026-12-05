@@ -325,6 +325,9 @@ class rcmail_action_mail_search extends rcmail_action_mail_index
         if (is_string($plugin['result'] ?? null) && $plugin['result'] !== '') {
             return $plugin['result'];
         }
+        if (($plugin['result'] ?? null) === false) {
+            return null; // the plugin read the value as not valid: the token is searched as plain text
+        }
 
         $supported = ['subject', 'from', 'to', 'cc', 'bcc'];
         $option = strtolower($option);

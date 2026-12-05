@@ -597,6 +597,12 @@ $check($op13('after', '2026-01-31') === 'SINCE 31-Jan-2026' && $op13('on', '2026
     && $op13('in', 'inboxes') === 'ALL' && $op13('in', 'trash') === null && $op13('subject', 'x') === null && $op13('from', 'on:2026-01-01') === null,
     'search operators: after, on, until, older_than/newer_than (d, w, m, y), is:starred and friends, has:attachment and its opposite, in:; an invalid value is left to Roundcube (plain text)');
 synapse_search::$attachment_criteria = null;
+// review M-R4: sizes are a number with an optional K, M or G (and B) up to 4 GB; anything else is plain text (false)
+$check($op13('larger', '2M') === 'LARGER 2097152' && $op13('smaller', '500k') === 'SMALLER 512000' && $op13('larger', '1.5MB') === 'LARGER 1572864'
+    && $op13('larger', '300') === 'LARGER 300' && $op13('smaller', '4G') === false && $op13('larger', '3g') === 'LARGER 3221225472'
+    && $op13('larger', '5gbps') === false && $op13('larger', '99999999999999MB') === false && $op13('smaller', '-5M') === false && $op13('larger', '') === false
+    && $op13('larger', '5G') === false,
+    'M-R4: larger: and smaller: take a size up to 4 GB (K, M, G); a typing mistake or a size too big is searched as plain text, never sent as a broken LARGER');
 // a-R1: days IMAP servers refuse stay plain text; in: is read the way Roundcube splits the text
 $check($op13('older_than', '9999y') === 'BEFORE 1-Jan-1970' && $op13('newer_than', '2500y') === 'SINCE 1-Jan-1970' && $op13('older_than', '9999w') === 'BEFORE 1-Jan-1970'
     && $op13('until', '9999-12-31') === null
@@ -620,19 +626,21 @@ require "$app/plugins/synapse_core/lib/synapse_search.php";
 foreach (array_slice($argv, 2) as $q) { echo rcmail_action_mail_search::search_input($q, "subject", "ALL"), "\n"; }
 ');
 $q13 = ['on:2026-01-31 OR until:2026-01-01', '-has:attachment from:anna', '"older_than:30d"', 'after:2026-02-30', 'subject:"hello world" -is:starred in:all',
-    'older_than:1y is:unread', 'larger:2M report -"draft copy"'];
+    'older_than:1y is:unread', 'larger:2M report -"draft copy"', 'larger:5gbps report', 'smaller:99999999999999MB'];
 $out13 = explode("\n", rtrim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($h13) . ' ' . escapeshellarg($app13) . ' ' . implode(' ', array_map('escapeshellarg', $q13)) . ' 2>&1')));
 unlink($h13);
 $att13 = '(OR OR OR OR HEADER Content-Type application/ HEADER Content-Type multipart/mixed HEADER Content-Type multipart/signed HEADER Content-Type multipart/report KEYWORD $HasAttachment NOT KEYWORD $HasNoAttachment)';
-$check(count($out13) === 7 && $out13[0] === 'OR ON 31-Jan-2026 BEFORE 2-Jan-2026' && $out13[1] === "NOT $att13 HEADER FROM anna"
+$check(count($out13) === 9 && $out13[7] === 'HEADER SUBJECT larger:5gbps HEADER SUBJECT report' && $out13[8] === 'HEADER SUBJECT smaller:99999999999999MB'
+    && $out13[0] === 'OR ON 31-Jan-2026 BEFORE 2-Jan-2026' && $out13[1] === "NOT $att13 HEADER FROM anna"
     && $out13[2] === 'HEADER SUBJECT older_than:30d' && $out13[3] === 'HEADER SUBJECT after:2026-02-30' && $out13[4] === 'HEADER SUBJECT "hello world" NOT FLAGGED ALL'
     && preg_match('/^BEFORE \d{1,2}-[A-Z][a-z]{2}-\d{4} UNSEEN$/', $out13[5]) && $out13[6] === 'LARGER 2097152 HEADER SUBJECT report NOT HEADER SUBJECT "draft copy"',
-    'search operators inside Roundcube\'s parser: OR joins two dates, "-has:attachment" negates the whole test, quotes and invalid dates stay plain text');
+    'search operators inside Roundcube\'s parser: OR joins two dates, "-has:attachment" negates the whole test, quotes, invalid dates and invalid sizes (M-R4) stay plain text');
 // the hook in Roundcube's search.php (a Roundcube upgrade overwrites it: re-apply the patch) and upstream's older_than fix
 $core13 = (string) file_get_contents(__DIR__ . '/../../../program/actions/mail/search.php');
 $patch13 = (string) file_get_contents(__DIR__ . '/../../../../tools/roundcube-patches/mail-search-option-hook.patch');
 $hook13 = "\$plugin = rcmail::get_instance()->plugins->exec_hook('mail_search_option', ['option' => strtolower(\$option), 'value' => \$value, 'result' => null]);";
 $check(strpos($core13, $hook13) !== false && strpos($patch13, '+        ' . $hook13) !== false
+    && strpos($core13, "if ((\$plugin['result'] ?? null) === false) {\n            return null;") !== false && strpos($patch13, "+        if ((\$plugin['result'] ?? null) === false) {") !== false
     && strpos($core13, "preg_match('/^(-?[a-zA-Z_-]+):(.*)\$/', \$part, \$matches)") !== false
     && strpos($core13, "\$option = \$option == 'older_than' ? 'before' : 'since';") !== false
     && strpos((string) file_get_contents(__DIR__ . '/../synapse_core.php'), "\$this->add_hook('mail_search_option', ['synapse_search', 'option_hook']);") !== false,

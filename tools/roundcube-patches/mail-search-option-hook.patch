@@ -1,8 +1,9 @@
 SynapseMail change to Roundcube: the "mail_search_option" plugin hook (CE-013).
 
 Roundcube's search parser (program/actions/mail/search.php) asks plugins first for each "name:value" token of the
-search text. synapse_core (lib/synapse_search.php) adds its search operators there, so no Roundcube code is copied
-and Roundcube's own search fixes keep arriving with its upgrades. After a Roundcube upgrade, from the repository root:
+search text. A plugin answers with IMAP criteria, or false to have the token searched as plain text. synapse_core
+(lib/synapse_search.php) adds its search operators there, so no Roundcube code is copied and Roundcube's own search
+fixes keep arriving with its upgrades. After a Roundcube upgrade, from the repository root:
 
     git apply --3way tools/roundcube-patches/mail-search-option-hook.patch
 
@@ -13,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later (the patched file is Roundcube's, GPL-
 
 --- a/app/program/actions/mail/search.php
 +++ b/app/program/actions/mail/search.php
-@@ -319,6 +319,13 @@
+@@ -319,6 +319,16 @@
              return null;
          }
  
@@ -22,6 +23,9 @@ SPDX-License-Identifier: GPL-3.0-or-later (the patched file is Roundcube's, GPL-
 +        $plugin = rcmail::get_instance()->plugins->exec_hook('mail_search_option', ['option' => strtolower($option), 'value' => $value, 'result' => null]);
 +        if (is_string($plugin['result'] ?? null) && $plugin['result'] !== '') {
 +            return $plugin['result'];
++        }
++        if (($plugin['result'] ?? null) === false) {
++            return null; // the plugin read the value as not valid: the token is searched as plain text
 +        }
 +
          $supported = ['subject', 'from', 'to', 'cc', 'bcc'];
