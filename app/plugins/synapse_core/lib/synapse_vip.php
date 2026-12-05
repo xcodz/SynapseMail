@@ -167,7 +167,8 @@ class synapse_vip
         [, $bad] = self::replace($user->ID, $lines);
         if ($bad) {
             $rcmail = rcmail::get_instance();
-            $rcmail->output->show_message($rcmail->gettext(['name' => 'synapse_core.vip_refused', 'vars' => ['list' => implode(', ', array_slice($bad, 0, 5))]]), 'warning');
+            // core shows the message as HTML: the refused text is escaped (review M-R2)
+            $rcmail->output->show_message($rcmail->gettext(['name' => 'synapse_core.vip_refused', 'vars' => ['list' => rcube::Q(implode(', ', array_slice($bad, 0, 5)))]]), 'warning');
         }
 
         return $args;

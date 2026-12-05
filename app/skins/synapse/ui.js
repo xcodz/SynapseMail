@@ -2016,7 +2016,7 @@ var UI = (function () {
       savedCall({ _act: 'add', _name: name, _q: q, _mbox: mbox }).then(function (r) {
         if (!r.ok) { done(savedError(r.error)); return; }
         done(null);
-        rc.display_message(t('saved_added', { name: name }), 'confirmation');
+        rc.display_message(t('saved_added', { name: esc(name) }), 'confirmation'); // core shows messages as HTML (review M-R2)
       }).catch(function () { done(t('saved_err_failed')); });
     }, byId('searchInput'));
   }
@@ -2129,7 +2129,7 @@ var UI = (function () {
         { label: t('saved_delete'), primary: true, action: function () {
           savedCall({ _act: 'delete', _id: id }).then(function (r) {
             if (!r.ok) { rc.display_message(savedError(r.error), 'error'); return; }
-            rc.display_message(t('saved_deleted', { name: s.name }), 'confirmation');
+            rc.display_message(t('saved_deleted', { name: esc(s.name) }), 'confirmation');
             if (wasOpen) mark();
             var to = (near && holder.querySelector('[data-saved="' + near + '"]')) || nav.querySelector('[data-view]'); if (to) to.focus();
           }).catch(function () { rc.display_message(t('saved_err_failed'), 'error'); });
@@ -3433,7 +3433,7 @@ var UI = (function () {
         api('vip', { _email: addr, _on: on ? 1 : 0 }, rc.env.request_token).then(function (r) {
           if (!r || !r.ok) { rc.display_message(r && r.full ? t('vip_full', { max: 200 }) : t('invalidrequest'), 'error'); return; }
           rc.env.synapse_vip = r.list; paintVip(on);
-          rc.display_message(t(on ? 'vip_added' : 'vip_removed', { email: addr }), 'confirmation');
+          rc.display_message(t(on ? 'vip_added' : 'vip_removed', { email: esc(addr) }), 'confirmation'); // as HTML: escaped (M-R2)
           try { if (window.parent !== window && window.parent.rcmail) window.parent.rcmail.env.synapse_vip = r.list; } catch (e) { }
         }).catch(function () { rc.display_message(t('invalidrequest'), 'error'); });
       });

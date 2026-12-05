@@ -453,7 +453,7 @@ class synapse_inbox
             return;
         }
         $said[$iid] = true;
-        $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_skipped', 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? '')]], 'synapse_core'), 'warning');
+        $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_skipped', 'vars' => ['email' => rcube::Q(rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? ''))]], 'synapse_core'), 'warning');
     }
 
     /**
@@ -470,7 +470,8 @@ class synapse_inbox
         }
         $said[$iid . $name] = true;
         $email = $iid ? (self::$others[$iid]['email'] ?? '') : (string) $rcmail->get_user_email(); // 0: the own mailbox
-        $rcmail->output->show_message($rcmail->gettext(['name' => $name, 'vars' => ['email' => rcube_utils::idn_to_utf8($email),
+        // core shows messages as HTML: the address is escaped (review M-R2)
+        $rcmail->output->show_message($rcmail->gettext(['name' => $name, 'vars' => ['email' => rcube::Q(rcube_utils::idn_to_utf8($email)),
             'n' => self::SEARCH_FOLDERS]], 'synapse_core'), 'warning');
     }
 
@@ -543,7 +544,7 @@ class synapse_inbox
             return;
         }
         $said[$iid] = true;
-        $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_unreachable', 'vars' => ['email' => rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? '')]], 'synapse_core'), 'warning');
+        $rcmail->output->show_message($rcmail->gettext(['name' => 'ib_unreachable', 'vars' => ['email' => rcube::Q(rcube_utils::idn_to_utf8(self::$others[$iid]['email'] ?? ''))]], 'synapse_core'), 'warning');
     }
 
     /** Swap core's per-mailbox session caches and open another mailbox (0 = own) */

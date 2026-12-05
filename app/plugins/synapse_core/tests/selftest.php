@@ -772,6 +772,16 @@ $check(strpos($appjs13, $pin13) !== false
     && strpos((string) file_get_contents($skin13 . '/templates/mail.html'), 'id="searchingState" hidden') !== false,
     'search Stop: Roundcube\'s continue_search is still the code ui.js copies (a Roundcube upgrade that changes it fails here); an early Stop releases its busy lock; the list says Searching while slices continue');
 
+// review M-R2: core shows messages as HTML, so names and addresses in them are escaped, in the page and on the server
+$ui_m2 = (string) file_get_contents($skin13 . '/ui.js');
+$vip_m2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php');
+$ib_m2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_inbox.php');
+$check(strpos($ui_m2, "t('saved_added', { name: esc(name) })") !== false && strpos($ui_m2, "t('saved_deleted', { name: esc(s.name) })") !== false
+    && strpos($ui_m2, "t(on ? 'vip_added' : 'vip_removed', { email: esc(addr) })") !== false
+    && strpos($vip_m2, "'vars' => ['list' => rcube::Q(implode(', ', array_slice(\$bad, 0, 5)))]") !== false
+    && substr_count($ib_m2, "'email' => rcube::Q(rcube_utils::idn_to_utf8(") === 3 && substr_count($ib_m2, '->show_message(') === 3,
+    'M-R2: a saved search name, a VIP address and an inbox address in a message are escaped before core shows it as HTML');
+
 // CE-005: views under the folders (All unread, All flagged): searches of every folder and, in All inboxes, every inbox
 $side5 = (string) file_get_contents($skin13 . '/templates/includes/mail-sidebar.html');
 $ui5 = (string) file_get_contents($skin13 . '/ui.js');
