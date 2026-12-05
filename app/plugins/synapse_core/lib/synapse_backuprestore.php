@@ -299,6 +299,11 @@ class synapse_backuprestore
      */
     public static function start(synapse_store $store, array $c, array $o, $key_text, $mbox_pw = '')
     {
+        // one restore at a time, whoever starts it (the page, the command line): a running job is never replaced (review W-R6)
+        $cur = self::job();
+        if ($cur && ($cur['state'] ?? '') === 'running') {
+            return ['ok' => false, 'error' => 'A restore is going on (' . (($cur['address'] ?? '') ?: ($cur['folder'] ?? '')) . ' from ' . ($cur['day'] ?? '') . '). Let it finish or stop it on the Restore tab first.'];
+        }
         $day = (string) ($o['day'] ?? '');
         $folder = (string) ($o['folder'] ?? '');
         if (!preg_match(self::DAY, $day) || !preg_match(self::FOLDER, $folder) || strpos($folder, '..') !== false) {

@@ -487,6 +487,11 @@ if ($up) {
     $oblist = synapse_backuprestore::backups($store, synapse_mailbackup::config(), '2026-12-03');
     $obf = (string) key(array_filter($oblist, static function ($e) { return $e['label'] === "o'brien@example.com"; }));
     $obst = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-03', 'folder' => $obf, 'test' => true], $ek['key']);
+    // review W-R6: a second restore does not replace the running one
+    $second = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-03', 'folder' => 'alice@example.com', 'test' => true], $ek['key']);
+    $kept = synapse_backuprestore::job();
+    $check($obst['ok'] && !$second['ok'] && strpos($second['error'], 'going on') !== false && ($kept['folder'] ?? '') === $obf,
+        'W-R6: while a restore runs, starting another one is refused and the running job stays as it was');
     synapse_backuprestore::cancel();
     $check($obrun['ok'] && $fn[0] === 'alice@example.com' && $fn[1] === $obf && strpos($fn[1], 'm-') === 0 && strpos($fn[2], 'm-') === 0 && !empty($oblist[$obf]['good'])
         && $obst['ok'] && !preg_grep('#/#', array_keys($oblist)),
