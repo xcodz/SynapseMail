@@ -318,6 +318,19 @@ class synapse_b2 implements synapse_store
         return $n;
     }
 
+    public function versions($prefix, $max = 1000)
+    {
+        $j = $this->api('b2_list_file_versions', ['bucketId' => $this->cfg['bucket_id'], 'prefix' => (string) $prefix, 'maxFileCount' => max(1, min(10000, (int) $max))]);
+        $out = [];
+        foreach ((array) ($j['files'] ?? []) as $f) {
+            if (!empty($f['fileId']) && ($f['action'] ?? '') !== 'folder') {
+                $out[] = ['name' => (string) ($f['fileName'] ?? ''), 'id' => (string) $f['fileId'], 'action' => (string) ($f['action'] ?? '')];
+            }
+        }
+
+        return $out;
+    }
+
     private function delete_version($name, $id)
     {
         try {

@@ -42,6 +42,13 @@ interface synapse_store
     public function delete($name, $id = null);
 
     /**
+     * Every version of every file under a prefix (oldest name first), for deleting a whole folder.
+     *
+     * @return array [['name', 'id', 'action'], ...] at most $max
+     */
+    public function versions($prefix, $max = 1000);
+
+    /**
      * Checks that the store can be used for backups under $path: sign-in, rights, listing, then a tiny probe file
      * that is written, read back and deleted.
      *

@@ -16,6 +16,7 @@
 require_once __DIR__ . '/synapse_mailroutes.php';
 require_once __DIR__ . '/synapse_backupvolume.php';
 require_once __DIR__ . '/synapse_backup.php';
+require_once __DIR__ . '/synapse_backupretention.php';
 
 /**
  * The backup engine (CE-015 part c). Each day, every included mailbox and the app data are copied in full to
@@ -44,8 +45,9 @@ class synapse_backupengine
     public const TRIES = 3;
     public const APP_ID = 0;
 
-    /** tests: plain bytes per volume, a clock, the app data files, the temp folder */
+    /** tests: plain bytes per volume, a clock, the app data files, the temp folder, the backup day */
     public static $test_target = null;
+    public static $test_today = null;
     public static $test_clock = null;
     public static $test_app = null;
     public static $test_tmp = null;
@@ -78,6 +80,9 @@ class synapse_backupengine
     /** The backup day the schedule points at: today after the daily start, else yesterday (server time) */
     public static function day(array $c, $now = null)
     {
+        if ($now === null && self::$test_today !== null) {
+            return self::$test_today;
+        }
         $now = (int) ($now ?? time());
         [$h, $m] = array_map('intval', explode(':', $c['schedule'] . ':0'));
         $start = mktime($h, $m, 0, (int) date('n', $now), (int) date('j', $now), (int) date('Y', $now));
@@ -207,6 +212,13 @@ class synapse_backupengine
             }
             $text = $error !== '' ? $error : ($left ? "$done finished now, $left still to do" : ($done ? "$done finished, all done for $day" : "all done for $day"));
             $text .= $waiting ? ' (' . $waiting . ($waiting === 1 ? ' mailbox waits' : ' mailboxes wait') . ' for its user to sign in)' : '';
+            // part d: once a day, after the day's backups, the copies older than the retention go
+            if ($who !== 'session' && $error === '' && $left === 0 && $deadline - self::now() >= 10) {
+                $pr = self::prune_if_due($store, $c, $deadline);
+                if ($pr !== null && ($pr['deleted'] || !$pr['ok'])) {
+                    $text .= '; old backups: ' . $pr['text'];
+                }
+            }
 
             return self::finish($who, ['ok' => $error === '', 'text' => $text, 'done' => $done, 'left' => $left, 'waiting' => $waiting, 'day' => $day]);
         } catch (synapse_store_error $e) {
@@ -438,6 +450,31 @@ class synapse_backupengine
         } finally {
             $src->close();
         }
+    }
+
+    /**
+     * Retention, once per backup day (the pass resumes when it ran out of time). The result is kept for the admin page.
+     *
+     * @return array|null the pass's result, or null when it already finished today
+     */
+    public static function prune_if_due(synapse_store $store, array $c, $deadline)
+    {
+        $day = self::day($c);
+        if (synapse_mailbackup::setting('b2_pruned') === $day) {
+            return null;
+        }
+        $r = synapse_backupretention::prune($store, $c, $day, $deadline, static function () { return self::now(); });
+        $last = json_decode((string) synapse_mailbackup::setting('b2_retention'), true);
+        // a pass that runs over several runs adds up its deletions
+        $before = is_array($last) && ($last['day'] ?? '') === $day && empty($last['done']) ? (int) $last['deleted'] : 0;
+        $r['deleted'] += $before;
+        synapse_mailbackup::set_setting('b2_retention', json_encode(['time' => time(), 'day' => $day, 'ok' => $r['ok'], 'done' => $r['done'],
+            'deleted' => $r['deleted'], 'kept' => count($r['kept']), 'text' => $r['text']], JSON_UNESCAPED_SLASHES));
+        if ($r['done']) {
+            synapse_mailbackup::set_setting('b2_pruned', $day);
+        }
+
+        return $r;
     }
 
     /** Close the volume now when uploading it would not fit in the time left */

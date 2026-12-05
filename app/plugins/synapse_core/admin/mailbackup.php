@@ -416,6 +416,7 @@ function runs_section(array $c, array $A)
     $facts = '<dl class="adm-dl"><dt>Backup day</dt><dd>' . h($day) . ' · ' . $count['good'] . ' of ' . $count['all'] . ' done</dd>'
         . '<dt>Last run</dt><dd>' . ($last ? h(short_time(gmdate('Y-m-d H:i:s', (int) $last['time']) . ' +0000')) . ' UTC, ' . h(['cron' => 'scheduled', 'admin' => 'Run now'][$last['who']] ?? $last['who']) . ': '
             . ($last['ok'] ? '' : badge('fail', 'Failed') . ' ') . h($last['text']) : 'never') . '</dd>'
+        . '<dt>Old backups</dt><dd>' . retention_text() . '</dd>'
         . '<dt>Scheduled tasks</dt><dd>' . ($cron && time() - $cron < 7200 ? 'last ran ' . h(short_time(gmdate('Y-m-d H:i:s', $cron) . ' +0000')) . ' UTC'
             : badge('warn', 'Not running') . ' Add a cron job every 15 minutes: <code>php ' . h(INSTALL_PATH . 'plugins/synapse_core/bin/tasks.php') . '</code>. Until then, use Run now.') . '</dd></dl>';
     $table = '<div class="adm-table-wrap"><table class="adm-table adm-cards"><thead><tr><th scope="col">Backup</th><th scope="col">State</th><th scope="col" class="adm-num">Messages</th>'
@@ -432,6 +433,18 @@ function runs_section(array $c, array $A)
 
     return card('Backup runs', '<p class="adm-hint">Each day every included mailbox and the app data are copied in full. Mailboxes read while their users are signed in (R4) are backed up during their sessions.</p>'
         . $facts . $table . '<div class="adm-run-actions">' . $action . '</div>', ['icon' => 'history']);
+}
+
+/** The last retention pass (part d), for the Backup runs card */
+function retention_text()
+{
+    $r = json_decode((string) synapse_mailbackup::setting('b2_retention'), true);
+    if (!is_array($r)) {
+        return '<span class="adm-dim">no pass yet: it runs once a day, after the day\'s backups</span>';
+    }
+
+    return h(short_time(gmdate('Y-m-d H:i:s', (int) $r['time']) . ' +0000')) . ' UTC: ' . (!empty($r['ok']) ? '' : badge('fail', 'Stopped') . ' ')
+        . h($r['text']) . (empty($r['done']) && !empty($r['ok']) ? ' <span class="adm-dim">(goes on with the next run)</span>' : '');
 }
 
 /* ---------------- part b: mail servers and mailboxes ---------------- */
@@ -760,7 +773,7 @@ function connection_section(array $c, array $A)
 
 function options_section(array $c)
 {
-    return section('Backup settings', 'Each mailbox is backed up once a day, as a full copy, and the copies older than the retention are deleted after each run. Backups run from the scheduled tasks (cron).',
+    return section('Backup settings', 'Each mailbox is backed up once a day, as a full copy. Once a day, after the backups, the copies older than the retention are deleted; the newest good copy of each mailbox always stays. Backups run from the scheduled tasks (cron).',
         form('b2_options', checkbox('enabled', 'Back up every day', $c['enabled'], 'Off: nothing is uploaded; the existing backups stay.')
             . '<div class="adm-grid2">'
             . input('Daily start (server time)', 'schedule', ['value' => $c['schedule'], 'type' => 'time', 'attrs' => ['required' => true]])

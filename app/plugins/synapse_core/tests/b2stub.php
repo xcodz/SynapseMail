@@ -60,7 +60,8 @@ $fail = static function ($status, $code, $h = []) use ($answer) {
     $answer($status, ['status' => $status, 'code' => $code, 'message' => "stub $code"], $h);
 };
 // one injected answer per call, in order: a status, "expired" (401 expired_auth_token), "slow" (429 with Retry-After: 7),
-// "busy" (503 with Retry-After: 20), "limit" (400 auth_token_limit), or "ok" (this call goes through)
+// "busy" (503 with Retry-After: 20), "limit" (400 auth_token_limit), "locked" (401 access_denied, Object Lock), or "ok"
+// (this call goes through)
 $fault = static function ($call) use (&$ctl, $dir, $fail) {
     if (empty($ctl['faults'][$call])) {
         return;
@@ -81,6 +82,9 @@ $fault = static function ($call) use (&$ctl, $dir, $fail) {
     }
     if ($f === 'limit') {
         $fail(400, 'auth_token_limit');
+    }
+    if ($f === 'locked') {
+        $fail(401, 'access_denied'); // a file under Object Lock
     }
     $fail((int) $f, (int) $f === 429 ? 'too_many_requests' : ((int) $f === 503 ? 'service_unavailable' : 'internal_error'));
 };

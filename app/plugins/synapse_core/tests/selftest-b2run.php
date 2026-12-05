@@ -196,6 +196,7 @@ if ($up) {
     synapse_backupengine::$test_app = ['db' => "$rdir/app.db", 'cfg' => "$rdir/synapse.inc.php"];
     mkdir("$rdir/tmp");
     synapse_backupengine::$test_tmp = "$rdir/tmp";
+    synapse_backupengine::$test_today = '2026-12-05'; // the backup day for runs without one (cron, sessions, retention)
     $vt = 1000.0;
     $tick = 0.0;
     $clock = static function () use (&$vt, &$tick) {
@@ -339,6 +340,56 @@ if ($up) {
     synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
     $old = $edb->query("SELECT state FROM synapse_b2_runs WHERE day = '2026-12-01'")->fetchColumn();
 
+    // part d, retention: keep 2 days on 2026-12-08, so 2026-12-05 and 2026-12-06 are past it
+    $bnames = static function () use ($rdir) {
+        return array_keys(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files']);
+    };
+    $store->put_data('sm/2026-12-06/zed@example.com/000001.smb', 'unfinished');
+    $store->put_data('sm/2026-12-06/stray.txt', 'x');
+    $store->put_data('sm/2026-12-05/_app/000001.smb', 'a second version of an old file');
+    $store->put_data('sm/notes/keep.txt', 'not a day folder');
+    $store->put_data('sm/2026-12-07/yan@example.com/000001.smb', 'unfinished, but its day is not old enough yet');
+    $hash6 = array_map(static function ($a) use ($ed) { return synapse_backupkey::hashed_name($ed['names'], $a); }, ['alice@example.com', 'bob@example.org', 'dave@example.net']);
+    synapse_mailbackup::save_options(['retention' => 2]);
+    synapse_mailbackup::set_setting('b2_pruned', '');
+    synapse_backupengine::$test_today = '2026-12-08';
+    $pr = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
+    $after = $bnames();
+    $versions5 = array_filter(json_decode((string) file_get_contents("$rdir/b2/state.json"), true)['files'], static function ($v, $k) { return strpos($k, 'sm/2026-12-05/') === 0; }, ARRAY_FILTER_USE_BOTH);
+    $left6 = array_values(array_unique(array_map(static function ($n) { return explode('/', $n)[2]; }, preg_grep('#^sm/2026-12-06/#', $after))));
+    sort($left6);
+    $want6 = $hash6;
+    sort($want6);
+    $ret = json_decode((string) synapse_mailbackup::setting('b2_retention'), true);
+    // erin's only good copy is on 2026-12-05 (her session step): it stays as her newest
+    $left5 = array_values(preg_grep('#^sm/2026-12-05/#', $after));
+    $check($left5 === ['sm/2026-12-05/erin@example.net/000001.smb', 'sm/2026-12-05/erin@example.net/manifest.smb'] && count($versions5) === 2 && $left6 === $want6 && in_array('sm/SYNAPSEMAIL-BACKUP.json', $after, true) && in_array('sm/README-RESTORE.txt', $after, true)
+        && in_array('sm/notes/keep.txt', $after, true) && in_array('sm/2026-12-07/yan@example.com/000001.smb', $after, true) && in_array('sm/2026-12-07/bob@example.org/manifest.smb', $after, true)
+        && strpos($pr['text'], 'old backups: 13 old files deleted; 4 older backups are kept') !== false && $ret['done'] && $ret['kept'] === 4 && synapse_mailbackup::setting('b2_pruned') === '2026-12-08',
+        'retention: days past it are deleted with every file version; the newest good copy of a mailbox stays even when older; set description, README and other names are never touched');
+    $again = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-08']);
+    $check(strpos($again['text'], 'old backups') === false && $bnames() === $after, 'retention: one pass per backup day; the next run of the day deletes nothing');
+
+    // a pass that runs out of time goes on next time; an Object Lock refusal stops it with a plain reason
+    foreach (['2026-11-01', '2026-11-02'] as $d) {
+        foreach (['p@example.com', 'q@example.com'] as $mbx) {
+            $store->put_data("sm/$d/$mbx/000001.smb", 'x');
+            $store->put_data("sm/$d/$mbx/manifest.smb", 'x');
+        }
+    }
+    $cfg = synapse_mailbackup::config();
+    $tick = 1.0;
+    $p1 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 3, $clock);
+    $tick = 0.0;
+    file_put_contents("$rdir/b2/ctl.json", json_encode(['faults' => ['b2_delete_file_version' => ['locked']]]));
+    $p2 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 600, $clock);
+    file_put_contents("$rdir/b2/ctl.json", '{}');
+    $p3 = synapse_backupretention::prune($store, $cfg, '2026-12-08', $vt + 600, $clock);
+    $old11 = preg_grep('#^sm/2026-11-0[12]/#', $bnames());
+    $check(!$p1['done'] && $p1['ok'] && !$p2['ok'] && strpos($p2['text'], 'Object Lock') !== false && $p3['done'] && $p3['ok']
+        && array_values($old11) === ['sm/2026-11-02/p@example.com/000001.smb', 'sm/2026-11-02/p@example.com/manifest.smb', 'sm/2026-11-02/q@example.com/000001.smb', 'sm/2026-11-02/q@example.com/manifest.smb'],
+        'retention: a pass stopped by time goes on in the next one; Object Lock stops it with what to change; of mailboxes with no newer copy, only the newest good one stays');
+
     // the lock, and another install taking over
     $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');
     flock($lockfp, LOCK_EX);
@@ -373,7 +424,7 @@ if ($up) {
     synapse_mailroutes::$test_ssl = [];
     synapse_mailbackup::$test_settings = synapse_mailbackup::$test_ring = synapse_mailbackup::$test_http = null;
     synapse_mailbackup::$test_opt = [];
-    synapse_backupengine::$test_app = synapse_backupengine::$test_tmp = synapse_backupengine::$test_clock = null;
+    synapse_backupengine::$test_app = synapse_backupengine::$test_tmp = synapse_backupengine::$test_clock = synapse_backupengine::$test_today = null;
     unset($edb);
 }
 proc_terminate($bproc);
