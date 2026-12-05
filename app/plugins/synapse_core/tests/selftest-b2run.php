@@ -471,8 +471,29 @@ if ($up) {
     }
     $check($redo['ok'] && $redo['done'] >= 3 && $sig($alice_old) === $want_alice,
         'W-R1: a finished row made with another key, bucket, path or folder name does not count as the day\'s backup: the next run does the day again');
-    synapse_backupengine::$test_today = '2026-12-05';
     synapse_backupengine::$test_target = null;
+
+    // review W-R2: an address with characters a folder name cannot carry (an apostrophe, a slash) is kept under its keyed
+    // hash even in address mode; the restore list shows its address and a restore of it starts
+    $c0 = synapse_mailbackup::config();
+    $k0 = synapse_mailbackup::writer_keys();
+    $fn = array_map(static function ($a) use ($c0, $k0) { return synapse_backupengine::folder_name($c0, $k0, $a); }, ['alice@example.com', "o'brien@example.com", 'a/b@example.com']);
+    foreach (['cur', 'new', 'tmp'] as $d) {
+        mkdir("$home/mail/example.com/o'brien/$d", 0700, true);
+    }
+    file_put_contents("$home/mail/example.com/o'brien/cur/400.host:2,S", "Subject: ob\r\n\r\nobrien");
+    $ob = synapse_mailroutes::add_mailbox("o'brien@example.com");
+    $obrun = synapse_backupengine::run($vt + 600, 'admin', ['day' => '2026-12-03']);
+    $oblist = synapse_backuprestore::backups($store, synapse_mailbackup::config(), '2026-12-03');
+    $obf = (string) key(array_filter($oblist, static function ($e) { return $e['label'] === "o'brien@example.com"; }));
+    $obst = synapse_backuprestore::start($store, synapse_mailbackup::config(), ['day' => '2026-12-03', 'folder' => $obf, 'test' => true], $ek['key']);
+    synapse_backuprestore::cancel();
+    $check($obrun['ok'] && $fn[0] === 'alice@example.com' && $fn[1] === $obf && strpos($fn[1], 'm-') === 0 && strpos($fn[2], 'm-') === 0 && !empty($oblist[$obf]['good'])
+        && $obst['ok'] && !preg_grep('#/#', array_keys($oblist)),
+        'W-R2: an address with an apostrophe or a slash is backed up under its keyed hash, listed with its address, and its restore starts; no folder inside a day');
+    synapse_mailroutes::remove_mailbox((int) $ob);
+    array_map('unlink', glob("$home/mail/example.com/o'brien/cur/*"));
+    synapse_backupengine::$test_today = '2026-12-05';
 
     // the lock, and another install taking over
     $lockfp = fopen("$rdir/tmp/synapse-b2.lock", 'c');

@@ -134,14 +134,24 @@ class synapse_backupengine
             (string) $why, self::day(synapse_mailbackup::config()));
     }
 
-    /** The folder of an item's backups in a day: _app, the address, or its keyed hash (names mode "hashed") */
+    /** The folder of an item's backups in a day: _app, or the mailbox's folder name */
     private static function folder_of(array $c, array $keys, array $it)
     {
-        if ($it['kind'] === 'app') {
-            return '_app';
-        }
+        return $it['kind'] === 'app' ? '_app' : self::folder_name($c, $keys, $it['mb']['address']);
+    }
 
-        return $c['names'] === 'hashed' ? synapse_backupkey::hashed_name($keys['names'], $it['mb']['address']) : $it['mb']['address'];
+    /**
+     * A mailbox's folder name in a day: its address, or its keyed hash in names mode "hashed". An address with other
+     * characters than letters, digits and @ . _ + - (an apostrophe, a slash, ...) always gets the hash: the restore list,
+     * the restore and retention take folder names as plain names, and a slash would make a folder inside the day
+     * (review W-R2). The restore list still shows the address of a hashed name.
+     */
+    public static function folder_name(array $c, array $keys, $address)
+    {
+        $a = (string) $address;
+
+        return $c['names'] !== 'hashed' && preg_match('/^[A-Za-z0-9@._+-]{1,191}$/', $a) && strpos($a, '..') === false
+            ? $a : synapse_backupkey::hashed_name($keys['names'], $a);
     }
 
     /**
