@@ -84,6 +84,40 @@ var UI = (function () {
     el.addEventListener('click', function () { dismissToast(el); });
     setTimeout(function () { dismissToast(el); }, 2600);
   }
+  /*
+   * The Inbox refresh (core's automatic check "refreshing" and the refresh button's "checkingmail") shows a small
+   * spinner in a corner and a polite status for screen readers instead of a toast (the owner's request for 3.7.0).
+   * Core's busy state is kept; the lock id this returns comes back with the answer (or core's error path) and ends it.
+   * Errors still show as toasts, and every other busy message (opening, sending, moving) stays a toast.
+   */
+  function initRefreshIndicator() {
+    var box = byId('refreshIndicator'), status = byId('refreshStatus'), coreBusy = rc.set_busy, open = {}, seq = 0, guard = null;
+    if (!box || !coreBusy) return;
+    function show(on) {
+      box.classList.toggle('on', on);
+      doc.body.classList.toggle('sm-refreshing', on);
+      if (status) status.textContent = on ? t('autocheck') : '';
+      clearTimeout(guard);
+      // an answer that never comes (a dropped request) does not leave it turning
+      if (on) guard = setTimeout(function () { open = {}; show(false); }, 60000);
+    }
+    rc.set_busy = function (a, message, id) {
+      if (a && (message == 'refreshing' || message == 'checkingmail')) {
+        coreBusy.call(rc, true);
+        var key = 'smrefresh' + (++seq);
+        open[key] = 1;
+        show(true);
+        return key;
+      }
+      if (!a && id && open[id]) {
+        delete open[id];
+        if (!Object.keys(open).length) show(false);
+        return coreBusy.call(rc, false);
+      }
+      return coreBusy.apply(rc, arguments);
+    };
+  }
+
   function mirrorMessages() {
     var stack = byId('messagestack'); if (!stack || !window.MutationObserver) return;
     var mirror = function (n) {
@@ -3568,6 +3602,7 @@ var UI = (function () {
     initNotifySetting();
     initNoAutofill();
     if (rc.env.task != 'login' && rc.env.task != 'logout') mirrorMessages();
+    initRefreshIndicator();
     doc.addEventListener('click', function (e) { if (!e.target.closest('.theme-popover, .synapse-dialog')) closeMenus(); });
     // a click or tap inside a frame (the open message, a settings form) also closes the page's own menus: frame
     // events never reach the page

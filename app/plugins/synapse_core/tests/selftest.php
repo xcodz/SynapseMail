@@ -796,6 +796,21 @@ $check(strpos($ui_m8, "inbox = ibNames[message.mbox] || (ibm ? ibNames['@sm#' + 
     && strpos($vip_m8, "\$over++; // a valid address past MAX") !== false && strpos($vip_m8, "'synapse_core.vip_full', 'vars' => ['max' => self::MAX]") !== false,
     'M-R8: a hit in another inbox\'s folder shows its address and folder name, not "@sm#..."; an array _q is ignored; a valid VIP address past the limit says the list is full');
 
+// the Inbox refresh (the owner's request for 3.7.0): core's "refreshing" and "checkingmail" busy messages show a
+// corner spinner and a polite status instead of a toast; the lock id ends it; every other busy message stays a toast
+$ui_rf = (string) file_get_contents($skin13 . '/ui.js');
+$css_rf = (string) file_get_contents($skin13 . '/synapse.css');
+$foot_rf = (string) file_get_contents($skin13 . '/templates/includes/footer.html');
+$check(strpos($foot_rf, '<div class="refresh-indicator" id="refreshIndicator" aria-hidden="true"><i></i></div>') !== false
+    && strpos($foot_rf, '<span class="voice" id="refreshStatus" role="status"></span>') !== false
+    && strpos($ui_rf, "if (a && (message == 'refreshing' || message == 'checkingmail')) {") !== false
+    && strpos($ui_rf, "if (!a && id && open[id]) {") !== false && strpos($ui_rf, "return coreBusy.apply(rc, arguments);") !== false
+    && strpos($ui_rf, "if (status) status.textContent = on ? t('autocheck') : '';") !== false && strpos($ui_rf, '    initRefreshIndicator();') !== false
+    && preg_match('/\.refresh-indicator \{ position: fixed; z-index: 86; left: 8px; bottom: 10px; [^}]*pointer-events: none;/', $css_rf) === 1
+    && strpos($css_rf, '@media (prefers-reduced-motion: reduce) { .refresh-indicator i {') !== false
+    && strpos($css_rf, '.sm-refreshing #refreshButton svg { animation: sm-refresh-spin') !== false,
+    'refresh: the automatic check and the refresh button show a small corner spinner (phones: the refresh button turns) and a polite status, not a toast; errors and other busy messages stay toasts');
+
 // review M-R2: core shows messages as HTML, so names and addresses in them are escaped, in the page and on the server
 $ui_m2 = (string) file_get_contents($skin13 . '/ui.js');
 $vip_m2 = (string) file_get_contents(__DIR__ . '/../lib/synapse_vip.php');
