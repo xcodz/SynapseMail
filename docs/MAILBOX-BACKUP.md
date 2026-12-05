@@ -7,8 +7,9 @@ SynapseMail can copy **every mailbox and its own app data** to your Backblaze B2
 read them. With the **recovery kit** and access to your **Backblaze account** you can restore, on the same server or on
 a new one if the old one is gone.
 
-Everything is in **Admin › Mailbox backup**. Changes to the connection, the recovery key, mail servers and mailboxes,
-Run now and every restore need your authenticator code, and every action is written to the admin log.
+Everything is in **Admin › Mailbox backup**. Most changes there need your authenticator code (confirming or checking
+a recovery key, testing a mailbox and deleting a stored password do not), and every action is written to the admin
+log.
 
 ## ✅ What you need
 
@@ -81,7 +82,8 @@ Each mailbox gets the first route that fits:
 | **R3** mailbox password | the admin enters it, or the user turns on "Include my mailbox in backups" | that password, encrypted |
 | **R4** while signed in | none of the above | nothing |
 
-- **Master login (R2) on Dovecot:** add a master user, for example:
+- **Master login (R2) on Dovecot:** add a master user, for example (Dovecot 2.3 syntax; for Dovecot 2.4, see the
+  master users page of the [Dovecot documentation](https://doc.dovecot.org/)):
 
   ```
   auth_master_user_separator = *
