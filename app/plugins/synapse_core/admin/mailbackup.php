@@ -28,21 +28,41 @@ namespace SynapseMail\Admin;
 use synapse_backupkey;
 use synapse_core;
 use synapse_mailbackup;
+use synapse_mailroutes;
 
 require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailbackup.php';
+require_once INSTALL_PATH . 'plugins/synapse_core/lib/synapse_mailroutes.php';
+
+const B2_SERVER_FIELDS = ['name', 'host', 'security', 'port', 'domains', 'private_ok', 'master_mode', 'master_user', 'test_mailbox'];
 
 function mailbackup_action($RC, $db, $admins, array &$A, $do)
 {
-    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect'];
+    $stepup = ['b2_connect', 'b2_adopt', 'b2_key_create', 'b2_options', 'b2_takeover', 'b2_disconnect',
+        'b2_server_save', 'b2_server_delete', 'b2_included', 'b2_mailbox_add', 'b2_mailbox_password', 'b2_mailbox_remove', 'b2_optin'];
+    // this page waits at most 30 s for Backblaze, so it answers before PHP or the web server gives up (review a-R1)
+    synapse_mailbackup::interactive();
     if (!synapse_backupkey::available()) {
         flash('fail', 'Mailbox backups need the PHP sodium extension on this server.');
         back('mailbackup');
     }
+    // part b actions belong to the Mailboxes tab (and a server or mailbox page)
+    $more = strncmp($do, 'b2_server_', 10) === 0 || strncmp($do, 'b2_mailbox_', 11) === 0 || in_array($do, ['b2_included', 'b2_optin'], true) ? ['tab' => 'mailboxes'] : [];
     if (in_array($do, $stepup, true) && ($err = admin_stepup($RC, $db, $admins, $A['id'])) !== true) {
         flash('fail', $err);
         if ($do === 'b2_connect') {
             $A['b2_form'] = array_intersect_key($_POST, array_flip(['bucket_name', 'bucket_id', 'key_id', 'path']));
         }
+        if ($do === 'b2_server_save') {
+            $A['b2_srv_form'] = array_intersect_key($_POST, array_flip(B2_SERVER_FIELDS));
+            $more += (int) ($_POST['id'] ?? 0) ? ['srv' => (int) $_POST['id']] : [];
+        }
+        if (in_array($do, ['b2_mailbox_password', 'b2_mailbox_remove'], true)) {
+            $more['mb'] = (int) ($_POST['id'] ?? 0);
+        }
+        back('mailbackup', $more);
+    }
+    if ($more && !in_array(synapse_mailbackup::mode(), ['writer', 'reader'], true)) {
+        flash('fail', 'Connect to a backup set first.');
         back('mailbackup');
     }
     $recovery = (string) ($_POST['recovery'] ?? '');
@@ -138,8 +158,110 @@ function mailbackup_action($RC, $db, $admins, array &$A, $do)
             audit('disconnected mailbox backups from the B2 bucket ' . $c['bucket_name'] . ', path ' . $c['path']);
             flash('ok', 'Disconnected. This server forgot the connection; the backups in the bucket are unchanged.');
             break;
+
+        /* ---------------- part b: mail servers and the mailbox list ---------------- */
+
+        case 'b2_server_save':
+            $old = (int) ($_POST['id'] ?? 0) ? synapse_mailroutes::server((int) $_POST['id']) : null;
+            [$r, $pw, $test, $err] = synapse_mailroutes::clean_server($_POST, $old);
+            $res = $err ? ['ok' => false, 'error' => reset($err)] : synapse_mailroutes::save_server($r, $pw, $test, $old);
+            if (!$res['ok']) {
+                $A['b2_srv_form'] = array_intersect_key($_POST, array_flip(B2_SERVER_FIELDS));
+                $more += $old ? ['srv' => $old['id']] : [];
+                audit('could not save the mail server ' . $r['host'] . ' for mailbox backups: ' . $res['error']);
+                flash('fail', $res['error']);
+                break;
+            }
+            audit(($old ? 'changed' : 'added') . ' the mail server ' . $r['host'] . ':' . $r['port'] . ' for mailbox backups'
+                . ($r['master_mode'] !== '' ? ' (master login ' . $r['master_user'] . ')' : '') . ($r['private_ok'] ? ', private address allowed' : ''));
+            flash('ok', 'Saved. ' . $res['text']);
+            break;
+
+        case 'b2_server_delete':
+            $s = synapse_mailroutes::server((int) ($_POST['id'] ?? 0));
+            if ($s && synapse_mailroutes::delete_server($s['id'])) {
+                audit('removed the mail server ' . $s['host'] . ':' . $s['port'] . ' from mailbox backups');
+                flash('ok', 'The mail server was removed. Its master login is deleted from this server.');
+            }
+            break;
+
+        case 'b2_included':
+            $ch = synapse_mailroutes::set_included(array_map('intval', (array) ($_POST['inc'] ?? [])));
+            audit('changed which mailboxes are backed up (' . $ch['on'] . ' included, ' . $ch['off'] . ' excluded)');
+            flash('ok', $ch['on'] || $ch['off'] ? 'Saved: ' . $ch['on'] . ' more included, ' . $ch['off'] . ' excluded.' : 'Nothing changed.');
+            break;
+
+        case 'b2_mailbox_add':
+            $addr = synapse_mailroutes::clean_address($_POST['address'] ?? '');
+            if ($addr === null) {
+                flash('fail', 'Enter a mailbox address, for example name@example.com.');
+                break;
+            }
+            $mb = synapse_mailroutes::mailbox_by_address($addr);
+            if (!$mb && !synapse_mailroutes::add_mailbox($addr, (string) ($_POST['login'] ?? ''), 'admin')) {
+                flash('fail', 'The mailbox could not be added.');
+                break;
+            }
+            $mb = synapse_mailroutes::mailbox_by_address($addr);
+            $more['mb'] = $mb['id'];
+            $pw = (string) ($_POST['password'] ?? '');
+            if ($pw === '') {
+                audit('added the mailbox ' . $addr . ' to mailbox backups');
+                flash('ok', 'Added. Its route is chosen automatically; test it below.');
+                break;
+            }
+            $t = synapse_mailroutes::set_password($mb, $pw, 'admin');
+            audit(($t['ok'] ? 'stored a password for ' : 'could not store a password for ') . $addr . ' (mailbox backups)' . ($t['ok'] ? '' : ': ' . $t['text']));
+            flash($t['ok'] ? 'ok' : 'fail', $t['ok'] ? 'Added, and the password works. ' . $t['text'] : 'Added, but the password was not stored: ' . $t['text']);
+            break;
+
+        case 'b2_mailbox_password':
+            $mb = synapse_mailroutes::mailbox((int) ($_POST['id'] ?? 0));
+            if ($mb) {
+                $more['mb'] = $mb['id'];
+                $t = synapse_mailroutes::set_password($mb, (string) ($_POST['password'] ?? ''), 'admin');
+                audit(($t['ok'] ? 'stored a password for ' : 'could not store a password for ') . $mb['address'] . ' (mailbox backups)' . ($t['ok'] ? '' : ': ' . $t['text']));
+                flash($t['ok'] ? 'ok' : 'fail', $t['ok'] ? 'The password works and is stored encrypted. ' . $t['text'] : 'Not stored: ' . $t['text']);
+            }
+            break;
+
+        case 'b2_mailbox_forget':
+            $mb = synapse_mailroutes::mailbox((int) ($_POST['id'] ?? 0));
+            if ($mb && synapse_mailroutes::forget_password($mb['id'])) {
+                $more['mb'] = $mb['id'];
+                audit('deleted the stored password of ' . $mb['address'] . ' (mailbox backups)');
+                flash('ok', 'The stored password was deleted.');
+            }
+            break;
+
+        case 'b2_mailbox_remove':
+            $mb = synapse_mailroutes::mailbox((int) ($_POST['id'] ?? 0));
+            if ($mb && synapse_mailroutes::remove_mailbox($mb['id'])) {
+                audit('removed the mailbox ' . $mb['address'] . ' from mailbox backups');
+                flash('ok', 'Removed from the list. Its backups in the bucket stay until retention deletes them.');
+            }
+            break;
+
+        case 'b2_mailbox_test':
+            $mb = synapse_mailroutes::mailbox((int) ($_POST['id'] ?? 0));
+            if ($mb) {
+                $more += !empty($_POST['stay']) ? ['mb' => $mb['id']] : [];
+                $t = synapse_mailroutes::test_mailbox($mb['id']);
+                audit('tested the backup route of ' . $mb['address'] . ' (' . ($t['route'] ?: 'none') . ', ' . ($t['ok'] ? 'passed' : 'failed') . ')');
+                flash($t['ok'] ? 'ok' : 'fail', $mb['address'] . ': ' . $t['text']);
+            }
+            break;
+
+        case 'b2_optin':
+            $on = !empty($_POST['user_optin']);
+            synapse_mailbackup::save_options(['user_optin' => $on]);
+            $gone = $on ? 0 : synapse_mailroutes::optin_off_all();
+            audit(($on ? 'allowed' : 'stopped') . ' users to include their mailbox in backups with their password' . ($gone ? " ({$gone} stored passwords deleted)" : ''));
+            flash('ok', $on ? 'Saved. Users see "Include my mailbox in backups" in Settings › Server Settings when no other route reads their mailbox.'
+                : 'Saved.' . ($gone ? ' ' . $gone . ' password' . ($gone === 1 ? '' : 's') . ' that users stored were deleted.' : ''));
+            break;
     }
-    back('mailbackup');
+    back('mailbackup', $more);
 }
 
 /* ---------------- view ---------------- */
@@ -188,6 +310,17 @@ function view_mailbackup(array $A)
             $out[] = connection_section($c, $A);
             break;
         default:
+            $tab = ($_GET['tab'] ?? '') === 'mailboxes' ? 'mailboxes' : 'backups';
+            $nav = '';
+            foreach (['backups' => 'Backups', 'mailboxes' => 'Mailboxes'] as $k => $label) {
+                $nav .= '<a class="' . ($k === $tab ? 'active' : '') . '" href="' . h(self_url(['view' => 'mailbackup'] + ($k === 'backups' ? [] : ['tab' => $k]))) . '"'
+                    . ($k === $tab ? ' aria-current="page"' : '') . '>' . h($label) . '</a>';
+            }
+            $out[] = '<nav class="adm-tabs" aria-label="Mailbox backup">' . $nav . '</nav>';
+            if ($tab === 'mailboxes') {
+                $out = array_merge($out, mailboxes_tab($c, $A));
+                break;
+            }
             $out[] = status_strip($c);
             if ($c['mode'] === 'reader') {
                 $out[] = reader_section($c);
@@ -199,6 +332,201 @@ function view_mailbackup(array $A)
     }
 
     return '<div class="adm-sections">' . implode('', array_filter($out)) . '</div>';
+}
+
+/* ---------------- part b: mail servers and mailboxes ---------------- */
+
+function mailboxes_tab(array $c, array $A)
+{
+    synapse_mailroutes::sync_users();
+    $servers = synapse_mailroutes::servers();
+    if (isset($_GET['srv']) && ($s = synapse_mailroutes::server((int) $_GET['srv']))) {
+        return [server_page($s, $A)];
+    }
+    if (isset($_GET['mb']) && ($mb = synapse_mailroutes::mailbox((int) $_GET['mb']))) {
+        return [mailbox_page($mb, $servers)];
+    }
+    $rows = synapse_mailroutes::mailboxes();
+    $by = ['R1' => 0, 'R2' => 0, 'R3' => 0, 'R4' => 0, '' => 0];
+    $inc = 0;
+    foreach ($rows as $r) {
+        $by[$r['effective']]++;
+        $inc += $r['included'];
+    }
+    $routes = [];
+    foreach (['R1', 'R2', 'R3', 'R4'] as $k) {
+        $by[$k] && $routes[] = $k . ' ' . $by[$k];
+    }
+
+    return [
+        '<div class="adm-stats">' . stat('Mailboxes', (string) count($rows), 'signed in, or added here') . stat('Included', (string) $inc, 'backed up every day', $inc ? 'ok' : '')
+            . stat('Without a route', (string) $by[''], $by[''] ? 'cannot be backed up yet' : 'every mailbox has one', $by[''] ? 'warn' : '')
+            . stat('Routes in use', $routes ? implode(' · ', $routes) : 'none', 'R1 files · R2 master · R3 password · R4 signed in', 'mono') . '</div>',
+        servers_section($servers, $A),
+        mailbox_list($rows),
+        add_mailbox_section(),
+        optin_section($c),
+    ];
+}
+
+function route_badge($route)
+{
+    if ($route === '') {
+        return badge('warn', 'No route');
+    }
+
+    return badge($route === 'R4' ? 'info' : 'ok', $route) . ' <span class="adm-dim">' . h(synapse_mailroutes::ROUTES[$route]) . '</span>';
+}
+
+function servers_section(array $servers, array $A)
+{
+    $rows = '';
+    foreach ($servers as $s) {
+        $rows .= '<tr><td class="adm-span"><b>' . h($s['name']) . '</b></td><td class="adm-mono adm-span" data-label="IMAP server">' . h($s['host'] . ':' . $s['port']) . ' <span class="adm-dim">' . ($s['security'] === 'ssl' ? 'TLS' : 'STARTTLS') . '</span>'
+            . ($s['private_ok'] ? ' ' . badge('info', 'Private') : '') . '</td>'
+            . '<td data-label="Domains">' . ($s['domains'] !== '' ? h($s['domains']) : '<span class="adm-dim">every other domain</span>') . '</td>'
+            . '<td data-label="Master login">' . ($s['master_mode'] !== '' ? badge('ok', 'Yes') . ' <span class="adm-mono">' . h($s['master_user']) . '</span>' : badge('off', 'No')) . '</td>'
+            . '<td class="adm-actions adm-span"><a class="adm-btn ghost sm" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'mailboxes', 'srv' => $s['id']])) . '">' . icon('pencil') . '<span>Edit</span></a></td></tr>';
+    }
+    $table = $servers
+        ? '<div class="adm-table-wrap"><table class="adm-table adm-cards"><thead><tr><th scope="col">Name</th><th scope="col">IMAP server</th><th scope="col">Domains</th><th scope="col">Master login</th><th scope="col" class="adm-actions">Actions</th></tr></thead><tbody>' . $rows . '</tbody></table></div>'
+        : empty_state('server', 'No mail server yet', 'Add the IMAP server of your mailboxes. Mailboxes whose files are on this server (cPanel) need none.');
+    $open = !empty($A['b2_srv_form']) && !isset($_GET['srv']);
+
+    return section('Mail servers', 'Backups read each mailbox through the first route that fits: <b>R1</b> its files on this server (cPanel), <b>R2</b> a master login of its mail server, <b>R3</b> its password, <b>R4</b> while its user is signed in. TLS is always used and the certificate is checked.',
+        $table . '<details class="adm-more"' . ($open ? ' open' : '') . '><summary>Add a mail server</summary>' . server_form(($open ? $A['b2_srv_form'] : []) + ['security' => 'ssl', 'port' => '993', 'host' => default_imap_host()], 0) . '</details>');
+}
+
+/** The IMAP host users sign in to, as a starting point for the first server */
+function default_imap_host()
+{
+    $h = (string) \rcube::get_instance()->config->get('imap_host');
+    $u = parse_url(strpos($h, '://') !== false ? $h : 'tcp://' . $h);
+    $host = strtolower((string) ($u['host'] ?? ''));
+
+    return $host === 'localhost' || filter_var($host, FILTER_VALIDATE_IP) ? '' : $host;
+}
+
+/** The fields of a mail server; $id 0 for a new one */
+function server_form(array $v, $id)
+{
+    $v += ['name' => '', 'host' => '', 'security' => 'ssl', 'port' => '', 'domains' => '', 'private_ok' => 0, 'master_mode' => '', 'master_user' => '', 'test_mailbox' => ''];
+    $mono = ['autocomplete' => 'off', 'spellcheck' => 'false'];
+
+    return form('b2_server_save', '<input type="hidden" name="id" value="' . (int) $id . '"><div class="adm-grid2">'
+        . input('Host', 'host', ['value' => $v['host'], 'class' => 'adm-mono-input', 'hint' => 'The name its certificate is for, for example mail.example.com.', 'attrs' => ['required' => true] + $mono])
+        . input('Name', 'name', ['value' => $v['name'], 'hint' => 'Shown in the lists. Optional.', 'attrs' => ['maxlength' => 64]])
+        . select('Security', 'security', ['ssl' => 'TLS (port 993)', 'starttls' => 'STARTTLS (port 143)'], $v['security'])
+        . input('Port', 'port', ['value' => (string) $v['port'], 'type' => 'number', 'attrs' => ['min' => 1, 'max' => 65535]])
+        . '</div>'
+        . input('Domains', 'domains', ['value' => $v['domains'], 'class' => 'adm-mono-input', 'hint' => 'The mail domains on this server, separated by commas. Empty: every domain no other server lists.', 'attrs' => $mono])
+        . checkbox('private_ok', 'Private or local address', (bool) $v['private_ok'], 'Allow it when this server is on your own network (10.x, 192.168.x or this machine). Off: only public addresses.')
+        . '<div class="adm-grid2">'
+        . select('Master login (R2)', 'master_mode', \synapse_mailroutes::MASTER_MODES, $v['master_mode'], 'Lets backups read every mailbox on this server without their passwords. Dovecot: a master user in a passdb with master=yes.')
+        . input('Master user', 'master_user', ['value' => $v['master_user'], 'class' => 'adm-mono-input', 'attrs' => $mono])
+        . input('Master password', 'master_password', ['type' => 'password', 'class' => 'adm-mono-input', 'hint' => $id ? 'Leave it empty to keep the saved one.' : 'Stored encrypted on this server and never shown again.', 'attrs' => ['autocomplete' => 'new-password']])
+        . input('Test with mailbox', 'test_mailbox', ['value' => $v['test_mailbox'], 'class' => 'adm-mono-input', 'hint' => 'One mailbox on this server: the master login signs in to it once and reads INBOX.', 'attrs' => $mono])
+        . '</div>' . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Test and save', ['icon' => 'plug', 'attrs' => ['data-busy' => 'Testing…']]) . '</div>'
+        . '<p class="adm-hint">Without a master login the test checks TLS and the certificate. With one, it signs in to the test mailbox and opens INBOX read-only. Nothing is saved unless the test passes.</p>', 'adm-form');
+}
+
+function server_page(array $s, array $A)
+{
+    $back = '<p><a class="adm-link" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'mailboxes'])) . '">' . icon('arrow-left') . ' All mail servers and mailboxes</a></p>';
+    $v = ($A['b2_srv_form'] ?? []) + $s;
+    $delete = form('b2_server_delete', '<input type="hidden" name="id" value="' . $s['id'] . '">' . code_input('Authenticator code to remove it') . '<div class="adm-form-actions">'
+        . button('Remove this server', ['tone' => 'danger', 'icon' => 'trash-2', 'attrs' => ['data-confirm' => 'Remove ' . $s['name'] . '? Mailboxes on it need another route.']]) . '</div>', 'adm-form');
+
+    return section('Mail server ' . $s['name'], $back . 'Last test passed on ' . h(gmdate('M j, Y H:i', $s['tested_at'])) . ' UTC.',
+        server_form($v, $s['id']) . '<details class="adm-more"><summary>Remove</summary><p class="adm-hint">The master login is deleted from this server. Backups already made stay in the bucket.</p>' . $delete . '</details>');
+}
+
+function test_result($json)
+{
+    $t = json_decode((string) $json, true);
+
+    return is_array($t) ? [(bool) ($t['ok'] ?? false), (string) ($t['text'] ?? '')] : [null, ''];
+}
+
+function mailbox_list(array $rows)
+{
+    if (!$rows) {
+        return section('Mailboxes', '', empty_state('users', 'No mailboxes yet', 'Mailboxes appear here after their first sign-in to SynapseMail, or add one below.'));
+    }
+    $body = '';
+    $tags = ['inc' => 0, 'exc' => 0, 'none' => 0];
+    foreach ($rows as $r) {
+        [$ok, $text] = test_result($r['test_result']);
+        $tag = ($r['included'] ? 'inc' : 'exc') . ($r['effective'] === '' ? ' none' : '');
+        $tags[$r['included'] ? 'inc' : 'exc']++;
+        $tags['none'] += $r['effective'] === '' ? 1 : 0;
+        $test = $ok === null ? '<span class="adm-dim">not tested</span>'
+            : badge($ok ? 'ok' : 'fail', $ok ? 'Passed' : 'Failed') . ' <small class="adm-dim" title="' . h($text) . '">' . h(short_time(gmdate('Y-m-d H:i:s', $r['tested_at']) . ' +0000')) . '</small>';
+        $body .= '<tr data-search="' . h($r['address']) . '" data-tags="' . $tag . '">'
+            . '<td class="adm-span"><b class="adm-mono">' . h($r['address']) . '</b><small class="adm-dim"> ' . ($r['source'] === 'admin' ? 'added here' : 'signs in') . '</small></td>'
+            . '<td class="adm-span" data-label="Route">' . route_badge($r['effective']) . ($r['effective'] === '' ? '<small class="adm-dim"> ' . h($r['why']) . '</small>' : '') . '</td>'
+            . '<td data-label="Last test">' . $test . '</td>'
+            . '<td class="adm-dim" data-label="Last backup">' . ($r['last_run'] ? h(short_time(gmdate('Y-m-d H:i:s', $r['last_run']) . ' +0000')) : 'not yet') . '</td>'
+            . '<td data-label="Back up"><input type="checkbox" form="b2Included" name="inc[]" value="' . $r['id'] . '" aria-label="Back up ' . h($r['address']) . '"' . ($r['included'] ? ' checked' : '') . '></td>'
+            . '<td class="adm-actions"><div class="adm-acts">' . form('b2_mailbox_test', '<input type="hidden" name="id" value="' . $r['id'] . '">' . button('Test', ['tone' => 'ghost', 'size' => 'sm', 'icon' => 'plug', 'attrs' => ['data-busy' => 'Testing…']]), 'adm-inline')
+            . '<a class="adm-btn ghost sm" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'mailboxes', 'mb' => $r['id']])) . '">' . icon('settings') . '<span>Manage</span></a></div></td></tr>';
+    }
+    $filters = '';
+    foreach (['all' => ['All', count($rows)], 'inc' => ['Included', $tags['inc']], 'exc' => ['Excluded', $tags['exc']], 'none' => ['No route', $tags['none']]] as $k => [$label, $n]) {
+        $filters .= '<button type="button" class="' . ($k === 'all' ? 'active' : '') . '" data-filter="' . $k . '" aria-pressed="' . ($k === 'all' ? 'true' : 'false') . '">' . h($label) . ' <b>' . (int) $n . '</b></button>';
+    }
+    $save = '<form method="post" id="b2Included" class="adm-form"><input type="hidden" name="csrf" value="' . h($GLOBALS['A']['csrf']) . '"><input type="hidden" name="do" value="b2_included">'
+        . '<div class="adm-grid2">' . code_input('Authenticator code to save the ticks') . '<div class="adm-form-actions">' . button('Save included mailboxes', ['icon' => 'save']) . '</div></div></form>';
+
+    return card('Mailboxes', '<div class="adm-toolbar"><label class="adm-search">' . icon('search') . '<input type="search" placeholder="Search mailboxes" data-table-search="b2Boxes" aria-label="Search mailboxes"></label>'
+        . '<div class="adm-seg" role="group" aria-label="Filter" data-table-filter="b2Boxes">' . $filters . '</div></div>'
+        . '<div class="adm-table-wrap"><table class="adm-table adm-cards" id="b2Boxes"><thead><tr><th scope="col">Mailbox</th><th scope="col">Route</th><th scope="col">Last test</th><th scope="col">Last backup</th><th scope="col">Back up</th><th scope="col" class="adm-actions">Actions</th></tr></thead><tbody>' . $body . '</tbody></table>'
+        . '<p class="adm-noresult" hidden>No mailbox matches. <button type="button" class="adm-linkbtn" data-clear-filter="b2Boxes">Show all</button></p></div>'
+        . '<p class="adm-hint">New mailboxes are included when their user first signs in. Untick a mailbox to stop backing it up; its backups in the bucket stay until retention deletes them. Other inboxes that users add are not backed up.</p>' . $save, ['icon' => 'users']);
+}
+
+function mailbox_page(array $mb, array $servers)
+{
+    $back = '<p><a class="adm-link" href="' . h(self_url(['view' => 'mailbackup', 'tab' => 'mailboxes'])) . '">' . icon('arrow-left') . ' All mail servers and mailboxes</a></p>';
+    $r = synapse_mailroutes::route($mb, $servers);
+    [$ok, $text] = test_result($mb['test_result']);
+    $id = '<input type="hidden" name="id" value="' . $mb['id'] . '">';
+    $pw = $mb['password'] === '' ? 'none' : ($mb['password_by'] === 'user' ? 'stored by its user' : 'stored by an admin');
+    $facts = '<dl class="adm-dl"><dt>Route</dt><dd>' . route_badge($r['route']) . ($r['why'] !== '' ? '<br><small class="adm-dim">' . h($r['why']) . '</small>' : '') . '</dd>'
+        . '<dt>Mail server</dt><dd>' . ($r['route'] === 'R1' ? 'files on this server' : ($r['server'] ? h($r['server']['name']) . ' <span class="adm-mono adm-dim">' . h($r['server']['host']) . '</span>' : '<span class="adm-dim">none for this domain</span>')) . '</dd>'
+        . '<dt>Sign-in name</dt><dd class="adm-mono">' . h($mb['login']) . '</dd>'
+        . '<dt>In the list because</dt><dd>' . ($mb['source'] === 'admin' ? 'an admin added it' : 'its user signed in') . '</dd>'
+        . '<dt>Password</dt><dd>' . h($pw) . '</dd>'
+        . '<dt>Backed up</dt><dd>' . ($mb['included'] ? 'yes' : 'no, excluded') . '</dd>'
+        . '<dt>Last test</dt><dd>' . ($ok === null ? 'never' : badge($ok ? 'ok' : 'fail', $ok ? 'Passed' : 'Failed') . ' ' . h(gmdate('M j, Y H:i', $mb['tested_at'])) . ' UTC<br><small>' . h($text) . '</small>') . '</dd></dl>';
+    $test = form('b2_mailbox_test', $id . '<input type="hidden" name="stay" value="1"><div class="adm-form-actions">' . button('Test the route', ['icon' => 'plug', 'attrs' => ['data-busy' => 'Testing…']]) . '</div>', 'adm-form');
+    $set = '<details class="adm-more"><summary>' . ($mb['password'] === '' ? 'Enter its password (R3)' : 'Change its password') . '</summary>'
+        . '<p class="adm-hint">For a server without a master login. The password is tested with a sign-in, then stored encrypted on this server. An app password works too.</p>'
+        . form('b2_mailbox_password', $id . input('Mailbox password', 'password', ['type' => 'password', 'class' => 'adm-mono-input', 'attrs' => ['required' => true, 'autocomplete' => 'new-password']])
+            . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Test and store', ['icon' => 'key-round', 'attrs' => ['data-busy' => 'Testing…']]) . '</div>', 'adm-form') . '</details>';
+    $forget = $mb['password'] !== '' ? form('b2_mailbox_forget', $id . '<div class="adm-form-actions">' . button('Delete the stored password', ['tone' => 'ghost', 'icon' => 'trash-2',
+        'attrs' => ['data-confirm' => 'Delete the stored password of ' . $mb['address'] . '?']]) . '</div>', 'adm-form') : '';
+    $remove = $mb['source'] === 'admin' ? '<details class="adm-more"><summary>Remove from the list</summary>'
+        . form('b2_mailbox_remove', $id . code_input('Authenticator code to remove it') . '<div class="adm-form-actions">' . button('Remove', ['tone' => 'danger', 'icon' => 'trash-2']) . '</div>', 'adm-form') . '</details>' : '';
+
+    return section($mb['address'], $back . 'How backups read this mailbox. The route is chosen automatically and can change when a server or password is added.',
+        $facts . $test . $set . $forget . $remove);
+}
+
+function add_mailbox_section()
+{
+    return section('Add a mailbox', 'For a mailbox whose user does not sign in to SynapseMail. With a master login (R2) or its files on this server (R1), no password is needed.',
+        form('b2_mailbox_add', '<div class="adm-grid2">' . input('Mailbox address', 'address', ['type' => 'email', 'class' => 'adm-mono-input', 'attrs' => ['required' => true, 'autocomplete' => 'off', 'spellcheck' => 'false']])
+            . input('Sign-in name', 'login', ['class' => 'adm-mono-input', 'hint' => 'Empty: the address.', 'attrs' => ['autocomplete' => 'off', 'spellcheck' => 'false']])
+            . input('Password (optional, R3)', 'password', ['type' => 'password', 'class' => 'adm-mono-input', 'hint' => 'Tested, then stored encrypted.', 'attrs' => ['autocomplete' => 'new-password']]) . '</div>'
+            . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Add', ['icon' => 'plus']) . '</div>', 'adm-form'));
+}
+
+function optin_section(array $c)
+{
+    return section('Users\' own passwords', 'When no other route reads a mailbox, its user can choose "Include my mailbox in backups" in Settings. Their password is then stored encrypted on this server, so backups run while they are signed out. Turning this off deletes every password users stored.',
+        form('b2_optin', checkbox('user_optin', 'Let users include their mailbox with their password', (bool) $c['user_optin'], 'Off by default. Users can turn it off again at any time.')
+            . code_input('Your authenticator code') . '<div class="adm-form-actions">' . button('Save', ['icon' => 'save']) . '</div>', 'adm-form'));
 }
 
 function status_strip(array $c)

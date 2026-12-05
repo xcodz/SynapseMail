@@ -39,16 +39,22 @@ class synapse_b2 implements synapse_store
     private $auth_url;
     private $hosts;
     private $deadline;
+    private $hard;
+    private $later;
     private $agent;
     private $session = null;
     private $upload = null;
     /** @var callable seconds => void (tests replace it) */
     public $sleep;
+    /** @var callable => float, the current unix time (tests replace it) */
+    public $clock;
 
     /**
      * @param array $cfg key_id, app_key, bucket_id, bucket_name, timeout (seconds per request)
      * @param \GuzzleHttp\Client|null $http a client to use (tests); else Roundcube's
-     * @param array $opt deadline (unix time after which no retry starts), agent, and for tests: auth_url, hosts
+     * @param array $opt deadline (unix time after which no retry starts), hard (the deadline also ends every request: for
+     *                   admin pages, which must answer before PHP or the web server gives up), later (the sentence after
+     *                   "busy" texts), agent, and for tests: auth_url, hosts, sleep, clock
      */
     public function __construct(array $cfg, $http = null, array $opt = [])
     {
@@ -57,8 +63,11 @@ class synapse_b2 implements synapse_store
         $this->auth_url = rtrim((string) ($opt['auth_url'] ?? self::AUTH_URL), '/');
         $this->hosts = (string) ($opt['hosts'] ?? self::HOSTS);
         $this->deadline = isset($opt['deadline']) ? (float) $opt['deadline'] : null;
+        $this->hard = !empty($opt['hard']) && $this->deadline !== null;
+        $this->later = (string) ($opt['later'] ?? 'It tries again on the next run.');
         $this->agent = (string) ($opt['agent'] ?? 'SynapseMail');
-        $this->sleep = static function ($s) { usleep((int) round($s * 1000000)); };
+        $this->sleep = $opt['sleep'] ?? static function ($s) { usleep((int) round($s * 1000000)); };
+        $this->clock = $opt['clock'] ?? static function () { return microtime(true); };
     }
 
     /** "+" as %2B, every other special byte encoded, "/" kept */
@@ -400,7 +409,16 @@ class synapse_b2 implements synapse_store
         $http = $this->http ?: rcube::get_instance()->get_http_client();
         $o += ['headers' => []];
         $o['headers'] += ['User-Agent' => $this->agent];
-        $o += ['http_errors' => false, 'allow_redirects' => false, 'timeout' => (float) $this->cfg['timeout'], 'connect_timeout' => 10];
+        $timeout = (float) $this->cfg['timeout'];
+        if ($this->hard) {
+            // an admin page: no request may run past the deadline, so the page always answers in time
+            $left = $this->deadline - ($this->clock)();
+            if ($left < 1) {
+                return [0, ['x-error' => ['out of time']], null];
+            }
+            $timeout = min($timeout, $left);
+        }
+        $o += ['http_errors' => false, 'allow_redirects' => false, 'timeout' => $timeout, 'connect_timeout' => min(10.0, $timeout)];
         try {
             $r = $http->request($method, $url, $o);
         } catch (\GuzzleHttp\Exception\GuzzleException $e) {
@@ -426,7 +444,7 @@ class synapse_b2 implements synapse_store
         }
         $after = trim((string) ($headers['retry-after'][0] ?? ''));
         $s = ctype_digit($after) ? min(self::MAX_WAIT, (int) $after) : min(self::MAX_WAIT, 2 ** $try);
-        if ($this->deadline !== null && microtime(true) + $s > $this->deadline) {
+        if ($this->deadline !== null && ($this->clock)() + $s > $this->deadline) {
             return false;
         }
         ($this->sleep)($s);
@@ -453,11 +471,11 @@ class synapse_b2 implements synapse_store
             'access_denied' => 'Backblaze refused it: the file is locked (Object Lock) or the key may not do this.',
             'not_found' => 'The file is not in the bucket.',
             'file_not_present' => 'The file is not in the bucket.',
-            'too_many_requests' => 'Backblaze asked SynapseMail to slow down. It tries again on the next run.',
-            'service_unavailable' => 'Backblaze is busy right now. It tries again on the next run.',
+            'too_many_requests' => 'Backblaze asked SynapseMail to slow down. ' . $this->later,
+            'service_unavailable' => 'Backblaze is busy right now. ' . $this->later,
         ];
         if ($status === 0) {
-            $text = 'Backblaze did not answer in time.';
+            $text = 'Backblaze did not answer in time. ' . $this->later;
         } else {
             $text = $known[$code] ?? ('Backblaze answered ' . $status . ($code !== '' ? ' (' . $code . ')' : '') . '.');
         }

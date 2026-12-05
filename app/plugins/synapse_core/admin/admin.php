@@ -494,7 +494,7 @@ switch ($view) {
     case 'security': $content = view_security($RC, $db); break;
     case 'deliverability': $content = view_deliverability($RC, $db); break;
     case 'backup': $content = view_backup($A); unset($A['backup_key']); break;
-    case 'mailbackup': $content = view_mailbackup($A); unset($A['b2_kit'], $A['b2_form']); break; // the new key is shown once
+    case 'mailbackup': $content = view_mailbackup($A); unset($A['b2_kit'], $A['b2_form'], $A['b2_srv_form']); break; // the new key is shown once
     case 'updates': $content = view_updates($RC, $A); break;
     case 'logs': $content = view_logs($RC); break;
     case 'account': $content = view_account($db, $admins, $A); break;

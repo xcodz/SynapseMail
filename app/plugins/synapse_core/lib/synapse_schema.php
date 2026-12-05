@@ -32,7 +32,7 @@ require_once __DIR__ . '/synapse_capabilities.php';
 
 class synapse_schema
 {
-    public const LATEST = 6;
+    public const LATEST = 7;
     public const KEEP_SNAPSHOTS = 3;
 
     /** CREATE TABLE statements (%s = quoted table name); a migration may add a table here, never change one */
@@ -69,6 +69,22 @@ class synapse_schema
         // 6: VIP senders per user (CE-006); the address is stored lower case with an ASCII domain
         'synapse_vip' => 'CREATE TABLE IF NOT EXISTS %s (`user_id` integer NOT NULL REFERENCES `users` (`user_id`) ON DELETE CASCADE,'
             . ' `email` varchar(255) NOT NULL, `created_at` integer NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `email`))',
+        // 7: mailbox backups (CE-015): the mail servers the admin defines (master_password sealed for "b2:server:<id>"),
+        // the mailbox list (password sealed for "b2:mbox:<id>"), and one row per backup of a mailbox on a day
+        'synapse_b2_servers' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `name` varchar(64) NOT NULL DEFAULT \'\','
+            . ' `host` varchar(255) NOT NULL DEFAULT \'\', `port` integer NOT NULL DEFAULT 993, `security` varchar(8) NOT NULL DEFAULT \'ssl\','
+            . ' `domains` text NOT NULL DEFAULT \'\', `private_ok` integer NOT NULL DEFAULT 0, `master_mode` varchar(8) NOT NULL DEFAULT \'\','
+            . ' `master_user` varchar(255) NOT NULL DEFAULT \'\', `master_password` text NOT NULL DEFAULT \'\','
+            . ' `created_at` integer NOT NULL DEFAULT 0, `tested_at` integer NOT NULL DEFAULT 0)',
+        'synapse_b2_mailboxes' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `address` varchar(191) NOT NULL UNIQUE,'
+            . ' `login` varchar(255) NOT NULL DEFAULT \'\', `user_id` integer NOT NULL DEFAULT 0, `source` varchar(8) NOT NULL DEFAULT \'user\','
+            . ' `included` integer NOT NULL DEFAULT 1, `password` text NOT NULL DEFAULT \'\', `password_by` varchar(8) NOT NULL DEFAULT \'\','
+            . ' `route` varchar(4) NOT NULL DEFAULT \'\', `tested_at` integer NOT NULL DEFAULT 0, `test_result` text NOT NULL DEFAULT \'\','
+            . ' `last_run` integer NOT NULL DEFAULT 0, `last_result` text NOT NULL DEFAULT \'\', `created_at` integer NOT NULL DEFAULT 0)',
+        'synapse_b2_runs' => 'CREATE TABLE IF NOT EXISTS %s (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `day` varchar(10) NOT NULL DEFAULT \'\','
+            . ' `mailbox_id` integer NOT NULL DEFAULT 0, `state` varchar(12) NOT NULL DEFAULT \'\', `started_at` integer NOT NULL DEFAULT 0,'
+            . ' `finished_at` integer NOT NULL DEFAULT 0, `progress` text NOT NULL DEFAULT \'\', `volumes` integer NOT NULL DEFAULT 0,'
+            . ' `messages` integer NOT NULL DEFAULT 0, `bytes` bigint NOT NULL DEFAULT 0, `error` text NOT NULL DEFAULT \'\')',
     ];
 
     /**
@@ -93,6 +109,10 @@ class synapse_schema
                 self::index($db, 'synapse_events_user', 'synapse_events', '`user_id`, `id`');
             }],
             6 => ['synapse_vip'],
+            7 => ['synapse_b2_servers', 'synapse_b2_mailboxes', 'synapse_b2_runs', static function ($db) {
+                self::index($db, 'synapse_b2_mailboxes_user', 'synapse_b2_mailboxes', '`user_id`');
+                self::index($db, 'synapse_b2_runs_mailbox', 'synapse_b2_runs', '`mailbox_id`, `day`');
+            }],
         ];
     }
 

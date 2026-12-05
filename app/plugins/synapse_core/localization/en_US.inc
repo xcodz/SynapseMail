@@ -1005,3 +1005,9 @@ $labels['showdetails'] = 'Show details';
 $labels['showplain'] = 'Show as plain text';
 $labels['showformatted'] = 'Show formatted text';
 $labels['format_desc'] = 'For the open message';
+// mailbox backups (CE-015): the user's own choice in Settings
+$labels['backup_title'] = 'Backups';
+$labels['backup_label'] = 'Include my mailbox in backups';
+$labels['backup_hint'] = 'Your mailbox is backed up every day, encrypted. So that this also works while you are signed out, your mailbox password is stored encrypted on this server. Turning this off deletes it.';
+$labels['backup_admin'] = 'Your administrator has set up daily encrypted backups of your mailbox.';
+$labels['backup_failed'] = 'Your mailbox could not be included: the backup could not sign in to your mail server. Ask your administrator.';

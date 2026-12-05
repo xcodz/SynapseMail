@@ -801,7 +801,7 @@ $check(synapse_vip::clean(' <Anna@Example.ORG> ') === 'anna@example.org' && syna
     && synapse_vip::criteria(['A@x.org', 'bad', 'c@y.com']) === '(OR FROM ' . $e6('a@x.org') . ' FROM ' . $e6('c@y.com') . ')'
     && synapse_vip::criteria(['a@x.org', 'b@x.org', 'c@x.org']) === '(OR FROM ' . $e6('a@x.org') . ' OR FROM ' . $e6('b@x.org') . ' FROM ' . $e6('c@x.org') . ')'
     && $vip6 === '(OR FROM ' . $e6('files@test.local') . ' FROM ' . $e6('b@x.org') . ')' && $none6 === 'NOT ALL' && synapse_vip::MAX === 200
-    && synapse_schema::LATEST === 6 && isset(synapse_schema::TABLES['synapse_vip'])
+    && synapse_schema::LATEST >= 6 && isset(synapse_schema::TABLES['synapse_vip'])
     && strpos(synapse_schema::TABLES['synapse_vip'], 'REFERENCES `users` (`user_id`) ON DELETE CASCADE') !== false && strpos(synapse_schema::TABLES['synapse_vip'], 'PRIMARY KEY (`user_id`, `email`)') !== false
     && strpos($core6, "\$this->add_hook('preferences_list', ['synapse_vip', 'preferences_list']);") !== false && strpos($core6, "\$this->register_action('plugin.synapse-vip', ['synapse_vip', 'action_set']);") !== false
     && strpos($side6, 'data-view="attach"') !== false && strpos($side6, 'data-view="vip"') !== false
@@ -1558,7 +1558,7 @@ $sdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `preferences` te
 $r1 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $r2 = synapse_schema::migrate($sdb, "$sdir/fresh.db", $sdir);
 $check($r1['ok'] && $r1['from'] === 0 && $r1['to'] === synapse_schema::LATEST && $r1['snapshot'] === null
-    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_cache', 'synapse_devices', 'synapse_events', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings', 'synapse_vip']
+    && $tables("$sdir/fresh.db") === ['synapse_admins', 'synapse_b2_mailboxes', 'synapse_b2_runs', 'synapse_b2_servers', 'synapse_cache', 'synapse_devices', 'synapse_events', 'synapse_factors', 'synapse_inbox', 'synapse_ratelimit', 'synapse_sendas', 'synapse_settings', 'synapse_vip']
     && synapse_schema::version($sdb) === synapse_schema::LATEST, 'schema: a fresh database gets every table and the current version');
 $check($r2['ok'] && $r2['from'] === $r2['to'] && $r2['snapshot'] === null, 'schema: a second run changes nothing');
 // an install from before 3.6: tables made lazily, with data, and no version row

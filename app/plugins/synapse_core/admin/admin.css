@@ -363,3 +363,15 @@ textarea.adm-input { height: auto; padding: 10px 12px; line-height: 1.5; resize:
   body.adm-print-kit .adm-kit, body.adm-print-kit .adm-kit * { visibility: visible; }
   body.adm-print-kit .adm-kit { position: absolute; left: 0; top: 0; max-height: none; overflow: visible; border: 0; background: #fff; color: #000; font-size: 11pt; }
 }
+
+/* ---------- mailbox backup lists on phones: one card per row (CE-015) ---------- */
+@media (max-width: 560px) {
+  .adm-table.adm-cards thead { display: none; }
+  .adm-table.adm-cards tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .adm-table.adm-cards tbody tr:last-child { border-bottom: 0; }
+  .adm-table.adm-cards td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .adm-table.adm-cards td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .adm-table.adm-cards td.adm-span { grid-column: 1 / -1; }
+  .adm-table.adm-cards td.adm-actions { text-align: left; align-self: end; }
+  .adm-table.adm-cards .adm-acts { justify-content: flex-start; }
+}

@@ -141,6 +141,12 @@ class synapse_core extends rcube_plugin
         $this->add_hook('preferences_list', ['synapse_notify', 'preferences_list']);
         $this->add_hook('preferences_save', ['synapse_notify', 'preferences_save']);
         synapse_notify::page_env();
+        // mailbox backups (CE-015): "Include my mailbox in backups" in Settings, and the backup list after a sign-in
+        require_once __DIR__ . '/lib/synapse_backupprefs.php';
+        $this->add_hook('preferences_list', ['synapse_backupprefs', 'preferences_list']);
+        $this->add_hook('preferences_save', ['synapse_backupprefs', 'preferences_save']);
+        $this->add_hook('login_after', ['synapse_backupprefs', 'login_after']);
+        $this->add_hook('password_change', ['synapse_backupprefs', 'password_change']);
         // the RTF body of an Outlook winmail.dat as a download (Roundcube's RTF converter is not shipped, B3)
         require_once __DIR__ . '/lib/synapse_tnef.php';
         $this->add_hook('message_load', ['synapse_tnef', 'message_load']);

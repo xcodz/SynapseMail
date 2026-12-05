@@ -38,9 +38,16 @@ class synapse_mailbackup
         'timeout' => 180, 'retention' => 30, 'schedule' => '02:00', 'names' => 'address', 'budget' => 4, 'enabled' => false,
         'mode' => '', 'fingerprint' => '', 'public' => '', 'old_key' => false, 'pending_fingerprint' => '', 'pending_public' => '',
         'found' => null, 'connected' => 0, 'confirmed' => 0, 'tested' => 0,
+        // part b: users may store their own mailbox password for backups (R3), off until the admin allows it
+        'user_optin' => false,
     ];
     public const LIMITS = ['timeout' => [30, 600], 'retention' => [1, 3650], 'budget' => [1, 14]];
+    /** an admin page waits at most this long for Backblaze (each request too), then says to try again */
+    public const ADMIN_SECONDS = 30;
     private const SET_MAX = 65536;
+
+    /** @var float|null the admin request's deadline, see interactive() */
+    private static $deadline = null;
 
     /** tests: settings array (by reference), key ring, Guzzle client and store options */
     public static $test_settings = null;
@@ -189,6 +196,22 @@ class synapse_mailbackup
 
     /* ---------------- the store ---------------- */
 
+    /**
+     * From now on this request is an admin page: every store it makes stops waiting for Backblaze after
+     * ADMIN_SECONDS in all (retries and each request), so the page answers before PHP or the web server gives up.
+     * The scheduled runs keep the saved request timeout and their own deadline.
+     */
+    public static function interactive($now = null)
+    {
+        self::$deadline = ($now ?? microtime(true)) + self::ADMIN_SECONDS;
+    }
+
+    /** Back to the scheduled-run behaviour (tests) */
+    public static function not_interactive()
+    {
+        self::$deadline = null;
+    }
+
     public static function store(?array $c = null, $app_key = null, array $opt = [])
     {
         $c = $c ?? self::config();
@@ -197,9 +220,14 @@ class synapse_mailbackup
             throw new synapse_store_error('The application key cannot be read on this server. Enter it again.', 0, 'no_key');
         }
         $version = class_exists('synapse_core', false) ? synapse_core::VERSION : 'test';
+        $timeout = (int) $c['timeout'];
+        if (self::$deadline !== null) {
+            $opt += ['deadline' => self::$deadline, 'hard' => true, 'later' => 'Try again in a few minutes.'];
+            $timeout = min($timeout, self::ADMIN_SECONDS);
+        }
 
         return new synapse_b2(['key_id' => $c['key_id'], 'app_key' => $key, 'bucket_id' => $c['bucket_id'], 'bucket_name' => $c['bucket_name'],
-            'timeout' => $c['timeout']], self::$test_http, $opt + self::$test_opt + ['agent' => 'SynapseMail/' . $version]);
+            'timeout' => $timeout], self::$test_http, $opt + self::$test_opt + ['agent' => 'SynapseMail/' . $version]);
     }
 
     private static function set_name(array $c)

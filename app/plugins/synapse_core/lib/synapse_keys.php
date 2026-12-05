@@ -25,6 +25,8 @@
  *   synapse_admins.totp_secret             admin:<admin id>
  *   synapse_settings b2_app_key            b2:admin   (mailbox backups: the B2 application key)
  *   synapse_settings b2_auth, b2_names     b2:auth, b2:names   (keys made from the backup recovery key)
+ *   synapse_b2_servers master_password     b2:server:<id>      (mailbox backups: a mail server's master login)
+ *   synapse_b2_mailboxes password          b2:mbox:<id>        (mailbox backups: a stored mailbox password)
  */
 class synapse_keys
 {
@@ -232,6 +234,27 @@ class synapse_keys
                 return $db->query("UPDATE {$t} SET `v` = ? WHERE `k` = ? AND `v` = ?", $new, $id, $cur['raw']);
             },
         ];
+        // mailbox backups, part b: master logins of the mail servers and mailbox passwords (R2, R3)
+        foreach (['synapse_b2_servers' => ['master_password', 'b2:server:'], 'synapse_b2_mailboxes' => ['password', 'b2:mbox:']] as $table => [$col, $ctx]) {
+            $t = $db->table_name($table, true);
+            $L[] = [
+                'ids' => static function () use ($rows, $t, $col) {
+                    try {
+                        return array_column($rows("SELECT `id` FROM {$t} WHERE `{$col}` <> ''"), 'id');
+                    } catch (Throwable $e) {
+                        return []; // a database before schema 7 has no such table yet
+                    }
+                },
+                'read' => static function ($id) use ($one, $t, $col, $ctx) {
+                    $r = $one("SELECT `{$col}` AS v FROM {$t} WHERE `id` = ?", $id);
+
+                    return $r && $r['v'] !== '' ? ['raw' => $r['v'], 'secret' => $r['v'], 'owner' => $ctx . $id] : null;
+                },
+                'write' => static function ($id, array $cur, $new) use ($db, $t, $col) {
+                    return $db->query("UPDATE {$t} SET `{$col}` = ? WHERE `id` = ? AND `{$col}` = ?", $new, $id, $cur['raw']);
+                },
+            ];
+        }
 
         return $L;
     }

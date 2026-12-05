@@ -365,6 +365,34 @@ if ($b2up) {
     synapse_mailbackup::disconnect();
     $check(synapse_mailbackup::mode() === '' && synapse_mailbackup::app_key() === null && in_array('synapsemail/SYNAPSEMAIL-BACKUP.json', $b2files(), true),
         'disconnect: this server forgets the connection and keys; the bucket keeps the backups');
+
+    // review a-R1: an admin page stops waiting for Backblaze after 30 s in all, each request included; cron keeps its own
+    $as('G');
+    $vt = 1000.0;
+    $hist = [];
+    $hstack = GuzzleHttp\HandlerStack::create();
+    $hstack->push(GuzzleHttp\Middleware::history($hist));
+    synapse_mailbackup::$test_http = new GuzzleHttp\Client(['handler' => $hstack]);
+    synapse_mailbackup::$test_opt = $b2opt + ['clock' => static function () use (&$vt) { return $vt; }, 'sleep' => static function ($s) use (&$vt) { $vt += $s; }];
+    $b2ctl(['faults' => ['b2_authorize_account' => array_fill(0, 7, 'busy')]]);
+    synapse_mailbackup::interactive($vt);
+    $busy = synapse_mailbackup::connect($b2in);
+    synapse_mailbackup::not_interactive();
+    $tos = array_map(static function ($t) { return $t['options']['timeout'] ?? null; }, $hist);
+    $waited = $vt - 1000.0;
+    $check(!$busy['ok'] && $busy['error'] === 'Backblaze is busy right now. Try again in a few minutes.' && $waited <= synapse_mailbackup::ADMIN_SECONDS
+        && count($hist) === 2 && $tos === [30.0, 10.0] && synapse_mailbackup::mode() === '' && empty(synapse_mailbackup::$test_settings['b2_app_key']),
+        'admin page: a Backblaze that stays busy is given up within 30 s (the last request only gets the time that is left), with a plain "try again" and nothing saved');
+    $vt = 1000.0;
+    $hist = [];
+    $b2ctl(['faults' => ['b2_authorize_account' => array_fill(0, 7, 'busy')]]);
+    $cron = synapse_mailbackup::connect($b2in);
+    $tos = array_map(static function ($t) { return $t['options']['timeout'] ?? null; }, $hist);
+    $check(!$cron['ok'] && strpos($cron['error'], 'It tries again on the next run.') !== false && count($hist) === 6 && $vt - 1000.0 === 100.0 && $tos === array_fill(0, 6, 180.0),
+        'scheduled runs keep the saved request timeout (180 s) and all six tries');
+    synapse_mailbackup::$test_http = $b2http;
+    synapse_mailbackup::$test_opt = $b2opt;
+    $b2ctl();
     synapse_mailbackup::$test_settings = null;
 }
 proc_terminate($b2proc);
@@ -373,6 +401,229 @@ $b2wipe();
 @rmdir("$b2dir/files");
 array_map('unlink', glob("$b2dir/*") ?: []);
 @rmdir($b2dir);
+
+/* ---------------- part b: mail servers, routes, the mailbox list ---------------- */
+
+require_once __DIR__ . '/../lib/synapse_mailroutes.php';
+$mrdir = sys_get_temp_dir() . '/smroutes-' . bin2hex(random_bytes(4));
+mkdir($mrdir);
+$mrdb = new synapse_selftest_db("$mrdir/r.db");
+$mrdb->query('CREATE TABLE users (`user_id` integer PRIMARY KEY, `username` text, `preferences` text)');
+$mrdb->query('CREATE TABLE identities (`identity_id` integer PRIMARY KEY, `user_id` integer, `email` text, `del` integer NOT NULL DEFAULT 0, `standard` integer NOT NULL DEFAULT 0)');
+$mrm = synapse_schema::migrate($mrdb);
+$mrfake = static function ($provider) {
+    return new class($provider) {
+        public $db_provider;
+
+        public function __construct($p)
+        {
+            $this->db_provider = $p;
+        }
+
+        public function table_name($t, $q = false)
+        {
+            return $q ? "`$t`" : $t;
+        }
+    };
+};
+$mysql7 = synapse_schema::ddl($mrfake('mysql'), 'synapse_b2_runs') . synapse_schema::ddl($mrfake('mysql'), 'synapse_b2_mailboxes');
+$pg7 = synapse_schema::ddl($mrfake('postgres'), 'synapse_b2_servers');
+$check($mrm['ok'] && synapse_schema::LATEST === 7 && count($mrdb->query("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('synapse_b2_mailboxes_user', 'synapse_b2_runs_mailbox')")->fetchAll()) === 2
+    && strpos($mysql7, '`bytes` bigint NOT NULL DEFAULT 0') !== false && strpos($mysql7, '`progress` mediumtext NOT NULL,') !== false && strpos($mysql7, 'AUTO_INCREMENT PRIMARY KEY') !== false
+    && strpos($mysql7, '`address` varchar(191) NOT NULL UNIQUE') !== false && strpos($mysql7, "`route` varchar(4) NOT NULL DEFAULT ''") !== false
+    && strpos($mysql7, '`password` mediumtext NOT NULL,') !== false && strpos($pg7, '`id` SERIAL PRIMARY KEY') !== false,
+    'schema 7: mail servers, the mailbox list and backup runs, with indexes; MySQL gets bigint sizes and text without defaults, PostgreSQL a serial id');
+
+synapse_mailroutes::$test_db = $mrdb;
+synapse_mailroutes::$test_ring = $mrring = synapse_secret::make_ring(['k1' => synapse_secret::new_key()], 'k1');
+synapse_mailbackup::$test_settings = ['b2' => json_encode(['mode' => 'writer', 'user_optin' => true])];
+
+// what the admin enters for a server
+[$sv, $spw, $stest, $serr] = synapse_mailroutes::clean_server(['host' => 'Mail.Example.com', 'security' => 'ssl', 'port' => '', 'domains' => 'Example.com, b.example.org example.com',
+    'master_mode' => 'dovecot', 'master_user' => 'backup', 'master_password' => 'pw', 'test_mailbox' => 'A@Example.com']);
+$bad = static function (array $in) {
+    return array_keys(synapse_mailroutes::clean_server($in + ['host' => 'mail.example.com', 'security' => 'ssl'])[3]);
+};
+$check(!$serr && $sv['host'] === 'mail.example.com' && $sv['port'] === 993 && $sv['domains'] === 'example.com, b.example.org' && $spw === 'pw' && $stest === 'a@example.com'
+    && synapse_mailroutes::clean_server(['host' => 'imap.example.com', 'security' => 'starttls'])[0]['port'] === 143
+    && $bad(['host' => 'localhost']) === ['host'] && $bad(['host' => 'localhost', 'private_ok' => '1']) === [] && $bad(['host' => 'x y']) === ['host']
+    && $bad(['port' => '70000']) === ['port'] && $bad(['domains' => 'not a domain!']) === ['domains']
+    && $bad(['master_mode' => 'authzid', 'master_user' => 'a*b', 'master_password' => 'p', 'test_mailbox' => 'a@example.com']) === ['master_user']
+    && $bad(['master_mode' => 'dovecot', 'master_user' => 'backup']) === ['master_password', 'test_mailbox'],
+    'mail servers: host, TLS or STARTTLS with their ports, domains and the master login are checked; a local name only for a server marked private');
+
+// R1: the files of a mailbox in the same hosting account
+$home = "$mrdir/home";
+foreach (['cur', 'new', 'tmp', '.Sent/cur', '.Sent/new'] as $d) {
+    mkdir("$home/mail/example.com/alice/$d", 0700, true);
+}
+file_put_contents("$home/mail/example.com/alice/cur/1.host:2,S", "Subject: a\r\n\r\nx");
+file_put_contents("$home/mail/example.com/alice/cur/2.host:2,", "Subject: b\r\n\r\ny");
+file_put_contents("$home/mail/example.com/alice/new/3.host", "Subject: c\r\n\r\nz");
+synapse_mailroutes::$test_home = $home;
+$md = synapse_mailroutes::maildir('Alice@Example.com');
+$mt = $md ? synapse_mailroutes::maildir_test($md) : ['ok' => false, 'text' => ''];
+$check($md === "$home/mail/example.com/alice" && $mt['ok'] && strpos($mt['text'], 'INBOX has 3 messages, and 1 other folder') !== false
+    && synapse_mailroutes::maildir('bob@example.com') === null && synapse_mailroutes::maildir('../alice@example.com') === null && synapse_mailroutes::maildir('a/b@example.com') === null
+    && synapse_mailroutes::maildir('alice@../example.com') === null,
+    'R1: the Maildir of an address in this account is found and read (INBOX and folders); no other path can be named');
+
+// the list: users who signed in, and mailboxes added by hand
+$mrdb->query("INSERT INTO users (user_id, username) VALUES (1, 'alice@example.com'), (2, 'bob'), (3, 'nobody')");
+$mrdb->query("INSERT INTO identities (identity_id, user_id, email, standard) VALUES (1, 2, 'Bob@Example.org', 1)");
+$carol = synapse_mailroutes::add_mailbox('carol@example.com', '', 'admin');
+$n1 = synapse_mailroutes::sync_users();
+$mrdb->query("INSERT INTO users (user_id, username) VALUES (4, 'carol@example.com')");
+$n2 = synapse_mailroutes::sync_users();
+$boxes = synapse_mailroutes::mailboxes();
+$byaddr = array_column($boxes, null, 'address');
+$check($carol > 0 && $n1 === 2 && $n2 === 0 && count($boxes) === 3 && $byaddr['bob@example.org']['login'] === 'bob' && $byaddr['alice@example.com']['source'] === 'user'
+    && $byaddr['carol@example.com']['user_id'] === 4 && $byaddr['carol@example.com']['source'] === 'admin' && !synapse_mailroutes::add_mailbox('Alice@example.com')
+    && !isset($boxes[1]['password']),
+    'mailbox list: users who signed in are added once (address, else their identity), a hand-added mailbox learns its user, no duplicates, no password in the list');
+
+// routes: R1 files, R2 master login, R3 password, R4 signed in, or none
+$mrdb->query("INSERT INTO synapse_b2_servers (id, name, host, port, security, domains, private_ok, master_mode, master_user, master_password, created_at, tested_at)"
+    . " VALUES (1, 'Org', 'mail.example.org', 993, 'ssl', 'example.org', 0, 'dovecot', 'backup', ?, 0, 0), (2, 'Any', 'mail.example.net', 993, 'ssl', '', 0, '', '', '', 0, 0)",
+    synapse_secret::seal('master-pw', 'b2:server:1', $mrring));
+$srv = synapse_mailroutes::servers();
+$rt = static function ($addr, $user = 1, $pw = '') use ($srv) {
+    return synapse_mailroutes::route(['address' => $addr, 'user_id' => $user, 'password' => $pw], $srv);
+};
+$check(synapse_mailroutes::server_for('x@example.org', $srv)['id'] === 1 && synapse_mailroutes::server_for('x@other.com', $srv)['id'] === 2
+    && synapse_mailroutes::server_for('x@other.com', [1 => $srv[1]]) === null && synapse_mailroutes::master_password($srv[1]) === 'master-pw'
+    && $rt('alice@example.com')['route'] === 'R1' && $rt('bob@example.org')['route'] === 'R2' && $rt('dave@example.net', 0, 'sm2:x')['route'] === 'R3'
+    && $rt('dave@example.net')['route'] === 'R4' && $rt('dave@example.net', 0)['route'] === '' && strpos($rt('dave@example.net', 0)['why'], 'password') !== false
+    && synapse_mailroutes::mailboxes()[$byaddr['alice@example.com']['id']]['effective'] === 'R1' && synapse_mailroutes::mailboxes()[$byaddr['bob@example.org']['id']]['effective'] === 'R2',
+    'routes: files on this server first, then a master login, then a stored password, then while signed in; a mailbox with none says what is missing');
+
+$inc = synapse_mailroutes::set_included([$byaddr['alice@example.com']['id'], $byaddr['carol@example.com']['id']]);
+$check($inc === ['on' => 0, 'off' => 1] && synapse_mailroutes::mailbox($byaddr['bob@example.org']['id'])['included'] === 0
+    && !synapse_mailroutes::remove_mailbox($byaddr['alice@example.com']['id']) && synapse_mailroutes::remove_mailbox($carol) && synapse_mailroutes::mailbox($carol) === null,
+    'mailbox list: unticked mailboxes are excluded; only mailboxes added by hand can be removed');
+synapse_mailroutes::set_included(array_keys(synapse_mailroutes::mailboxes()));
+
+// against a local IMAP stand-in over TLS, with a test certificate
+$mrcnf = "$mrdir/ossl.cnf";
+file_put_contents($mrcnf, "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\nbasicConstraints=CA:TRUE\n");
+$mrkey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA, 'config' => $mrcnf]);
+$mrcrt = openssl_csr_sign(openssl_csr_new(['commonName' => 'localhost'], $mrkey, ['config' => $mrcnf, 'digest_alg' => 'sha256']), null, $mrkey, 2,
+    ['config' => $mrcnf, 'x509_extensions' => 'ext', 'digest_alg' => 'sha256']);
+openssl_x509_export($mrcrt, $mrcert);
+openssl_pkey_export($mrkey, $mrkeypem, null, ['config' => $mrcnf]);
+file_put_contents("$mrdir/ca.pem", $mrcert);
+file_put_contents("$mrdir/server.pem", $mrcert . $mrkeypem);
+file_put_contents("$mrdir/accounts.json", json_encode(['bob@example.org' => 'bob-pw', 'bob' => 'bob-pw', 'dave@example.net' => 'dave-pw']));
+$mrports = [];
+foreach ([0, 1] as $i) {
+    $sock = stream_socket_server('tcp://127.0.0.1:0');
+    $mrports[] = (int) substr(strrchr(stream_socket_get_name($sock, false), ':'), 1);
+    fclose($sock);
+}
+$imapproc = proc_open([PHP_BINARY, __DIR__ . '/imapstub.php', (string) $mrports[0], (string) $mrports[1], "$mrdir/server.pem", "$mrdir/accounts.json", 'backup', 'master-pw'],
+    [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $imappipes);
+for ($i = 0; $i < 100 && !($fp = @fsockopen('127.0.0.1', $mrports[1], $en, $es, 0.1)); $i++) {
+    usleep(50000);
+}
+$imapup = (bool) $fp;
+$fp && fclose($fp);
+$check($imapup, 'IMAP stub: the local stand-in for a mail server runs');
+if ($imapup) {
+    synapse_mailroutes::$test_ssl = ['cafile' => "$mrdir/ca.pem"];
+    $tls = ['id' => 9, 'name' => 'Local', 'host' => 'localhost', 'port' => $mrports[0], 'security' => 'ssl', 'domains' => '', 'private_ok' => 1, 'master_mode' => 'dovecot', 'master_user' => 'backup', 'master_password' => ''];
+    $stls = ['port' => $mrports[1], 'security' => 'starttls'] + $tls;
+    $t1 = synapse_mailroutes::tls_check($tls);
+    $t2 = synapse_mailroutes::tls_check($stls);
+    $t3 = synapse_mailroutes::tls_check(['private_ok' => 0] + $tls);
+    synapse_mailroutes::$test_ssl = [];
+    $t4 = synapse_mailroutes::tls_check($tls);
+    synapse_mailroutes::$test_ssl = ['cafile' => "$mrdir/ca.pem"];
+    $t5 = synapse_mailroutes::tls_check(['port' => $mrports[1]] + $tls);
+    $check($t1['ok'] && $t2['ok'] && !$t3['ok'] && strpos($t3['text'], 'Private or local address') !== false && !$t4['ok'] && strpos($t4['text'], 'not trusted') !== false
+        && !$t5['ok'] && strpos($t5['text'], 'TLS') !== false,
+        'mail servers: TLS and STARTTLS with a valid certificate pass; a local address needs the private setting; an untrusted certificate or the wrong mode fails with a plain reason');
+
+    $s1 = synapse_mailroutes::test_signin($tls, 'bob@example.org', ['password' => 'bob-pw']);
+    $s2 = synapse_mailroutes::test_signin($stls, 'bob@example.org', ['password' => 'bob-pw']);
+    $s3 = synapse_mailroutes::test_signin($tls, 'bob@example.org', ['password' => 'wrong']);
+    $s4 = synapse_mailroutes::test_signin($tls, 'bob@example.org', ['master' => 'master-pw']);
+    $s5 = synapse_mailroutes::test_signin(['master_mode' => 'authzid'] + $tls, 'bob@example.org', ['master' => 'master-pw']);
+    $s6 = synapse_mailroutes::test_signin($tls, 'bob@example.org', ['master' => 'wrong']);
+    $check($s1['ok'] && strpos($s1['text'], '3 messages') !== false && $s2['ok'] && !$s3['ok'] && strpos($s3['text'], 'refused the password') !== false
+        && $s4['ok'] && $s5['ok'] && !$s6['ok'] && strpos($s6['text'], 'master login') !== false,
+        'sign-in tests: a mailbox password (TLS and STARTTLS), a Dovecot master user and SASL PLAIN with an authorization id read INBOX; wrong passwords are refused plainly');
+
+    [$nv, $npw, $ntest] = synapse_mailroutes::clean_server(['host' => 'localhost', 'port' => (string) $mrports[0], 'security' => 'ssl', 'private_ok' => '1', 'domains' => 'example.net',
+        'master_mode' => 'dovecot', 'master_user' => 'backup', 'master_password' => 'wrong', 'test_mailbox' => 'dave@example.net']);
+    $before = count(synapse_mailroutes::servers());
+    $no = synapse_mailroutes::save_server($nv, $npw, $ntest);
+    $mid = count(synapse_mailroutes::servers());
+    $yes = synapse_mailroutes::save_server($nv, 'master-pw', $ntest);
+    $saved = synapse_mailroutes::server($yes['id'] ?? 0);
+    $check(!$no['ok'] && $mid === $before && $yes['ok'] && $saved && strpos($saved['master_password'], 'sm2:k1:') === 0
+        && synapse_mailroutes::master_password($saved) === 'master-pw' && synapse_secret::open($saved['master_password'], 'b2:server:1', $mrring) === null,
+        'mail servers: a failed test saves nothing; a passing one stores the master password sealed for this server only');
+    synapse_mailroutes::delete_server($saved['id']);
+
+    // R3: a password entered by the admin, tested first
+    $mrdb->query("UPDATE synapse_b2_servers SET host = 'localhost', port = ?, private_ok = 1 WHERE id = 2", $mrports[0]);
+    $dave = synapse_mailroutes::add_mailbox('dave@example.net');
+    $p1 = synapse_mailroutes::set_password(synapse_mailroutes::mailbox($dave), 'wrong');
+    $p2 = synapse_mailroutes::set_password(synapse_mailroutes::mailbox($dave), 'dave-pw');
+    $dv = synapse_mailroutes::mailbox($dave);
+    $tm = synapse_mailroutes::test_mailbox($dave);
+    $check(!$p1['ok'] && $p2['ok'] && $dv['password_by'] === 'admin' && strpos($dv['password'], 'sm2:k1:') === 0 && synapse_mailroutes::mailbox_password($dv) === 'dave-pw'
+        && $tm['ok'] && $tm['route'] === 'R3' && json_decode(synapse_mailroutes::mailbox($dave)['test_result'], true)['ok'] === true,
+        'R3: a mailbox password is stored only after it signed in, sealed for that mailbox; the route test uses it and records the result');
+
+    // R2 through the stored master login, and a mailbox with no route
+    $mrdb->query("UPDATE synapse_b2_servers SET host = 'localhost', port = ?, private_ok = 1 WHERE id = 1", $mrports[0]);
+    $tb = synapse_mailroutes::test_mailbox($byaddr['bob@example.org']['id']);
+    $eve = synapse_mailroutes::add_mailbox('eve@example.net');
+    $te = synapse_mailroutes::test_mailbox($eve);
+    $check($tb['ok'] && $tb['route'] === 'R2' && !$te['ok'] && $te['route'] === '' && strpos($te['text'], 'No route') !== false,
+        'R2: the route test signs in with the master login; a mailbox without a route fails its test with what is missing');
+
+    // the user's own choice (R3 by the user)
+    $mrdb->query('DELETE FROM synapse_b2_mailboxes WHERE id = ?', $dave);
+    $st0 = synapse_mailroutes::user_state('dave@example.net');
+    $o1 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'wrong', true);
+    $o2 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'dave-pw', true);
+    $st1 = synapse_mailroutes::user_state('dave@example.net');
+    $dv = synapse_mailroutes::mailbox_by_address('dave@example.net');
+    synapse_mailroutes::user_signed_in(5, 'dave@example.net', 'dave@example.net', 'dave-new-pw');
+    $pwnew = synapse_mailroutes::mailbox_password(synapse_mailroutes::mailbox_by_address('dave@example.net'));
+    $stb = synapse_mailroutes::user_state('bob@example.org');
+    synapse_mailbackup::$test_settings = ['b2' => json_encode(['mode' => 'writer', 'user_optin' => false])];
+    $stoff = synapse_mailroutes::user_state('eve@example.net');
+    $gone = synapse_mailroutes::optin_off_all();
+    $check($st0 === ['offer' => true, 'on' => false, 'admin' => false] && !$o1['ok'] && $o2['ok'] && $st1['on'] && $dv['password_by'] === 'user' && $dv['user_id'] === 5
+        && $pwnew === 'dave-new-pw' && !$stb['offer'] && !$stoff['offer'] && $gone === 1 && synapse_mailroutes::mailbox_by_address('dave@example.net')['password'] === '',
+        'user choice: offered only when the admin allows it and no master login or files cover the mailbox; stored after a test sign-in, renewed at sign-in, deleted when the admin turns it off');
+    $u0 = synapse_mailroutes::user_optin(5, 'dave@example.net', 'dave@example.net', 'dave-pw', false);
+    $check($u0['ok'], 'user choice: turning it off always works');
+    synapse_mailroutes::$test_ssl = [];
+}
+proc_terminate($imapproc);
+proc_close($imapproc);
+
+// key rotation reaches the master logins and mailbox passwords, each bound to its row
+$mrdb->query("UPDATE synapse_b2_mailboxes SET password = ?, password_by = 'admin' WHERE id = ?", synapse_secret::seal('mbox-pw', 'b2:mbox:' . $byaddr['alice@example.com']['id'], $mrring),
+    $byaddr['alice@example.com']['id']);
+$mrring2 = synapse_secret::make_ring(['k1' => base64_encode($mrring['keys']['k1']), 'k2' => synapse_secret::new_key()], 'k2');
+$mrk = synapse_keys::rekey_all($mrdb, $mrring2);
+$mrs = $mrdb->query('SELECT master_password FROM synapse_b2_servers WHERE id = 1')->fetchColumn();
+$mrp = $mrdb->query('SELECT password FROM synapse_b2_mailboxes WHERE id = ?', $byaddr['alice@example.com']['id'])->fetchColumn();
+$check($mrk['done'] >= 2 && strpos($mrs, 'sm2:k2:') === 0 && strpos($mrp, 'sm2:k2:') === 0 && synapse_secret::open($mrs, 'b2:server:1', $mrring2) === 'master-pw'
+    && synapse_secret::open($mrp, 'b2:mbox:' . $byaddr['alice@example.com']['id'], $mrring2) === 'mbox-pw' && synapse_secret::open($mrp, 'b2:mbox:999', $mrring2) === null,
+    'keys: a key rotation re-encrypts master logins and mailbox passwords, each still bound to its row');
+synapse_mailroutes::$test_db = synapse_mailroutes::$test_ring = synapse_mailroutes::$test_home = null;
+synapse_mailbackup::$test_settings = null;
+unset($mrdb);
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($mrdir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+    $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
+}
+rmdir($mrdir);
 
 // key rotation reaches the sealed backup settings
 $b2kdir = sys_get_temp_dir() . '/smb2k-' . bin2hex(random_bytes(4));

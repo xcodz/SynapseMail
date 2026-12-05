@@ -59,7 +59,8 @@ $answer = static function ($status, $body, array $h = []) use ($save) {
 $fail = static function ($status, $code, $h = []) use ($answer) {
     $answer($status, ['status' => $status, 'code' => $code, 'message' => "stub $code"], $h);
 };
-// one injected answer per call, in order: a status, "expired" (401 expired_auth_token) or "slow" (429 with Retry-After: 7)
+// one injected answer per call, in order: a status, "expired" (401 expired_auth_token), "slow" (429 with Retry-After: 7),
+// "busy" (503 with Retry-After: 20) or "limit" (400 auth_token_limit)
 $fault = static function ($call) use (&$ctl, $dir, $fail) {
     if (empty($ctl['faults'][$call])) {
         return;
@@ -71,6 +72,9 @@ $fault = static function ($call) use (&$ctl, $dir, $fail) {
     }
     if ($f === 'slow') {
         $fail(429, 'too_many_requests', ['Retry-After' => '7']);
+    }
+    if ($f === 'busy') {
+        $fail(503, 'service_unavailable', ['Retry-After' => '20']);
     }
     if ($f === 'limit') {
         $fail(400, 'auth_token_limit');
